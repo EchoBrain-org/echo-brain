@@ -24,12 +24,12 @@ type Areas = Readonly<Record<PersonChangesAreaV1, string>>;
 
 /**
  * The change check over the open-items fixture's Authority, composed as the Authority composes it: Ari's reviews are the approval
- * core's proposal statuses for him, and each person's own impact checks the fixture's runs, on the fixture's clock.
+ * core's proposal statuses for him, and each person's own impact checks the fixture's runs.
  */
 function changesOf(f: OpenItemsFixtureV1, overrides: Partial<CreatePersonChangesV1Options> = {}, withReviews = true) {
   const app = createPersonChangesV1({
     database: f.db, sessions: f.openItemsOptions.sessions, projects: new SqliteProjectContextRepositoryV1(f.db), items: f.items, people: f.directory, records: f.records,
-    runs: f.runs, now: f.clock,
+    runs: f.runs,
     ...(withReviews ? { reviews: async () => (person: Parameters<typeof f.core.proposalStatuses>[0]) => f.core.proposalStatuses(person) } : {}),
     ...overrides,
   });
@@ -77,12 +77,8 @@ describe('change check: what it answers', () => {
     for (const who of PEOPLE) {
       const listed: (string | null)[][] = [];
       for (const status of ['active', 'archived'] as const satisfies readonly ProjectStatusV2[]) {
-        let cursor: string | undefined;
-        do {
-          const page = validateProjectListV2(projects.listProjectsV2(who, { limit: 10, status, ...(cursor === undefined ? {} : { cursor }) }));
-          listed.push(...page.items.map(project => [project.project_id, project.name, project.status, project.role]));
-          cursor = page.next_cursor ?? undefined;
-        } while (cursor !== undefined);
+        const list = validateProjectListV2(projects.listProjectsV2(who, { status }));
+        listed.push(...list.items.map(project => [project.project_id, project.name, project.status, project.role]));
       }
       const involved: (string | null)[][] = [];
       let cursor: string | undefined;
@@ -238,7 +234,7 @@ describe('runs items changed_since', () => {
     f.advance(1_000);
     const run = f.runs.read(f.person, f.runId)!;
     f.db.transaction(() => f.items.insertForRun(f.db, run, Array.from({ length: 53 }, (_, index) => ({
-      item_key: canonicalSha256(`changed extra ${index}`), relation: 'conflicts' as const, expected: 'launch next week', owner_membership_id: f.membership('mina'), owner_match: 'jira_account' as const,
+      item_key: canonicalSha256(`changed extra ${index}`), relation: 'conflicts' as const, expected: 'launch next week', owner_membership_id: f.membership('mina'), owner_match: 'matched' as const,
       pointer: { kind: 'ticket', tool_id: 'jira', external_scope_id: CLOUD, ticket_id: String(40_000 + index), permalink: `https://echo-fixture.atlassian.net/browse/ECHO-${400 + index}`, text_sha256: canonicalSha256(`changed extra text ${index}`) },
     }))))();
     // More than a page: read from the store, as a run lists them fifty at a time.
@@ -307,16 +303,6 @@ describe('change check: your own impact checks (DSK-1)', () => {
     f.core.decide('desktop', f.approve({ approval_id: other.approvalId, command_id: 'approve-other' }), () => f.session);
     return { publish: () => f.publisher(enqueueApprovedRecordRunV1(f.runs)).appendFinalizedApprovalsToV4(new AbortController().signal) };
   };
-  const lease = (f: OpenItemsFixtureV1, run_id: string) => {
-    const claimed = f.runs.claim(f.person, run_id, 60_000);
-    if (claimed.kind !== 'claimed') throw new Error(`expected a lease on ${run_id}`);
-    return claimed.lease_token;
-  };
-  /** A sweep of Ari's waiting to run, as an Authority that still swept left it: never one of his impact checks. */
-  const leftoverSweep = (f: OpenItemsFixtureV1) => f.db.prepare(`INSERT INTO authority_trigger_runs_v1
-    (run_id, trigger, event_ref, organization_id, principal_id, membership_id, scope_kind, state, attempts, created_at, updated_at)
-    VALUES (?, 'sweep', ?, ?, ?, ?, 'mine', 'pending', 0, ?, ?)`).run(`run_${randomUUID()}`, `sweep_${randomUUID()}`,
-    f.person.organization_id, f.person.principal_id, f.person.membership_id, f.clock().toISOString(), f.clock().toISOString());
 
   it('moves reviews as one of the caller\'s own checks starts, stops, ends or fails, for nobody else, and asks again in 15 seconds while one is queued or running or one of their approvals is publishing, else in 60', async () => {
     const f = await openItemsFixture();
@@ -332,10 +318,10 @@ describe('change check: your own impact checks (DSK-1)', () => {
     // It is the check that asks sooner: without the runs store, the same reviews ask in 60.
     const withoutRuns = changesOf(f, { runs: undefined });
     expect((await withoutRuns.read('ari')).check_again_after_seconds).toBe(60);
-    expect(await walk(() => lease(f, f.runId))).toEqual([moved({ ari: ['reviews'] }), only(15)]);
+    expect(await walk(() => f.runs.claim(f.person, f.runId))).toEqual([moved({ ari: ['reviews'] }), only(15)]);
     expect((await read('ari')).areas.reviews).toBe(reviewsWith([f.runId, 'running']));
-    // Its attempt stops without finishing: once the lease lapses it reads pending (queued again), as the runs list shows it.
-    expect(await walk(() => f.advance(60_000))).toEqual([moved({ ari: ['reviews'] }), only(15)]);
+    // The Authority stops during the attempt: its next start-up queues the check again.
+    expect(await walk(() => { f.advance(60_000); f.runs.requeueInterrupted(); })).toEqual([moved({ ari: ['reviews'] }), only(15)]);
     expect((await read('ari')).areas.reviews).toBe(reviewsWith([f.runId, 'pending']));
     // A check-in takes it over and it ends: the follow-ups it found also move Ari's, and those of Mina, whose ticket it matched.
     expect(await walk(async () => {
@@ -351,13 +337,12 @@ describe('change check: your own impact checks (DSK-1)', () => {
     expect(await waits()).toEqual(only(15));
     const second = f.runs.list(f.person, 1)[0]!;
     expect(second).toMatchObject({ trigger: 'approved_record', state: 'pending' });
-    expect(await walk(() => f.runs.fail(second.run_id, lease(f, second.run_id), 'no_access'))).toEqual([moved({ ari: ['reviews'] }), only(60)]);
+    expect(await walk(() => { f.runs.claim(f.person, second.run_id); f.runs.fail(second.run_id, 'no_access'); })).toEqual([moved({ ari: ['reviews'] }), only(60)]);
     expect((await read('ari')).areas.reviews).toBe(reviewsWith([f.runId, 'done'], [second.run_id, 'failed']));
-    // Asking again what nothing changed moves nothing. A meeting waiting for review is no reason to ask sooner, and a leftover
-    // sweep is no check of his.
+    // Asking again what nothing changed moves nothing. A meeting waiting for review is no reason to ask sooner.
     expect(await walk(() => undefined)).toEqual([moved({}), only(60)]);
     await f.otherProposal(true, 'note-3');
-    expect(await walk(() => leftoverSweep(f))).toEqual([moved({}), only(60)]);
+    expect(await waits()).toEqual(only(60));
   });
 });
 
@@ -370,8 +355,6 @@ describe('change check: privacy (ADR-0012)', () => {
     const ticket = unsent.find(item => item.kind === 'ticket')!;
     expect(ticket.owner.membership_id).toBe(f.membership('okafor'));
     expect(await ids(f, 'okafor', 'involved')).toEqual([]);
-    const revision = () => f.db.prepare('SELECT revision FROM authority_project_authorization_state_v1').pluck().get() as number;
-    const startRevision = revision();
     const okafor = (await read('okafor')).areas;
     const rafael = (await read('rafael')).areas;
     // Ari picks Mina for the ticket before Send, sends it, Mina closes it, and Ari reopens it.
@@ -391,7 +374,6 @@ describe('change check: privacy (ADR-0012)', () => {
     // A meeting waits for Ari's review, and is decided.
     const other = await f.otherProposal();
     f.core.decide('desktop', f.reject({ approval_id: other.approvalId, command_id: 'desk-reject-other' }), () => f.session);
-    expect(revision()).toBeGreaterThan(startRevision);
     expect((await read('okafor')).areas).toEqual(okafor);
     // Rafael reads the decision and is in project A, but is involved in no follow-up: only his own role moved.
     const after = (await read('rafael')).areas;
@@ -410,7 +392,7 @@ describe('change check: privacy (ADR-0012)', () => {
     f.advance(1_000);
     const run = f.runs.read(f.person, f.runId)!;
     f.db.transaction(() => f.items.insertForRun(f.db, run, Array.from({ length: 3 }, (_, index) => ({
-      item_key: canonicalSha256(`okafor extra ${index}`), relation: 'conflicts' as const, expected: 'launch next week', owner_membership_id: f.membership('okafor'), owner_match: 'jira_account' as const,
+      item_key: canonicalSha256(`okafor extra ${index}`), relation: 'conflicts' as const, expected: 'launch next week', owner_membership_id: f.membership('okafor'), owner_match: 'matched' as const,
       pointer: { kind: 'ticket', tool_id: 'jira', external_scope_id: CLOUD, ticket_id: String(30_000 + index), permalink: `https://echo-fixture.atlassian.net/browse/ECHO-${300 + index}`, text_sha256: canonicalSha256(`okafor extra text ${index}`) },
     }))))();
     const extra = (await f.runItems()).items.filter(item => item.state === 'unsent');

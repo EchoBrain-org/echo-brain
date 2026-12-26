@@ -71,8 +71,8 @@ test('New project is one page: name, people and files before Create; Create open
   expect(creates()).toHaveLength(0);
   expect(adds()).toHaveLength(0);
   expect(uploads()).toHaveLength(0);
-  expect(directory()).toContainEqual({ limit: 10, query: 'raj' });
-  expect(directory()[0]).toEqual({ limit: 10 });
+  expect(directory()).toContainEqual({ query: 'raj' });
+  expect(directory()[0]).toEqual({});
 
   await page.getByTestId('new-project-name').fill('  Cedar ');
   await page.getByTestId('new-project-create').click();

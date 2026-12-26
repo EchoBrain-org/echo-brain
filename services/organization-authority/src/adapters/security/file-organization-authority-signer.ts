@@ -270,7 +270,7 @@ export class FileOrganizationAuthoritySigner implements OrganizationAuthoritySig
     );
   }
 
-  inspectSync(): OrganizationAuthorityDescriptorV1 {
+  inspect(): OrganizationAuthorityDescriptorV1 {
     const current = readKeyFile(this.keyPath);
     if (
       canonicalJson(current.descriptor) !== canonicalJson(this.pinnedDescriptor)
@@ -282,11 +282,7 @@ export class FileOrganizationAuthoritySigner implements OrganizationAuthoritySig
     ) as OrganizationAuthorityDescriptorV1;
   }
 
-  async inspect(): Promise<OrganizationAuthorityDescriptorV1> {
-    return this.inspectSync();
-  }
-
-  async sign(message: Buffer, expectedKeyId: Sha256Digest): Promise<Buffer> {
+  sign(message: Buffer, expectedKeyId: Sha256Digest): Buffer {
     const current = readKeyFile(this.keyPath);
     if (
       canonicalJson(current.descriptor) !==

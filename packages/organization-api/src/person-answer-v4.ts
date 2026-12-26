@@ -76,10 +76,7 @@ export interface PersonAnswerRequestV3 {
   readonly previous?: PersonAnswerPreviousV1;
   /** Most recently asked first; sent, even when empty, on every question to be placed. */
   readonly threads?: readonly PersonAnswerThreadV1[];
-  readonly labels?: true;
   readonly meeting?: `ctx_${string}`;
-  /** Only then may a citation carry `projects`. */
-  readonly places?: true;
   readonly research_clarification?: true;
   readonly research_subjects?: readonly PersonAnswerResearchSubjectV1[];
 }
@@ -282,22 +279,17 @@ function boundedRequest<T>(result: T, label: string, maximumBytes = MAX_ORGANIZA
 
 export function validatePersonAnswerRequestV3(value: unknown): PersonAnswerRequestV3 {
   const input = object(value, 'Ask request');
-  assertExactKeys(input, ['schema_version', 'question', ...['project_id', 'previous', 'threads', 'labels', 'meeting', 'places', 'research_clarification', 'research_subjects'].filter(key => Object.hasOwn(input, key))], 'Ask request');
+  assertExactKeys(input, ['schema_version', 'question', ...['project_id', 'previous', 'threads', 'meeting', 'research_clarification', 'research_subjects'].filter(key => Object.hasOwn(input, key))], 'Ask request');
   if (input.schema_version !== 3) fail('Ask request schema_version is unsupported');
-  if (Object.hasOwn(input, 'labels') && input.labels !== true) fail('Ask request labels must be true');
   if (Object.hasOwn(input, 'meeting') && (typeof input.meeting !== 'string' || !/^ctx_[0-9a-f]{64}$/u.test(input.meeting))) fail('Ask request meeting is invalid');
-  if (Object.hasOwn(input, 'places') && input.places !== true) fail('Ask request places must be true');
   if (Object.hasOwn(input, 'research_clarification') && input.research_clarification !== true) fail('Ask request research_clarification must be true');
   const question = validatePersonQuestionText(input.question);
   const request = { schema_version: 3 as const, question, ...(Object.hasOwn(input, 'project_id') ? { project_id: validateProjectIdV1(input.project_id, 'Ask request project_id') } : {}), ...(Object.hasOwn(input, 'previous') ? { previous: validatePersonAnswerPreviousV1(input.previous, question) } : {}), ...(Object.hasOwn(input, 'threads') ? { threads: validatePersonAnswerThreadsV1(input.threads) } : {}),
-    ...(input.labels === true ? { labels: true as const } : {}),
     ...(typeof input.meeting === 'string' ? { meeting: input.meeting as `ctx_${string}` } : {}),
-    ...(input.places === true ? { places: true as const } : {}),
     ...(input.research_clarification === true ? { research_clarification: true as const } : {}),
     ...(Object.hasOwn(input, 'research_subjects') ? { research_subjects: validatePersonAnswerResearchSubjectsV1(input.research_subjects) } : {}) };
   if (request.research_subjects && (!request.research_clarification || request.previous?.purpose === 'ask_again')) fail('Research subjects require an opted-in Ask other than Ask again');
   if (request.threads !== undefined && request.previous?.purpose === 'ask_again') fail('Ask again carries no threads');
-  if (request.labels !== undefined && request.previous?.purpose === 'ask_again') fail('Ask again reads no labels');
   return boundedRequest(request, 'Ask request', PERSON_ANSWER_REQUEST_MAX_BYTES_V3);
 }
 
@@ -444,7 +436,7 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
   const drafted = Object.hasOwn(input, 'follow_ups');
   const placed = ['thread', 'merge'].filter(key => Object.hasOwn(input, key));
   const labelled = Object.hasOwn(input, 'label');
-  assertExactKeys(input, ['schema_version', 'kind', 'scope', 'outcome', 'citations', 'parts', ...(Object.hasOwn(input, 'direct') ? ['direct'] : []), ...(Object.hasOwn(input, 'notice') ? ['notice'] : []), ...previous, ...(drafted ? ['follow_ups'] : []), ...placed, ...(labelled ? ['label'] : [])], 'Ask response');
+  assertExactKeys(input, ['schema_version', 'kind', 'scope', 'outcome', 'citations', 'parts', ...(Object.hasOwn(input, 'notice') ? ['notice'] : []), ...previous, ...(drafted ? ['follow_ups'] : []), ...placed, ...(labelled ? ['label'] : [])], 'Ask response');
   const clarify = input.outcome === 'clarify';
   if (input.schema_version !== 8 || input.kind !== 'echo-clean-person-answer-v8' || !(PERSON_ANSWER_OUTCOMES_V8 as readonly unknown[]).includes(input.outcome) || !Array.isArray(input.citations) || !Array.isArray(input.parts) || (clarify ? input.parts.length !== 0 : input.parts.length === 0 && !previous.includes('recalled'))) fail('Ask response is invalid');
   if (Object.hasOwn(input, 'notice')) text(input.notice, 'Ask response notice', Number.MAX_SAFE_INTEGER, true);
@@ -453,7 +445,6 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
   for (const item of citations) { const key = personAnswerCitationKeyV8(item.citation); if (citationKeys.has(key)) fail('Ask response contains duplicate citations'); citationKeys.add(key); }
   const result = {
     schema_version: 8 as const, kind: 'echo-clean-person-answer-v8' as const, scope: scope(input.scope), outcome: input.outcome as PersonAnswerResponseV8['outcome'], citations: Object.freeze(citations),
-    ...(Object.hasOwn(input, 'direct') ? { direct: statement(input.direct, citations, 'Ask response direct') } : {}),
     parts: Object.freeze(input.parts.map((item) => part(item, citations))),
     ...(Object.hasOwn(input, 'notice') ? { notice: input.notice as string } : {}),
     ...(previous.includes('question') ? { question: fullQuestion(input.question, 'Ask response question') } : {}),
@@ -468,7 +459,7 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
   if (result.recalled !== undefined) {
     if (clarify || result.since !== undefined || result.thread !== undefined) fail('Ask response recall is inconsistent');
     if (result.parts.length === 0 && (result.outcome !== (result.recalled.length > 0 ? 'answered' : 'not_found')
-      || result.citations.length !== 0 || result.direct !== undefined || drafted || result.notice !== undefined)) fail('Quote-only Ask response is inconsistent');
+      || result.citations.length !== 0 || drafted || result.notice !== undefined)) fail('Quote-only Ask response is inconsistent');
   }
   if (clarify && drafted) fail('Clarify outcome is inconsistent');
   if (labelled && (clarify || result.thread !== undefined || !previous.includes('question') || previous.includes('since'))) fail('Ask response label is inconsistent');
@@ -484,9 +475,9 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
   }
   if (result.outcome === 'answered' && result.parts.some((item) => item.status === 'partial' || item.status === 'not_found')) fail('Answered outcome is inconsistent');
   if (result.outcome === 'partial' && !result.parts.some((item) => item.status === 'partial' || item.status === 'not_found' || item.status === 'records_only')) fail('Partial outcome is inconsistent');
-  if (result.outcome === 'not_found' && (result.direct !== undefined || result.citations.length !== 0 || result.parts.some((item) => item.status !== 'not_found' || item.statements.length !== 0 || item.records !== undefined))) fail('No-evidence outcome is inconsistent');
+  if (result.outcome === 'not_found' && (result.citations.length !== 0 || result.parts.some((item) => item.status !== 'not_found' || item.statements.length !== 0 || item.records !== undefined))) fail('No-evidence outcome is inconsistent');
   if (result.outcome === 'not_found' && result.parts.some(item => item.gap_details?.unsupported_action || item.gap_details?.interrupted)) fail('No-match outcome cannot be an unsupported action or interrupted research');
-  if ((!clarify && previous.includes('choices')) || (clarify && (result.citations.length !== 0 || result.direct !== undefined || result.notice !== undefined || !previous.includes('question') || previous.includes('since')))) fail('Clarify outcome is inconsistent');
+  if ((!clarify && previous.includes('choices')) || (clarify && (result.citations.length !== 0 || result.notice !== undefined || !previous.includes('question') || previous.includes('since')))) fail('Clarify outcome is inconsistent');
   if (previous.includes('since') && (!previous.includes('question') || result.citations.length === 0)) fail('Ask response since is inconsistent');
   if (canonicalJsonBytes(result).byteLength > PERSON_ANSWER_RESPONSE_MAX_BYTES_V4) fail('Ask response exceeds JSON byte bound');
   return Object.freeze(result) as PersonAnswerResponseV8;
@@ -496,15 +487,15 @@ export function personAnswerRecallFitsV1(recalled: readonly number[] | undefined
   return recalled === undefined || (messages !== undefined && recalled.every(index => index < messages.length));
 }
 
-/** `threads` is how many the Ask sent, undefined for no list. */
+/** `threads` is how many the Ask sent, undefined for no list; `previous` is its previous turn's purpose. */
 export function personAnswerThreadsProblemV1(answer: Pick<PersonAnswerResponseV8, 'question' | 'thread' | 'merge' | 'label' | 'choices'>, threads: number | undefined,
-  previous: boolean, labels = false, researchClarification = false): 'unsent' | 'unplaced' | 'unasked' | 'unexpected_choices' | null {
+  previous: PersonAnswerPreviousV1['purpose'] | undefined, researchClarification = false): 'unsent' | 'unplaced' | 'unasked' | 'unexpected_choices' | null {
   const named = [...(answer.thread?.kind === 'other' ? answer.thread.threads : []), ...(answer.merge ?? [])];
   if (threads === undefined ? answer.thread !== undefined || answer.merge !== undefined : named.some(index => index >= threads)) return 'unsent';
-  if (answer.label !== undefined && !(labels && previous)) return 'unasked';
+  if (answer.label !== undefined && previous !== 'follow_up') return 'unasked';
   const awaitingChoice = answer.choices?.[0]?.citation !== undefined;
-  if (answer.choices && (awaitingChoice ? !researchClarification : !previous)) return 'unexpected_choices';
-  if (threads !== undefined && (answer.question === undefined || (!previous && answer.thread === undefined && !awaitingChoice))) return 'unplaced';
+  if (answer.choices && (awaitingChoice ? !researchClarification || previous === 'ask_again' : previous === undefined)) return 'unexpected_choices';
+  if (threads !== undefined && (answer.question === undefined || (previous === undefined && answer.thread === undefined && !awaitingChoice))) return 'unplaced';
   return null;
 }
 

@@ -3,9 +3,8 @@
 Status: source-tested. Release acceptance is a separate claim, and no [qualification record](../qualification/README.md) covers this feature yet. This feature adds file custody and retrieval without approving document contents as decisions. The accepted extension to the earlier text-only scope is [ADR-0014](../decisions/ADR-0014-unified-source-ingestion-and-document-custody.md). [Ask](../architecture/ask-and-research.md#uploaded-originals) answers from the extracted text with source citations.
 
 The V1 document routes are retired
-([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)). Documents
-uploaded as V1 stay readable through the V2 routes and hold at most one project
-link.
+([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)), and the
+Authority stores no document in the V1 form.
 
 ## User behavior
 
@@ -15,7 +14,7 @@ An upload receipt means the original was saved with its filename, title, byte co
 
 Hardware, Software and QA participants can discover authorized documents in their project, search extracted text, read bounded pages with page/paragraph anchors, and download the original. A new extraction status refreshes the same document. `person open` reads a document's metadata and text page in one server read, so they always agree.
 
-Audience and project association have separate controls. An uploader who can read the document and belongs to a target project may link it after upload. An uploader or current project lead who can read it may remove that link. A document uploaded as V1 holds one link, so remove it before linking another project. Association changes never edit the original or its audience, and an uncertain mutation retains its exact request for retry. Metadata reports the current association; the immutable full upload receipt retains the initial association. Recovery must not mistake a valid later link change for a changed original.
+Audience and project association have separate controls. An uploader who can read the document and belongs to a target project may link it after upload. An uploader or current project lead who can read it may remove that link. Association changes never edit the original or its audience, and an uncertain mutation retains its exact request for retry. Metadata reports the current association; the immutable full upload receipt retains the initial association. Recovery must not mistake a valid later link change for a changed original.
 
 ## Who can read an upload
 
@@ -55,9 +54,11 @@ New notes use `/v3/person/updates` and new files use `/v2/person/documents`.
   receipt. See [Project settings V1](project-settings-v1.md).
 - A retry must repeat the request ID, the content and the choices. A request ID
   that comes back with anything else conflicts.
-- The receipt keeps the projects named at upload. Status names them only while
-  the uploader still belongs to every one of them, and otherwise returns the
-  minimal saved proof. Metadata names the current links.
+- The receipt keeps the projects named at upload. A document's status names them
+  only while the uploader still belongs to every one of them, and otherwise
+  returns the minimal saved proof. A note's status (`status-v3`) is always the
+  saved proof, and names no project or audience. Metadata names the current
+  links.
 
 ## Permissions and custody
 
@@ -65,7 +66,7 @@ Only me, organization (`team`) and project audiences remain independent of proje
 
 Accepted shared documents remain in Authority custody. A contributor's departure does not cancel pending `team` or `project` extraction, delete shared originals or remove derived context. New authorized project members can read associated historical material; removed members cannot. Private `only_me` processing retains its contributor-tenure eligibility and association does not change that policy.
 
-After losing project access, the uploader's still-active original membership may recover a minimal `echo-person-document-saved-v2` receipt. It contains schema/kind, request ID, document ID, receipt time and saved state, without title, filename, audience, project IDs or bytes. `status-v2` and an exact V2 upload replay can return that proof without restoring content access, for a document stored as V1 too.
+After losing project access, the uploader's still-active original membership may recover a minimal `echo-person-document-saved-v2` receipt. It contains schema/kind, request ID, document ID, receipt time and saved state, without title, filename, audience, project IDs or bytes. `status-v2` and an exact V2 upload replay can return that proof without restoring content access.
 
 Since V8, the Authority baseline separates immutable metadata, original BLOBs, extracted chunks, work state, associations, receipts and audits. Lists and searches never load original BLOBs. Original admission, quota accounting, receipt and initial extraction work commit together. Storage is bounded in bytes, never in items: documents hold at most **250 MiB per membership** and **25 GiB per organization**, and notes have the same two bounds of their own (`document-quota-v1.ts`). Filling the document budget does not prevent notes. Linking one original to several projects counts it once. A document over a bound returns `quota_exceeded` (HTTP 409), and a note returns `rate_limited`. These bound what is retained, not the rate of uploads; this version has no deletion or quota-reset command.
 
@@ -111,9 +112,8 @@ paged, under current access
 `upload`, `status`, `read`, `search` and `download` commands and `read-v2` were
 retired from the CLI on 2026-09-30, and every `/v1/person/documents` route
 from the Authority on 2026-10-25
-([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)). Documents
-uploaded as V1 are read through the V2 routes, and `associate` and
-`dissociate` use the V2 routes too.
+([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)). `associate`
+and `dissociate` use the V2 routes too.
 
 Unknown upload outcomes retain the bounded account-scoped immutable request snapshot. Matching full or minimal saved receipts reconcile it. A snapshot an older client kept from a V1 upload cannot be resent: `pending` lists it as unreadable, and `abandon` removes it. Abandoning local recovery cannot cancel a server save; retain the request ID and check `status-v2` or `search-v2` before starting a new upload. A definitive first-attempt rejection fails that queue item and continues to the next; an earlier uncertain attempt remains recoverable. Known input/quota/snapshot rejections remain distinct from an unknown mutation outcome.
 

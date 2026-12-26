@@ -39,13 +39,11 @@ interface DesktopFixtures {
 }
 
 /** The one continuation the fixture hands out: the second page, from the eleventh item. */
-const SECOND_PAGE = 'cGFnZTI';
-const PAGE = 10;
 const EXTRACTOR = 'fixture-extractor-v1';
 
 /** The requests and responses the fixture checks with the contract's own validators, typed as loosely as it reads them. */
 interface Contract {
-  validateOrganizationDirectorySearchV1(value: unknown): { query?: string; limit?: number; cursor?: string };
+  validateOrganizationDirectorySearchV1(value: unknown): { query?: string };
   validateOrganizationDirectoryV1(value: unknown): unknown;
   validatePersonListRequestV1(value: unknown): { project_id?: string; only_me?: true; cursor?: string };
   validatePersonListResponseV1(value: unknown): unknown;
@@ -103,7 +101,7 @@ interface OpenItem {
   /** Null for a row the check did not assess: it has no expected phrase either (ruling 12). */
   relation: 'conflicts' | 'needs_updating' | null; expected: string | null;
   approver: { membership_id: string; name: string };
-  owner: { membership_id: string; name: string; match: 'jira_account' | 'name' | 'picked' | 'approver' | 'reassigned' };
+  owner: { membership_id: string; name: string; match: 'matched' | 'picked' | 'approver' | 'reassigned' };
   state: 'unsent' | 'open' | 'done' | 'not_relevant';
   created_at: string; sent_at: string | null; state_set_at: string | null; state_set_by: Named | null;
   /** When and by whom its owner was last picked or reassigned; null while the owner is the one ECHO matched. */
@@ -188,8 +186,6 @@ function found(query: unknown, name: string): boolean {
   return terms.length > 0 && terms.every(term => haystack.includes(term));
 }
 
-/** The modes whose project list comes ten at a time. */
-const LIST_PAGES = new Set(['many-projects']);
 const PROJECT_ID = /^prj_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** A digest, as the Authority writes one, of any text. */
@@ -500,10 +496,9 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     }));
     for (const id of [LAUNCH_CHECKLIST, SUPPLIER_CALL, ...standups]) ownNotes.add(id);
   }
+  /** What each project reads from each tool, by `tool:project`. */
+  const toolMappings = new Map<string, { revision: string | null; mapping: { scope_id: string; containers: { id: string; key: string | null }[] } | null }>();
   /** Changes applied, by request id: a resend of the same one gets the same receipt, anything else under it conflicts. */
-  const jiraMappings = new Map<string, { revision: string | null; mapping: { cloud_id: string; project_id: string; project_key: string } | null }>();
-  const granolaMappings = new Map<string, { revision: string | null; mapping: { cloud_id: string; folder_ids: string[] } | null }>();
-  const confluenceMappings = new Map<string, { revision: string | null; mapping: { cloud_id: string; space_ids: string[] } | null }>();
   const applied = new Map<string, { command: string; receipt: Record<string, unknown>; status: number }>();
   /** The organization's employees, as their owner lists them. */
   const employees = [
@@ -558,11 +553,6 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     return role !== undefined && (theirs || (operation === 'dissociate' && role === 'lead'));
   };
   const nameOf = (membershipId: string) => desktop.people.find(person => person.membership_id === membershipId)?.display_name ?? 'Someone';
-  /** Ten at a time: the first page, or the rest after SECOND_PAGE. */
-  const paged = <T>(all: readonly T[], cursor: unknown) => {
-    const from = cursor === SECOND_PAGE ? PAGE : 0;
-    return { items: all.slice(from, from + PAGE), next_cursor: from + PAGE < all.length ? SECOND_PAGE : null };
-  };
   // The fixture's documents were saved by someone else, so their request IDs stay private (ADR-0023);
   // only one Ari uploaded carries its own.
   const documentMetadata = (document: StoredDocument) => ({
@@ -692,7 +682,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       schema_version: 1, kind: 'echo-person-cited-record-v1', record_sha256,
       policy_id: meeting.visibility === 'only_me' ? 'restricted-reviewer-person-v2' : 'project-members-readable-person-v1',
       title: meeting.title, approved_at: meeting.added_at, started_at: meeting.started_at, timezone: meeting.timezone, all_day: false,
-      approved_by: meeting.approved_by, participants: meeting.participants, participants_more: false,
+      approved_by: meeting.approved_by, participants: meeting.participants,
       decisions: section('decision'), actions: section('action'), rationales: section('rationale'),
     }, meeting.project_ids);
   };
@@ -736,7 +726,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     ];
   };
   /** Every Ask streams (ADR-0039), even one that answers at once. */
-  const answered = (response: unknown, lookedThrough = 0): Response => new Response(api.formatPersonAskProgressEventV3({ type: 'answer', response, receipt: { looked_through: lookedThrough, elapsed_ms: 0, rows: [] } }),
+  const answered = (response: unknown, lookedThrough = 0): Response => new Response(api.formatPersonAskProgressEventV3({ type: 'answer', response, receipt: { looked_through: lookedThrough } }),
     { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' } });
   /**
    * A streamed Ask: research progress, then its answer and receipt once the test writes `release-ask`. A client that stops
@@ -749,7 +739,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     const [part] = desktop.answer.parts as Record<string, unknown>[];
     const response = placing({ ...desktop.answer, schema_version: 8, kind: 'echo-clean-person-answer-v8', scope, citations: items.slice(0, 2), parts: [{ ...part, question }] });
     const steps = [{ type: 'stage', stage: 'searching' }, searched, { type: 'stage', stage: 'reading', pending: items.length }, { type: 'read', items }];
-    const receipt = { looked_through: items.length, elapsed_ms: 48_000, rows: [searched, { type: 'read', items }] };
+    const receipt = { looked_through: items.length };
     const encoder = new TextEncoder();
     let cancelled = false;
     const frames = (async function* () {
@@ -802,7 +792,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         first_line: 'Launch the pilot next week.', approved_at: '2026-10-06T18:00:00.000Z', project_ids: [THERMOSTAT] },
       readable: true, opens: true, live: { citation: thermTicket('ECHO-12', 'Pilot launch', '10012'), says_now: 'The pilot launch is planned for the end of the month.',
         assignee: 'Ari', status: 'In Progress', due_at: '2026-10-30' },
-      relation: 'conflicts', expected: 'launch next week', owner: { ...ARI, match: 'jira_account' }, created_at: '2026-10-06T18:05:00.000Z', sent_at: '2026-10-06T19:00:00.000Z',
+      relation: 'conflicts', expected: 'launch next week', owner: { ...ARI, match: 'matched' }, created_at: '2026-10-06T18:05:00.000Z', sent_at: '2026-10-06T19:00:00.000Z',
     }));
     // A decision reader who cannot open the item: Ari reads Pilot planning, but this ticket is in a
     // Jira project Ari has no access to. Its title, link and assignee never reach Ari.
@@ -846,11 +836,11 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       kind: rest.kind, decision: rest.decision, owner: rest.owner, state: rest.state, expected: rest.expected,
     });
     openItems.push(
-      item(61, { kind: 'ticket', decision: fanCurve, owner: { ...MINA, match: 'name' }, state: 'open', expected: 'Spec page says 60%', sent: 9, made: 9 }),
+      item(61, { kind: 'ticket', decision: fanCurve, owner: { ...MINA, match: 'matched' }, state: 'open', expected: 'Spec page says 60%', sent: 9, made: 9 }),
       item(62, { kind: 'action', decision: fanCurve, owner: { ...ARI, match: 'approver' }, state: 'unsent', expected: 'Heat-sink sourcing', sent: null, made: 2 }),
-      item(63, { kind: 'action', decision: fanCurve, owner: { ...RAFAEL, match: 'name' }, state: 'done', expected: 'Soak test plan', sent: 6, made: 6, set: 1 }),
-      { ...item(64, { kind: 'page', decision: vendor, owner: { ...RAFAEL, match: 'name' }, state: 'open', expected: 'Lead time', sent: 4, made: 4 }), live: { citation: SUPPLIER_BRIEF, says_now: 'Four weeks.' } },
-      item(65, { kind: 'action', decision: vendor, owner: { ...ARI, match: 'name' }, state: 'open', expected: 'Order samples', sent: 0, made: 0 }),
+      item(63, { kind: 'action', decision: fanCurve, owner: { ...RAFAEL, match: 'matched' }, state: 'done', expected: 'Soak test plan', sent: 6, made: 6, set: 1 }),
+      { ...item(64, { kind: 'page', decision: vendor, owner: { ...RAFAEL, match: 'matched' }, state: 'open', expected: 'Lead time', sent: 4, made: 4 }), live: { citation: SUPPLIER_BRIEF, says_now: 'Four weeks.' } },
+      item(65, { kind: 'action', decision: vendor, owner: { ...ARI, match: 'matched' }, state: 'open', expected: 'Order samples', sent: 0, made: 0 }),
     );
   }
   // The meetings Mina approved that Ari can read, each once: in their project's feed, where their follow-ups line shows.
@@ -877,12 +867,12 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     const confirmed = Array.isArray(granolaReview?.owners) ? granolaReview.owners as { signal_id: string; owner: string }[] : [];
     const ownerOf = (signalId: string): OpenItem['owner'] => {
       const named = desktop.people.filter(person => person.display_name === confirmed.find(entry => entry.signal_id === signalId)?.owner);
-      return named.length === 1 ? { membership_id: named[0]!.membership_id, name: named[0]!.display_name, match: 'name' } : { ...ARI, match: 'approver' };
+      return named.length === 1 ? { membership_id: named[0]!.membership_id, name: named[0]!.display_name, match: 'matched' } : { ...ARI, match: 'approver' };
     };
     openItems.push(
       { ...unsent, item_id: 'itm_00000000-0000-4000-8000-000000000031', kind: 'ticket', relation: 'conflicts', expected: 'launch next week',
         opens: true, live: { citation: thermTicket('ECHO-12', 'Pilot launch', '10012'), says_now: 'The pilot launch is planned for the end of the month.',
-          assignee: 'Mina Patel', status: 'In Progress', due_at: '2026-10-30' }, owner: { ...MINA, match: 'jira_account' } },
+          assignee: 'Mina Patel', status: 'In Progress', due_at: '2026-10-30' }, owner: { ...MINA, match: 'matched' } },
       { ...unsent, item_id: 'itm_00000000-0000-4000-8000-000000000032', kind: 'page', relation: 'needs_updating', expected: 'pilot starts next week',
         opens: true, live: { citation: PRD_PAGE, says_now: 'starts after freeze' }, owner: { ...ARI, match: 'approver' } },
       ...MEETING_ACTIONS.map((action, index): OpenItem => ({ ...unsent, item_id: `itm_00000000-0000-4000-8000-00000000003${8 + index}`, kind: 'action',
@@ -1165,7 +1155,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     if (reviewsRequest) {
       api.validatePersonReviewRequestV1(body);
       if (!mode.startsWith('granola') && !syntheticReview) {
-        return body?.operation === 'reviews' ? json({ reviews: [] }) : failure('not_found', 404);
+        return body?.operation === 'reviews' ? json({ reviews: [], next_cursor: null }) : failure('not_found', 404);
       }
     }
     if (mode === 'meeting-panel' && method === 'POST' && path === '/v1/person/meetings' && body?.tool_id === 'desktop') {
@@ -1176,7 +1166,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         if (!elsewhere('accept-desktop-meetings')) return failure('invalid_request', 400);
         const title = 'Agenda handoff';
         const summary = elsewhere('meeting-task')
-          ? 'The team agreed to record a few short videos for the presentation. Each clip should run for about twenty seconds and focus on one idea. Recording them by hand is fine for the first review. The presenters will review the clips together and pick the ones that explain the agenda most clearly. They also discussed how much time to leave for audience questions. The final running order depends on which presenters can attend. The organizer will confirm the order once everyone has replied and send the agenda to the team.'
+          ? 'The team agreed to record a few short videos for the presentation. Each clip should run for about twenty seconds and focus on one idea. Recording them by hand is fine for the first review. The presenters will review the clips together and pick the ones that explain the agenda most clearly.\n\nThey also discussed how much time to leave for audience questions. The final running order depends on which presenters can attend. The organizer will confirm the order once everyone has replied and send the agenda to the team.'
           : 'The agenda is ready.';
         catalog.set(context_id, { received_at: new Date().toISOString(), title, text: summary, audience: { kind: 'only_me' } });
         ownNotes.add(context_id);
@@ -1193,7 +1183,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           readable: false, opens: false, live: {}, relation: 'needs_updating', due_on: null,
           expected: 'Leave a few short videos for the presentation. About 20 seconds per clip was suggested, and recording them by hand is fine.',
           // `meeting-task-mine`: the recorder named themself as its owner, so it is theirs ("You"), not waiting for one.
-          approver: ARI, owner: { ...ARI, match: elsewhere('meeting-task-mine') ? 'name' : 'approver' }, state: 'unsent', created_at: new Date().toISOString(), sent_at: null, state_set_at: null,
+          approver: ARI, owner: { ...ARI, match: elsewhere('meeting-task-mine') ? 'matched' : 'approver' }, state: 'unsent', created_at: new Date().toISOString(), sent_at: null, state_set_at: null,
           state_set_by: null, owner_set_at: null, owner_set_by: null, send_included: null,
         });
         meetingTasksExtracted = true;
@@ -1235,7 +1225,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         case 'cancel_import': offlineImportQueued = false; return json({ status: 'cancelled' });
         case 'import': granolaImported = true; return json({ status: 'queued' });
         case 'reviews':
-          return json({ reviews: granolaImported ? [review] : [] });
+          return json({ reviews: granolaImported ? [review] : [], next_cursor: null });
         case 'review_open': {
           // The proposal, by its own id or by one of its records' (whose proposal the Authority answers).
           if (body?.approval_id !== review.approval_id && !records.some(record => record.approval_id === body?.approval_id)) return failure('not_found', 404);
@@ -1502,13 +1492,10 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       // Synthetic list modes generate projects after the state map is made;
       // they model newly created projects whose initial status is active.
       const all = listed().filter(project => (projectStatus.get(project.project_id) ?? 'active') === status);
-      const paged = LIST_PAGES.has(mode);
-      const from = paged && url.searchParams.get('cursor') === 'cGFnZTI' ? 10 : 0;
-      const page = paged ? all.slice(from, from + 10) : all;
-      return json({ schema_version: 2, kind: 'echo-project-list-v2', items: page.map(project => ({
+      return json({ schema_version: 2, kind: 'echo-project-list-v2', items: all.map(project => ({
         schema_version: 2, kind: 'echo-project-summary-v2', project_id: project.project_id, name: project.name, created_at: NOW,
         role: project.role, status,
-      })), next_cursor: paged && from + 10 < all.length ? 'cGFnZTI' : null });
+      })) });
     }
     const projectV2 = /^\/v2\/person\/projects\/(prj_[0-9a-f-]+)$/.exec(path);
     if (method === 'GET' && projectV2) {
@@ -1604,54 +1591,31 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
           operation: 'rename', received_at: NOW, state: 'applied' };
       });
     }
-    if (method === 'POST' && (path === '/v1/person/tools/jira/project/read' || path === '/v1/person/tools/jira/project/set')) {
-      const projectId = String(body?.project_id);
-      const role = roleOf(projectId, session.membership_id);
+    const toolProject = method === 'POST' ? /^\/v1\/person\/tools\/(jira|confluence|granola)\/project\/(read|set|choices)$/.exec(path) : null;
+    if (toolProject) {
+      const [, tool, verb] = toolProject as unknown as [string, 'jira' | 'confluence' | 'granola', string];
+      if (body?.schema_version !== 1) return failure('invalid_request', 400);
+      if (verb === 'choices') {
+        const choices = { jira: null,
+          confluence: [{ id: '100', key: 'ECHO', name: 'ECHO product' }, { id: '200', key: 'OPS', name: 'Operations' }, { id: '300', key: 'ENG', name: 'Engineering' }],
+          granola: [{ id: '00000000-0000-4000-8000-000000000011', key: 'interviews', name: 'User interviews' }, { id: '00000000-0000-4000-8000-000000000012', key: 'OPS', name: 'Operations' },
+            { id: '00000000-0000-4000-8000-000000000013', key: 'ENG', name: 'Engineering' }] }[tool];
+        if (choices === null) return failure('not_found', 404);
+        if (body.cursor !== undefined && body.cursor !== 'next') return failure('invalid_request', 400);
+        return json(body.cursor === 'next' ? { schema_version: 1, items: choices.slice(2), next_cursor: null } : { schema_version: 1, items: choices.slice(0, 2), next_cursor: 'next' });
+      }
+      const projectId = String(body.project_id), role = roleOf(projectId, session.membership_id), key = `${tool}:${projectId}`;
       if (!role) return failure('not_found', 404);
-      const current = jiraMappings.get(projectId) ?? { revision: null, mapping: null };
-      if (path.endsWith('/read')) return json({ schema_version: 1, project_id: projectId, ...current });
+      const current = toolMappings.get(key) ?? { revision: null, mapping: null };
+      if (verb === 'read') return json({ schema_version: 1, project_id: projectId, ...current });
       if (role !== 'lead') return failure('unauthorized', 401);
-      if (body?.expected_revision !== current.revision) return failure('conflict', 409);
-      const value = { revision: randomUUID(), mapping: body?.jira_project === null ? null : { cloud_id: JIRA_CLOUD, project_id: '10000', project_key: String(body?.jira_project) } };
-      jiraMappings.set(projectId, value);
-      return json({ schema_version: 1, project_id: projectId, ...value });
-    }
-    if (method === 'POST' && path === '/v1/person/tools/confluence/spaces/list') {
-      if (body?.schema_version !== 1 || (body?.cursor !== undefined && body?.cursor !== 'next-spaces')) return failure('invalid_request', 400);
-      return json(body?.cursor === 'next-spaces'
-        ? { schema_version: 1, items: [{ id: '300', key: 'ENG', name: 'Engineering' }], next_cursor: null }
-        : { schema_version: 1, items: [{ id: '100', key: 'ECHO', name: 'ECHO product' }, { id: '200', key: 'OPS', name: 'Operations' }], next_cursor: 'next-spaces' });
-    }
-    if (method === 'POST' && (path === '/v1/person/tools/confluence/project/read' || path === '/v1/person/tools/confluence/project/set')) {
-      const projectId = String(body?.project_id); const role = roleOf(projectId, session.membership_id);
-      if (!role) return failure('not_found', 404);
-      const current = confluenceMappings.get(projectId) ?? { revision: null, mapping: null };
-      if (path.endsWith('/read')) return json({ schema_version: 1, project_id: projectId, ...current });
-      if (role !== 'lead' || body?.schema_version !== 1 || typeof body?.request_id !== 'string') return failure('unauthorized', 401);
-      if (body?.expected_revision !== current.revision) return failure('conflict', 409);
-      const space_ids = body?.space_ids;
-      if (space_ids !== null && (!Array.isArray(space_ids) || space_ids.length < 1 || space_ids.length > 20 || !space_ids.every(id => typeof id === 'string' && /^[1-9][0-9]{0,19}$/.test(id)))) return failure('invalid_request', 400);
-      const value = { revision: randomUUID(), mapping: space_ids === null ? null : { cloud_id: CONFLUENCE_CLOUD, space_ids } };
-      confluenceMappings.set(projectId, value);
-      return json({ schema_version: 1, project_id: projectId, ...value });
-    }
-    if (method === 'POST' && path === '/v1/person/tools/granola/folders/list') {
-      if (body?.schema_version !== 1 || (body?.cursor !== undefined && body?.cursor !== 'next-folders')) return failure('invalid_request', 400);
-      return json(body?.cursor === 'next-folders'
-        ? { schema_version: 1, items: [{ id: '00000000-0000-4000-8000-000000000013', key: 'ENG', name: 'Engineering' }], next_cursor: null }
-        : { schema_version: 1, items: [{ id: '00000000-0000-4000-8000-000000000011', key: 'interviews', name: 'User interviews' }, { id: '00000000-0000-4000-8000-000000000012', key: 'OPS', name: 'Operations' }], next_cursor: 'next-folders' });
-    }
-    if (method === 'POST' && (path === '/v1/person/tools/granola/project/read' || path === '/v1/person/tools/granola/project/set')) {
-      const projectId = String(body?.project_id); const role = roleOf(projectId, session.membership_id);
-      if (!role) return failure('not_found', 404);
-      const current = granolaMappings.get(projectId) ?? { revision: null, mapping: null };
-      if (path.endsWith('/read')) return json({ schema_version: 1, project_id: projectId, ...current });
-      if (role !== 'lead' || body?.schema_version !== 1 || typeof body?.request_id !== 'string') return failure('unauthorized', 401);
-      if (body?.expected_revision !== current.revision) return failure('conflict', 409);
-      const folder_ids = body?.folder_ids;
-      if (folder_ids !== null && (!Array.isArray(folder_ids) || folder_ids.length < 1 || folder_ids.length > 20 || !folder_ids.every(id => typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)))) return failure('invalid_request', 400);
-      const value = { revision: randomUUID(), mapping: folder_ids === null ? null : { cloud_id: CONFLUENCE_CLOUD, folder_ids } };
-      granolaMappings.set(projectId, value);
+      if (body.expected_revision !== current.revision) return failure('conflict', 409);
+      const containers = body.containers as string[] | null;
+      const valid = tool === 'jira' ? /^[A-Z][A-Z0-9_]{0,63}$/ : tool === 'confluence' ? /^[1-9][0-9]{0,19}$/ : /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+      if (containers !== null && (!Array.isArray(containers) || containers.length < 1 || !containers.every(id => typeof id === 'string' && valid.test(id)))) return failure('invalid_request', 400);
+      const value = { revision: randomUUID(), mapping: containers === null ? null
+        : { scope_id: tool === 'jira' ? JIRA_CLOUD : CONFLUENCE_CLOUD, containers: containers.map(id => tool === 'jira' ? { id: '10000', key: id } : { id, key: null }) } };
+      toolMappings.set(key, value);
       return json({ schema_version: 1, project_id: projectId, ...value });
     }
     if (method === 'POST' && path === '/v1/person/projects/archive') {
@@ -1706,8 +1670,8 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     if (method === 'POST' && path === '/v1/person/projects/members') {
       const projectId = String(body?.project_id);
       if (!roleOf(projectId, session.membership_id)) return failure('not_found', 404);
-      const all = (members[projectId] ?? []).map(entry => ({ membership_id: entry.membership_id, display_name: nameOf(entry.membership_id), role: entry.role }));
-      return json({ schema_version: 1, kind: 'echo-project-members-v1', project_id: projectId, ...paged(all, body?.cursor) });
+      const items = (members[projectId] ?? []).map(entry => ({ membership_id: entry.membership_id, display_name: nameOf(entry.membership_id), role: entry.role }));
+      return json({ schema_version: 1, kind: 'echo-project-members-v1', project_id: projectId, items });
     }
     // Everyone in your organization, for any member and with no project (ADR-0016).
     if (method === 'POST' && path === '/v1/person/directory') {
@@ -1717,17 +1681,9 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       } catch {
         return failure('invalid_request', 400);
       }
-      // The client sends the request as the validator returns it, its limit included; a cursor is only one this fixture gave.
-      const sorted = (value: object) => JSON.stringify(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
-      if (sorted(request) !== sorted(body ?? {}) || (request.cursor !== undefined && request.cursor !== SECOND_PAGE)) {
-        return failure('invalid_request', 400);
-      }
-      const limit = request.limit ?? PAGE;
-      const from = request.cursor === SECOND_PAGE ? limit : 0;
-      const all = desktop.people.filter(person => request.query === undefined || found(request.query, person.display_name));
+      const items = desktop.people.filter(person => request.query === undefined || found(request.query, person.display_name));
       return json(api.validateOrganizationDirectoryV1({
-        schema_version: 1, kind: 'echo-organization-directory-v1', items: all.slice(from, from + limit),
-        next_cursor: from + limit < all.length ? SECOND_PAGE : null,
+        schema_version: 1, kind: 'echo-organization-directory-v1', items,
       }));
     }
     if (method === 'POST' && path.startsWith('/v1/person/projects/members/')) {
@@ -1817,9 +1773,8 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     if (method === 'GET' && noteStatus) {
       const saved = join(home, `saved-${noteStatus[1]}.json`);
       if (!existsSync(saved)) return failure('not_found', 404);
-      const receipt = JSON.parse(readFileSync(saved, 'utf8')) as Record<string, unknown>;
-      delete receipt.state;
-      return json({ ...receipt, kind: 'echo-person-update-status-v3', status: 'stored', metadata: 'ready' });
+      const { request_id, context_id, received_at } = JSON.parse(readFileSync(saved, 'utf8')) as Record<string, unknown>;
+      return json({ schema_version: 3, kind: 'echo-person-update-saved-v3', request_id, context_id, received_at, status: 'stored' });
     }
     const upload = /^\/v2\/person\/documents\/([0-9a-f-]{36})$/.exec(path);
     if (method === 'PUT' && upload) {
@@ -1896,7 +1851,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         if (!openItems.some(item => item.item_id === ASKED_TASK)) openItems.push({
           item_id: ASKED_TASK, run_id: null, kind: 'action', decision: { approval_id: 'apr_' + '0'.repeat(64), record_sha256: digestOf('meeting-task'), title: 'Meeting',
             first_line: null, approved_at: new Date().toISOString(), project_ids: [] }, readable: false, opens: false, live: {}, relation: 'needs_updating', due_on: null,
-          expected: 'Send the agenda slides.', approver: ARI, owner: { ...ARI, match: 'name' }, state: 'unsent', created_at: new Date().toISOString(),
+          expected: 'Send the agenda slides.', approver: ARI, owner: { ...ARI, match: 'matched' }, state: 'unsent', created_at: new Date().toISOString(),
           sent_at: null, state_set_at: null, state_set_by: null, owner_set_at: null, owner_set_by: null, send_included: null,
         });
         return placed({ ...answer, scope, follow_ups: [ASKED_TASK] });

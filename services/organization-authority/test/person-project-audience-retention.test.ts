@@ -22,7 +22,6 @@ afterEach(() => { for (const database of databases.splice(0)) database.close(); 
 function fixture() {
   const database = new Database(":memory:"); databases.push(database); database.pragma("foreign_keys=ON"); applyAuthorityBaseline(database);
   seedOwner(database, NOW, { authority_id: AUTHORITY, organization_id: ORG, principal_id: PRINCIPAL, membership_id: MEMBER, organization_name: 'Fixture', name: 'PM' });
-  database.prepare("INSERT INTO authority_project_authorization_state_v1 VALUES (?, 0, ?)").run(ORG, NOW);
   for (const project of [PROJECT, PROJECT_TWO]) {
     database.prepare("INSERT INTO authority_projects_v1 (project_id, organization_id, name, created_at, creator_principal_id, creator_membership_id, creator_membership_type) VALUES (?, ?, ?, ?, ?, ?, 'owner')").run(project, ORG, project, NOW, PRINCIPAL, MEMBER);
     database.prepare("INSERT INTO authority_project_memberships_v1 VALUES (?, ?, ?, ?, ?, 'owner', 'lead', 'active', ?, NULL)").run(`pgm_${project.slice(4)}`, project, ORG, PRINCIPAL, MEMBER, NOW);
@@ -54,8 +53,8 @@ describe("project-audience originals survive contributor departure", () => {
     const request = { schema_version: 3 as const, kind: "echo-person-update-submit-v3" as const, request_id: "22222222-2222-4222-8222-222222222222", title: "Scalar project", text: "shared scalar evidence", association_project_ids: [] as string[], audience: { kind: "project" as const, project_id: PROJECT } };
     const context = `ctx_${canonicalSha256({ schema_version: 3, kind: "echo-person-update-source-v3", organization_id: ORG, membership_id: MEMBER, request_id: request.request_id }).slice(7)}`;
     database.prepare(`INSERT INTO authority_person_updates_v2
-      (organization_id,principal_id,membership_id,membership_type,request_id,request_version,context_id,payload_sha256,title,text,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,project_id,received_at)
-      VALUES (?,?,?,'owner',?,3,?,?,?,?, 'project', ?, '[]', ?, NULL, ?)`)
+      (organization_id,principal_id,membership_id,membership_type,request_id,context_id,payload_sha256,title,text,audience_kind,audience_project_id,submitted_association_project_ids_json,audience_project_ids_json,received_at)
+      VALUES (?,?,?,'owner',?,?,?,?,?, 'project', ?, '[]', ?, ?)`)
       .run(ORG, PRINCIPAL, MEMBER, request.request_id, context, canonicalSha256(request), request.title, request.text, PROJECT, JSON.stringify([PROJECT]), NOW);
     database.prepare("INSERT INTO authority_person_update_audience_projects_v1 VALUES (?, ?, ?)").run(context, PROJECT, ORG);
     const pulled = new SqlitePersonTextSourceInboxV1(database).next()!;

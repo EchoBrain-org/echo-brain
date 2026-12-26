@@ -8,6 +8,7 @@ import {
   approvalDecisionReceiptJsonV1, createApprovalCoreV1, createApprovalPublisherV1,
   type AfterApprovedRecordEventV1, type AfterApprovedRecordHookV1, type ApprovalDecisionBodyV1, type ApprovalDecisionReceiptV1,
 } from '../src/composition/approval-core-v1.js';
+import { SqliteTriggerRunsV1, enqueueApprovedRecordRunV1 } from '../src/adapters/persistence/sqlite/trigger-runs-v1.js';
 import { buildApprovalDecisionRecordsV1 } from '../src/composition/approval-decision-projection-v1.js';
 import { confirmedOwners } from '../src/composition/person-meeting-items-v1.js';
 import { PersonRecordReaderV1 } from '@echo-brain/organization-record/organization-record-api-v1';
@@ -414,6 +415,28 @@ describe('approval publisher: records', () => {
     expect(() => approvalDecisionReceiptJsonV1([{ approval_id: records[0]!.approval_id, project_ids: [], record_sha256: canonicalSha256('other'), receipt: captured[0]!.receipt }])).toThrow();
     expect(() => approvalDecisionReceiptJsonV1([])).toThrow();
   });
+  const RECORD = canonicalSha256('record'), SIBLING = canonicalSha256('sibling'), ENTRY_ID = `apr_${'0'.repeat(63)}1`, SIBLING_ID = `apr_${'0'.repeat(63)}2`;
+  const PROJECT = 'prj_00000000-0000-4000-8000-0000000000a1';
+  const entry = (over: object = {}) => ({ approval_id: ENTRY_ID, project_ids: [PROJECT], record_sha256: RECORD, receipt: { body: { record_sha256: RECORD } }, ...over });
+  const sibling = (over: object = {}) => ({ approval_id: SIBLING_ID, project_ids: [], record_sha256: SIBLING, receipt: { body: { record_sha256: SIBLING } }, ...over });
+  it('builds a receipt of two well-formed records', () => {
+    expect(JSON.parse(approvalDecisionReceiptJsonV1([entry(), sibling()]))).toEqual({ records: [entry(), sibling()] });
+  });
+  it.each<[string, unknown[]]>([
+    ['a record naming another record', [entry({ receipt: { body: { record_sha256: SIBLING } } })]],
+    ['a record without a signed body digest', [entry({ receipt: { body: {} } })]],
+    ['a record whose receipt is not an object', [entry({ receipt: 'signed' })]],
+    ['a numeric record digest', [entry({ record_sha256: 7, receipt: { body: { record_sha256: 7 } } })]],
+    ['a record without its approval id', [entry({ approval_id: undefined })]],
+    ['a record whose approval id is not apr_*', [entry({ approval_id: 'rec_1' })]],
+    ['a record without its projects', [entry({ project_ids: undefined })]],
+    ['a record whose projects are text', [entry({ project_ids: PROJECT })]],
+    ['a record that is not an object', [RECORD]],
+    ['two records under one approval id', [entry(), sibling({ approval_id: ENTRY_ID })]],
+    ['one good record and one bad', [entry(), sibling({ receipt: { body: {} } })]],
+  ])('refuses to build a receipt with %s', (_form, records) => {
+    expect(() => approvalDecisionReceiptJsonV1(records as never)).toThrow(/approval receipt/);
+  });
   it('publishes a decided proposal after a newer revision superseded it', async () => {
     const f = await approvalCoreFixture();
     f.core.decide('desktop', f.approve(), () => f.session);
@@ -422,6 +445,28 @@ describe('approval publisher: records', () => {
     expect(f.recordCount()).toBe(1);
     expect(f.core.proposal(f.approvalId)!.status).toBe('approved');
     expect(f.core.proposal(next.approvalId)!.status).toBe('pending');
+  });
+  it('publishes a written decision after its reviewer is removed', async () => {
+    const f = await approvalCoreFixture();
+    expect(f.core.decide('desktop', f.approve(), () => f.session)).toMatchObject({ kind: 'decided', status: 'publishing' });
+    f.revokeReviewer();
+    await f.core.processing.appendFinalizedApprovalsToV4(signal());
+    expect(f.recordCount()).toBe(1);
+    const [record, ...others] = receiptRecords(f);
+    expect(others).toEqual([]);
+    expect((record!.receipt as { body: { record_sha256: string } }).body.record_sha256).toBe(record!.record_sha256);
+    expect(f.core.proposal(f.approvalId)).toMatchObject({ status: 'approved', reviewer_active: false });
+  });
+  it('publishes into the chosen project and queues its run after the reviewer loses the project and the membership', async () => {
+    let runs: SqliteTriggerRunsV1 | undefined;
+    const f = await approvalCoreFixture({ after_record: (tx, event) => enqueueApprovedRecordRunV1(runs ??= new SqliteTriggerRunsV1(tx))(tx, event) });
+    expect(f.core.decide('desktop', f.approve({ routes: f.routes([f.projectA]) }), () => f.session)).toMatchObject({ kind: 'decided' });
+    f.removeProjectMembership(f.projectA);
+    f.revokeReviewer();
+    await f.core.processing.appendFinalizedApprovalsToV4(signal());
+    expect(f.recordCount()).toBe(1);
+    expect(receiptRecords(f).map(record => record.project_ids)).toEqual([[f.projectA]]);
+    expect(f.db.prepare('SELECT state FROM authority_trigger_runs_v1').pluck().all()).toEqual(['pending']);
   });
 });
 
@@ -474,7 +519,6 @@ describe('approval publisher: destinations', () => {
       const snapshot = record.body.event.approved_snapshot;
       expect(snapshot.approval_id).toBe(refs[index]!.approval_id);
       expect(refs[index]!.approved_snapshot_sha256).toBe(canonicalSha256(snapshot));
-      expect(snapshot.final_content_sha256).toBe(canonicalSha256(snapshot.approved_payload));
       expect(snapshot.approved_payload.brief.actions.every((action: { owner: unknown }) => action.owner === null)).toBe(true);
     }
     expect(new Set(refs.map(ref => ref.provider_action_sha256)).size).toBe(1);
@@ -660,7 +704,7 @@ describe('approval publisher: failures', () => {
     f.core.decide('desktop', f.approve(), () => f.session);
     let ready = false, inspections = 0;
     const inspect = f.context.signer.inspect.bind(f.context.signer);
-    const publisher = createApprovalPublisherV1(f.db, { ...f.context, signer: { ...f.context.signer, inspect: async () => { inspections++; if (!ready) throw new Error('signer unavailable'); return inspect(); } } }, undefined);
+    const publisher = createApprovalPublisherV1(f.db, { ...f.context, signer: { ...f.context.signer, inspect: () => { inspections++; if (!ready) throw new Error('signer unavailable'); return inspect(); } } }, undefined);
     await expect(publisher.appendFinalizedApprovalsToV4(signal())).rejects.toThrow('signer unavailable');
     expect(f.recordCount()).toBe(0);
     ready = true;

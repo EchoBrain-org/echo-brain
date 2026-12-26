@@ -33,7 +33,7 @@ export const DECISION_PROCESSOR_PROVENANCE_V1_KIND =
   "echo-decision-processor-provenance-v1" as const;
 export const ORGANIZATION_RECORD_ENVELOPE_V4_KIND =
   "echo-organization-record-envelope-v4" as const;
-export const ORGANIZATION_RECORD_SIGNATURE_V4_KIND =
+const ORGANIZATION_RECORD_SIGNATURE_V4_KIND =
   "echo-organization-record-signature-v4" as const;
 
 const SOURCE_PROVENANCE_KEYS = [
@@ -78,20 +78,8 @@ const RECORD_BODY_KEYS = [
   "predecessor_record_sha256",
   "human_act_resolution_ref",
   "source_provenance",
-  "source_provenance_sha256",
   "processor_provenance",
-  "processor_provenance_sha256",
   "event",
-] as const;
-
-const SIGNATURE_INPUT_KEYS = [
-  "schema_version",
-  "kind",
-  "authority_id",
-  "organization_id",
-  "state_lineage_id",
-  "signing_key_id",
-  "record_sha256",
 ] as const;
 
 const RECORD_WRAPPER_KEYS = [
@@ -157,20 +145,8 @@ export interface OrganizationRecordEnvelopeBodyV4 {
   readonly predecessor_record_sha256: Sha256Digest | null;
   readonly human_act_resolution_ref: RecordResolutionRefV4;
   readonly source_provenance: MeetingSourceProvenanceV1;
-  readonly source_provenance_sha256: Sha256Digest;
   readonly processor_provenance: DecisionProcessorProvenanceV1;
-  readonly processor_provenance_sha256: Sha256Digest;
   readonly event: RecordHumanActEventV4;
-}
-
-interface OrganizationRecordSignatureInputV4 {
-  readonly schema_version: 4;
-  readonly kind: typeof ORGANIZATION_RECORD_SIGNATURE_V4_KIND;
-  readonly authority_id: string;
-  readonly organization_id: string;
-  readonly state_lineage_id: string;
-  readonly signing_key_id: Sha256Digest;
-  readonly record_sha256: Sha256Digest;
 }
 
 export interface OrganizationRecordEnvelopeV4 {
@@ -193,7 +169,7 @@ export interface CreateOrganizationRecordEnvelopeV4Input {
 export type AuthorityDetachedSigner = (
   canonicalMessage: Buffer,
   expectedKeyId: Sha256Digest,
-) => Promise<Buffer>;
+) => Buffer;
 
 function fail(message: string, cause?: unknown): never {
   return organizationProtocolValidationFailure(message, cause);
@@ -287,12 +263,6 @@ export function validateMeetingSourceProvenanceV1(
   return provenance as unknown as MeetingSourceProvenanceV1;
 }
 
-export function meetingSourceProvenanceV1Sha256(
-  value: MeetingSourceProvenanceV1,
-): Sha256Digest {
-  return canonicalSha256(validateMeetingSourceProvenanceV1(value));
-}
-
 export function validateDecisionProcessorProvenanceV1(
   value: unknown,
 ): DecisionProcessorProvenanceV1 {
@@ -326,12 +296,6 @@ export function validateDecisionProcessorProvenanceV1(
     "Decision processor provenance v1 processor_contract_sha256",
   );
   return provenance as unknown as DecisionProcessorProvenanceV1;
-}
-
-export function decisionProcessorProvenanceV1Sha256(
-  value: DecisionProcessorProvenanceV1,
-): Sha256Digest {
-  return canonicalSha256(validateDecisionProcessorProvenanceV1(value));
 }
 
 function assertPredecessor(
@@ -416,23 +380,6 @@ export function validateOrganizationRecordEnvelopeBodyV4(
   const processor = validateDecisionProcessorProvenanceV1(
     body.processor_provenance,
   );
-  assertDigest(
-    body.source_provenance_sha256,
-    "Record envelope body v4 source_provenance_sha256",
-  );
-  assertDigest(
-    body.processor_provenance_sha256,
-    "Record envelope body v4 processor_provenance_sha256",
-  );
-  if (body.source_provenance_sha256 !== meetingSourceProvenanceV1Sha256(source)) {
-    fail("Record envelope body v4 source provenance digest does not match its body");
-  }
-  if (
-    body.processor_provenance_sha256 !==
-    decisionProcessorProvenanceV1Sha256(processor)
-  ) {
-    fail("Record envelope body v4 processor provenance digest does not match its body");
-  }
 
   const coordinates = {
     authority_id: body.authority_id as string,
@@ -459,69 +406,25 @@ export function validateOrganizationRecordEnvelopeBodyV4(
     predecessor_record_sha256: body.predecessor_record_sha256 as Sha256Digest | null,
     human_act_resolution_ref: aggregate.human_act_resolution_ref,
     source_provenance: source,
-    source_provenance_sha256: body.source_provenance_sha256,
     processor_provenance: processor,
-    processor_provenance_sha256: body.processor_provenance_sha256,
     event: aggregate.event,
   };
 }
 
-export function organizationRecordEnvelopeBodyV4Sha256(
-  value: OrganizationRecordEnvelopeBodyV4,
-  codecs: RecordInputCodecRegistryV4,
-): Sha256Digest {
-  return canonicalSha256(validateOrganizationRecordEnvelopeBodyV4(value, codecs));
-}
-
-export function validateOrganizationRecordSignatureInputV4(
-  value: unknown,
-): OrganizationRecordSignatureInputV4 {
-  const input = exactObject(
-    value,
-    SIGNATURE_INPUT_KEYS,
-    "Record signature input v4",
-    MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES,
-  );
-  if (
-    input.schema_version !== 4 ||
-    input.kind !== ORGANIZATION_RECORD_SIGNATURE_V4_KIND
-  ) {
-    fail("Record signature input v4 has an unsupported envelope");
-  }
-  for (const key of [
-    "authority_id",
-    "organization_id",
-    "state_lineage_id",
-  ] as const) {
-    assertText(input[key], `Record signature input v4 ${key}`);
-  }
-  assertDigest(input.signing_key_id, "Record signature input v4 signing_key_id");
-  assertDigest(input.record_sha256, "Record signature input v4 record_sha256");
-  return input as unknown as OrganizationRecordSignatureInputV4;
-}
-
-export function buildOrganizationRecordSignatureInputV4(
+function recordSignatureBytes(
   body: OrganizationRecordEnvelopeBodyV4,
+  recordSha256: Sha256Digest,
   signingKeyId: Sha256Digest,
-  codecs: RecordInputCodecRegistryV4,
-): OrganizationRecordSignatureInputV4 {
-  const validatedBody = validateOrganizationRecordEnvelopeBodyV4(body, codecs);
-  assertDigest(signingKeyId, "Record signature input v4 signing_key_id");
-  return validateOrganizationRecordSignatureInputV4({
+): Buffer {
+  return canonicalJsonBytes({
     schema_version: 4,
     kind: ORGANIZATION_RECORD_SIGNATURE_V4_KIND,
-    authority_id: validatedBody.authority_id,
-    organization_id: validatedBody.organization_id,
-    state_lineage_id: validatedBody.state_lineage_id,
+    authority_id: body.authority_id,
+    organization_id: body.organization_id,
+    state_lineage_id: body.state_lineage_id,
     signing_key_id: signingKeyId,
-    record_sha256: organizationRecordEnvelopeBodyV4Sha256(validatedBody, codecs),
+    record_sha256: recordSha256,
   });
-}
-
-export function organizationRecordSignatureInputV4Bytes(
-  value: OrganizationRecordSignatureInputV4,
-): Buffer {
-  return canonicalJsonBytes(validateOrganizationRecordSignatureInputV4(value));
 }
 
 export function decodeRecordSignature(value: unknown, label: string): Buffer {
@@ -599,7 +502,7 @@ export function validateOrganizationRecordEnvelopeV4(
   const wrapper = exactObject(value, RECORD_WRAPPER_KEYS, "Record envelope v4", MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES);
   const body = validateOrganizationRecordEnvelopeBodyV4(wrapper.body, codecs);
   assertDigest(wrapper.record_sha256, "Record envelope v4 record_sha256");
-  if (wrapper.record_sha256 !== organizationRecordEnvelopeBodyV4Sha256(body, codecs)) {
+  if (wrapper.record_sha256 !== canonicalSha256(body)) {
     fail("Record envelope v4 record digest does not match its body");
   }
   const descriptor = validateP256SigningKey(
@@ -615,13 +518,11 @@ export function validateOrganizationRecordEnvelopeV4(
   };
 }
 
-export function verifyOrganizationRecordEnvelopeV4(
-  value: unknown,
+function assertRecordSignature(
+  envelope: OrganizationRecordEnvelopeV4,
   pinnedAuthority: PinnedOrganizationAuthority,
   expectedStateLineageId: string,
-  codecs: RecordInputCodecRegistryV4,
-): OrganizationRecordEnvelopeV4 {
-  const envelope = validateOrganizationRecordEnvelopeV4(value, codecs);
+): void {
   const publicKey = assertPinnedRecordSigner(
     envelope.body,
     envelope.signing_key_descriptor,
@@ -629,42 +530,44 @@ export function verifyOrganizationRecordEnvelopeV4(
     expectedStateLineageId,
     "Record envelope v4",
   );
-  const signatureInput = buildOrganizationRecordSignatureInputV4(
-    envelope.body,
-    envelope.signing_key_descriptor.key_id, codecs,
-  );
-  const signature = decodeRecordSignature(envelope.signature, "Record envelope v4");
   let valid = false;
   try {
     valid = verifyP256LowSSignature(
       publicKey,
-      organizationRecordSignatureInputV4Bytes(signatureInput),
-      signature,
+      recordSignatureBytes(
+        envelope.body,
+        envelope.record_sha256,
+        envelope.signing_key_descriptor.key_id,
+      ),
+      Buffer.from(envelope.signature, "base64"),
     );
   } catch (error) {
     fail("Record envelope v4 signature is invalid", error);
   }
   if (!valid) fail("Record envelope v4 signature is invalid");
+}
+
+export function verifyOrganizationRecordEnvelopeV4(
+  value: unknown,
+  pinnedAuthority: PinnedOrganizationAuthority,
+  expectedStateLineageId: string,
+  codecs: RecordInputCodecRegistryV4,
+): OrganizationRecordEnvelopeV4 {
+  const envelope = validateOrganizationRecordEnvelopeV4(value, codecs);
+  assertRecordSignature(envelope, pinnedAuthority, expectedStateLineageId);
   return envelope;
 }
 
-export async function createOrganizationRecordEnvelopeV4(
+export function createOrganizationRecordEnvelopeV4(
   value: CreateOrganizationRecordEnvelopeV4Input,
   pinnedAuthority: PinnedOrganizationAuthority,
   expectedStateLineageId: string,
   sign: AuthorityDetachedSigner,
   codecs: RecordInputCodecRegistryV4,
-): Promise<OrganizationRecordEnvelopeV4> {
+): OrganizationRecordEnvelopeV4 {
   const input = exactObject(value, CREATE_INPUT_KEYS, "Create record envelope v4 input", MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES);
-  assertText(input.envelope_id, "Create record envelope v4 envelope_id");
-  assertTimestamp(input.issued_at, "Create record envelope v4 issued_at");
-  assertPredecessor(input.predecessor_position, input.predecessor_record_sha256);
   const aggregate = codecs.validateInput(input.human_act_record_input);
-  const source = validateMeetingSourceProvenanceV1(input.source_provenance);
-  const processor = validateDecisionProcessorProvenanceV1(input.processor_provenance);
   const authority = resolvePinnedOrganizationAuthority(pinnedAuthority);
-  assertText(expectedStateLineageId, "expected state lineage ID");
-
   const body = validateOrganizationRecordEnvelopeBodyV4({
     schema_version: 4,
     kind: ORGANIZATION_RECORD_ENVELOPE_V4_KIND,
@@ -677,37 +580,28 @@ export async function createOrganizationRecordEnvelopeV4(
     predecessor_position: input.predecessor_position,
     predecessor_record_sha256: input.predecessor_record_sha256,
     human_act_resolution_ref: aggregate.human_act_resolution_ref,
-    source_provenance: source,
-    source_provenance_sha256: meetingSourceProvenanceV1Sha256(source),
-    processor_provenance: processor,
-    processor_provenance_sha256: decisionProcessorProvenanceV1Sha256(processor),
+    source_provenance: input.source_provenance,
+    processor_provenance: input.processor_provenance,
     event: aggregate.event,
   }, codecs);
-  const recordSha256 = organizationRecordEnvelopeBodyV4Sha256(body, codecs);
+  const recordSha256 = canonicalSha256(body);
   const signingKeyDescriptor = canonicalSnapshot(
     authority.signing_key,
     "Record envelope v4 signing key descriptor",
   );
-  const signatureInput = buildOrganizationRecordSignatureInputV4(
-    body,
-    signingKeyDescriptor.key_id, codecs,
-  );
-  // Detach everything signed or returned before the first await, so a signer cannot race a caller's mutation.
-  const bytesToSign = Buffer.from(
-    organizationRecordSignatureInputV4Bytes(signatureInput),
-  );
   const signature = signerRecordSignature(
-    await sign(Buffer.from(bytesToSign), signingKeyDescriptor.key_id),
+    sign(
+      recordSignatureBytes(body, recordSha256, signingKeyDescriptor.key_id),
+      signingKeyDescriptor.key_id,
+    ),
     "Record envelope v4",
   );
-  return verifyOrganizationRecordEnvelopeV4(
-    {
-      body,
-      record_sha256: recordSha256,
-      signing_key_descriptor: signingKeyDescriptor,
-      signature: signature.toString("base64"),
-    },
-    pinnedAuthority,
-    expectedStateLineageId, codecs,
-  );
+  const envelope: OrganizationRecordEnvelopeV4 = {
+    body,
+    record_sha256: recordSha256,
+    signing_key_descriptor: signingKeyDescriptor,
+    signature: signature.toString("base64"),
+  };
+  assertRecordSignature(envelope, pinnedAuthority, expectedStateLineageId);
+  return envelope;
 }

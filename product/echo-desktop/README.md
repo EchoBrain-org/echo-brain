@@ -87,7 +87,7 @@ list and select the tasks again.
 ## Update a document from a note
 
 The [private document pilot](../../docs/decisions/ADR-0060-private-document-reviews.md)
-is off by default. Use a fresh V19 Authority instance and set
+is off by default. Use a fresh Authority instance and set
 `ECHO_DOCUMENT_REVIEWS=1` in both Authority and desktop. For a local
 Authority, export it before `npm run authority:local`. On staging, the
 Authority enables reviews for both the connector rehearsal and the four

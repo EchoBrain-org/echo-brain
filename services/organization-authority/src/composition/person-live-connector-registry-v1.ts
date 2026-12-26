@@ -3,11 +3,12 @@ import type Database from 'better-sqlite3';
 import type { OrganizationPersonToolV4, PersonToolContainerCitationV1 } from '@echo-brain/organization-api';
 import type { EvidenceSourceCapabilitiesV1 } from '@echo-brain/organization-authority-kernel/shared/evidence-desk-v2';
 import type { ProviderHttpApplicationV1 } from '@echo-brain/organization-authority-kernel/application/ports/provider-http-application-v1';
+import { verifyAuthorityStateLineage } from '@echo-brain/organization-authority-kernel/composition/verify-authority-state-lineage';
 import type { PersonIdentitySessionApplication } from '../application/person-identity-sessions.js';
 import type {
   OpenedPersonLiveConnectorV1, PersonContextLiveApplicationV1, PersonContextProjectAuthorizationV1, PersonContextProjectNamesV1, PersonLiveConnectorDefinitionV1,
 } from '../application/ports/person-context-live-runtime-v1.js';
-import { openPersonProviderDatabaseV1 } from './person-provider-state-v1.js';
+import { bindPersonProviderStateV1, openPersonProviderDatabaseV1 } from './person-provider-state-v1.js';
 import { personToolAuthenticationV1 } from './person-tool-authentication-v1.js';
 
 /** Each reader must apply exactly the dates declared here. */
@@ -97,9 +98,20 @@ export interface PersonToolLiveOpenOptionsV1<N> {
   readonly project_names?: PersonContextProjectNamesV1;
 }
 
+const CLOUD_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const INTEGRATION = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+/** The database carries its exact lineage and provider selection, so a copied or stale sidecar cannot gain scope. */
+function bindPersonToolLiveStateV1(database: Database.Database, name: string, stateDirectory: string, { cloud_id, integration_id }: PersonToolLiveConfigurationV1): void {
+  if (!CLOUD_ID.test(cloud_id) || !INTEGRATION.test(integration_id)) throw new Error(`${name} live state selection is invalid`);
+  const { authority_id, organization_id, state_lineage_id } = verifyAuthorityStateLineage(stateDirectory).root;
+  bindPersonProviderStateV1(database, `authority_${name.toLowerCase()}_person_live_binding_v1`,
+    { schema_version: 1, authority_id, organization_id, state_lineage_id, cloud_id, integration_id },
+    `${name} live state does not match the selected Authority lineage and Cloud target`);
+}
+
 export function openPersonToolLiveRuntimeV1<N, B extends { readonly application: { tool(input: { readonly access_token: string }): OrganizationPersonToolV4 }; readonly connection_http: ProviderHttpApplicationV1 }>(
   options: PersonToolLiveOpenOptionsV1<N>, tool: {
-    readonly name: string; readonly file: string; readonly bind?: (database: Database.Database) => void;
+    readonly name: string; readonly file: string;
     readonly build: (database: Database.Database, connection: (createNango: (input: { readonly integration_id: string; readonly authorization: () => string; readonly fetch: typeof fetch }) => N) => {
       readonly authorize_project?: PersonContextProjectAuthorizationV1; readonly project_names?: PersonContextProjectNamesV1;
       readonly nango: N; readonly cloud_id: string; readonly fetch: typeof fetch; readonly authenticate: ReturnType<typeof personToolAuthenticationV1>;
@@ -108,7 +120,7 @@ export function openPersonToolLiveRuntimeV1<N, B extends { readonly application:
 ): B & { tools(access_token: string): Promise<readonly OrganizationPersonToolV4[]>; close(): void } {
   if (options.configuration.enabled !== true) throw new Error(`${tool.name} live evidence is not enabled`);
   const opened = openPersonProviderDatabaseV1(join(options.state_directory, tool.file),
-    options.seams?.database !== undefined ? { supplied: options.seams.database } : tool.bind === undefined ? {} : { bind: tool.bind });
+    options.seams?.database !== undefined ? { supplied: options.seams.database } : { bind: database => bindPersonToolLiveStateV1(database, tool.name, options.state_directory, options.configuration) });
   try {
     const transport = options.seams?.fetch ?? fetch;
     const built = tool.build(opened.database, createNango => ({

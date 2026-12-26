@@ -6,8 +6,7 @@ import { retainedMeetingSourceCoordinateV1 } from '@echo-brain/organization-proc
 import type { DecisionBrief } from '@echo-brain/organization-processing/core';
 import { approvalCoreFixture } from './fixtures/approval-core.js';
 import {
-  APPROVAL_SNAPSHOT_SURFACE_V1, approvalProposalSummaryV1, approvalReviewV1,
-  createApprovalCoreV1, validateApprovalDecisionRequestV1, type ApprovalAuthorizationV1,
+  approvalProposalSummaryV1, approvalReviewV1, createApprovalCoreV1, validateApprovalDecisionRequestV1, type ApprovalAuthorizationV1,
 } from '../src/composition/approval-core-v1.js';
 
 const refusal = vi.hoisted(() => ({ next: 0 }));
@@ -74,7 +73,6 @@ describe('approval core: owners', () => {
     const payload = (f: typeof plain) => canonicalJson(JSON.parse(f.core.proposal(f.approvalId)!.snapshot_json).approved_payload);
     expect(payload(owned)).toBe(payload(plain));
     expect(JSON.parse(owned.core.proposal(owned.approvalId)!.snapshot_json).approved_payload.brief.actions.every((a: { owner: unknown }) => a.owner === null)).toBe(true);
-    expect(JSON.parse(plain.core.proposal(plain.approvalId)!.snapshot_json).approved_payload.surface).toBe(APPROVAL_SNAPSHOT_SURFACE_V1);
   });
   it('offers only owner proposals that the shared owner rule accepts', async () => {
     const f = await approvalCoreFixture({ actions: [{ id: 'act-1', owner: '  Rafael \t Moreno ' }, { id: 'act 2', owner: 'Odd Id' }, { id: 'act-3', owner: 'Zoë' }, { id: 'act-4', owner: 'x'.repeat(130) }] });
@@ -125,6 +123,7 @@ describe('approval core: decide', () => {
       { ...base, routes: f.routes([f.projectB, f.projectA]) }, { ...base, routes: f.routes([f.projectA, f.projectA]) }, { ...base, routes: f.routes(['prj_nope']) },
       { ...base, project_ids: [] }, { ...base, share_transcript: false }, { ...base, routes: 'all' }, { ...base, routes: [...base.routes, base.routes[0]] },
       { ...base, routes: f.routes(null) }, { ...base, routes: [] }, { ...base, routes: [{ signal_id: 'act 1', project_ids: [] }] },
+      { ...base, routes: ['act-1'] }, { ...base, routes: [null] }, { ...base, routes: [{ project_ids: [] }] }, { ...base, routes: [{ signal_id: 7, project_ids: [] }] },
       { ...base, routes: [{ signal_id: 'act-1' }] }, { ...base, routes: [{ signal_id: 'act-1', project_ids: [], note: 'x' }] },
       { ...base, routes: [{ signal_id: 'act-1', project_ids: 'prj_00000000-0000-4000-8000-0000000000a1' }] },
       { ...base, owners: [{ signal_id: 'act-1' }] }, { ...base, owners: [{ signal_id: 'act 1', owner: 'A' }] },
@@ -257,6 +256,17 @@ describe('approval core: decide', () => {
     expect(outbox(f, f.approvalId).state).toBe('staged');
     expect(f.decisionCount()).toBe(0);
   });
+  it('rolls back to stale when the frozen snapshot changes inside the decision', async () => {
+    const f = await approvalCoreFixture();
+    f.db.exec('DROP TRIGGER authority_live_approval_outbox_v2_ordered_transition');
+    let calls = 0;
+    const result = f.core.decide('desktop', f.approve(), () => {
+      if (++calls === 2) f.db.prepare('UPDATE authority_live_approval_outbox_v2 SET approved_snapshot_sha256=? WHERE approval_id=?').run(canonicalSha256('another snapshot'), f.approvalId);
+      return f.session;
+    });
+    expect(result).toEqual({ kind: 'stale' });
+    expect(f.decisionCount()).toBe(0);
+  });
   it('backs the audience rule with the database', async () => {
     const f = await approvalCoreFixture();
     const core = await f.create({}, { projects: () => {} });
@@ -324,16 +334,6 @@ describe('approval core: decide', () => {
     expect(stored).toEqual(routes);
     expect(stored.map((route: object) => Object.keys(route).sort().join())).toEqual(['private,project_ids,signal_id', 'project_ids,signal_id', 'project_ids,signal_id']);
     expect(f.core.proposal(f.approvalId)).toMatchObject({ status: 'publishing', project_ids: [f.projectA], routes });
-  });
-  it('validates a request without private routes to the bytes it always had', () => {
-    const A = 'prj_00000000-0000-4000-8000-0000000000a1', B = 'prj_00000000-0000-4000-8000-0000000000b1';
-    const routes = [{ signal_id: 'd1', project_ids: [B] }, { signal_id: 'd2', project_ids: null }, { signal_id: 'd3', project_ids: [] }, { signal_id: 'a1', project_ids: [A, B] },
-      { signal_id: 'a2', project_ids: [B] }, { signal_id: 'a3', project_ids: [] }];
-    const request = validateApprovalDecisionRequestV1('desktop', { approval_id: `apr_${'c'.repeat(64)}`, command_id: 'desk-1', snapshot_sha256: canonicalSha256('snapshot'), action: 'approve',
-      routes, owners: [{ signal_id: 'a1', owner: 'Ana' }] });
-    // Pinned before private routes existed (ADR-0049): the decision body and its provider action digest are unchanged.
-    expect(canonicalSha256(request)).toBe('sha256:1db70cb3dff887ddaa0679b34281dcc6cf7273bbfec656792a07b672181c14a9');
-    expect(canonicalJson(request.routes)).toBe(canonicalJson(routes));
   });
   it('validateApprovalDecisionRequestV1 accepts exactly what decide accepts', async () => {
     const f = await approvalCoreFixture();

@@ -43,7 +43,7 @@ const STEPS: readonly PersonAskProgressStepEventV3[] = [
   { type: 'stage', stage: 'writing' },
   { type: 'stage', stage: 'checking_access' },
 ];
-const receipt = () => ({ looked_through: 5, elapsed_ms: 48_000, rows: [{ type: 'searched' as const, sources: [{ kind: 'meetings' as const }, { kind: 'containers' as const, tool_id: 'jira' }], found: 22 }, { type: 'read' as const, items: [decision, ticket, project, container] }] });
+const receipt = () => ({ looked_through: 5 });
 const ANSWERED: PersonAskProgressEventV3 = { type: 'answer', response: answer(), receipt: receipt() };
 const frames = (events: readonly PersonAskProgressEventV3[]) => events.map(event => formatPersonAskProgressEventV3(event)).join('');
 const STREAM = `${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames(STEPS.slice(0, 2))}${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames(STEPS.slice(2))}${PERSON_ASK_PROGRESS_HEARTBEAT_V1}${frames([ANSWERED])}`;
@@ -143,22 +143,17 @@ describe('Ask progress stream on the Person client (ADR-0039)', () => {
     expect(progress).toEqual(STEPS);
   });
 
-  // Card entities are an open set (ADR-0051 as widened): an unfamiliar entity stays a card; only an unknown block kind
-  // becomes text.
-  it('shows an answer block it does not know as a text block of the same statements, and keeps a card of any entity', async () => {
-    const two = { ...answer(), parts: [{ ...answer().parts[0]!, statements: [answer().parts[0]!.statements[0]!, { text: 'Lin owns the retest.', citation_indexes: [0], private: false }],
+  // Card entities are an open set (ADR-0051 as widened): an unfamiliar entity stays a card.
+  it('refuses an answer block of a kind the contract does not name, and keeps a card of any entity', async () => {
+    const gallery = { ...answer(), parts: [{ ...answer().parts[0]!, statements: [answer().parts[0]!.statements[0]!, { text: 'Lin owns the retest.', citation_indexes: [0], private: false }],
       blocks: [{ kind: 'answer', statements: [0] }, { kind: 'gallery', title: 'Photos', statements: [1] }] }] };
     const card = { ...answer(), parts: [{ ...answer().parts[0]!, statements: [answer().parts[0]!.statements[0]!, { text: 'A', citation_indexes: [0], private: false }, { text: 'B', citation_indexes: [0], private: false }],
       blocks: [{ kind: 'answer', statements: [0] }, { kind: 'card', title: 'Acme', entity: 'customer', facts: [{ label: 'Plan', value: 'A' }, { label: 'Owner', value: 'B' }], statements: [1, 2] }] }] };
-    for (const [response, blocks] of [
-      [two, [{ kind: 'answer', statements: [0] }, { kind: 'text', title: 'Photos', statements: [1] }]],
-      [card, card.parts[0]!.blocks],
-    ] as const) {
-      const body = `${frames(STEPS)}data: ${JSON.stringify({ type: 'answer', response, receipt: receipt() })}\n\n`;
-      const result = await authority(vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(sse(body, 7)))
-        .askV7WithProgress('bearer', 'What did we decide?', undefined, undefined, () => undefined);
-      expect(result.result.parts[0]!.blocks).toEqual(blocks);
-    }
+    const asked = (response: unknown) => authority(vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(sse(`${frames(STEPS)}data: ${JSON.stringify({ type: 'answer', response, receipt: receipt() })}\n\n`, 7)))
+      .askV7WithProgress('bearer', 'What did we decide?', undefined, undefined, () => undefined);
+    await expect(asked(gallery)).rejects.toMatchObject({ code: 'invalid_response' });
+    expect((await asked(card)).result.parts[0]!.blocks).toEqual(card.parts[0]!.blocks);
   });
 
   it('accepts a stream only as a 200', async () => {

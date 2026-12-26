@@ -19,7 +19,7 @@ import { approvalCoreFixture } from './approval-core.js';
 import { addMembership, revokeMembership } from './project-context-sqlite.js';
 
 /**
- * Open items over a real Authority V18 database (open items and Home v1).
+ * Open items over a real Authority database (open items and Home v1).
  * Ari approves a meeting into project A, whose members are Ari (lead), Mina
  * Patel and Rafael Moreno; S. Okafor is in the organization but not in project
  * A. Decision readers are project A's active members. The impact check finds
@@ -228,9 +228,9 @@ export async function openItemsFixture(options: OpenItemsFixtureOptionsV1 = {}) 
     ...connector, application: { source: async () => undefined },
   }));
   const runsApp = createPersonTriggerRunsV1({ runs, sessions, records, bindDesk: bindDesk as never, bind_options, research: research as never,
-    items, people: directory, owners, lease_ms: 60_000, now: clock, live_sources });
+    items, people: directory, owners, live_sources });
   const liveFailures: OpenItemsLiveFailureV1[] = [];
-  const openItemsOptions = { sessions, runs, items, people: directory, records, bindDesk: bindDesk as never, bind_options, now: clock, live_sources,
+  const openItemsOptions = { sessions, runs, items, people: directory, records, bindDesk: bindDesk as never, bind_options, live_sources,
     on_live_failure: options.on_live_failure ?? ((event: OpenItemsLiveFailureV1) => { liveFailures.push(event); }) };
   const openItemsApp = createPersonOpenItemsV1(openItemsOptions);
   /** Every response passes the API's own result validator, as the desktop's client would apply it. */
@@ -273,19 +273,6 @@ export async function openItemsFixture(options: OpenItemsFixtureOptionsV1 = {}) 
     revoke(name: FixturePerson) { revokeMembership(db, { organization_id: organization, ...people[name] }); },
     makeLead(name: FixturePerson) {
       db.prepare("UPDATE authority_project_memberships_v1 SET role='lead' WHERE project_id=? AND membership_id=? AND status='active'").run(f.projectA, people[name].membership_id);
-    },
-    /**
-     * Leaves a last check on an item by raw SQL, stamped now, as a sweep of `by` that finished before sweeps were retired
-     * (SVC-2) left one: V18 state no code writes any more.
-     */
-    check(itemId: string, verdict: 'landed' | 'still_open' | 'changed' | 'unreadable', by: FixturePerson = 'ari') {
-      const sweep = `run_${randomUUID()}`;
-      const at = now.toISOString();
-      db.prepare(`INSERT INTO authority_trigger_runs_v1 (run_id, trigger, event_ref, organization_id, principal_id, membership_id, scope_kind, state, attempts,
-        result_json, result_sha256, created_at, updated_at) VALUES (?, 'sweep', ?, ?, ?, ?, 'mine', 'done', 1, '{}', ?, ?, ?)`)
-        .run(sweep, `sweep_${randomUUID()}`, organization, people[by].principal_id, people[by].membership_id, canonicalSha256({}), at, at);
-      db.prepare('UPDATE authority_impact_items_v1 SET checked_verdict=?, checked_by=?, checked_at=?, checked_run_id=? WHERE item_id=?')
-        .run(verdict, people[by].membership_id, at, sweep, itemId);
     },
   };
 }

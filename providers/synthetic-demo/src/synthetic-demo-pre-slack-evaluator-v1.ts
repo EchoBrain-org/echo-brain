@@ -1,8 +1,6 @@
 import {
-  extractionGroundingFailureStage,
-  extractionSchemaFailureStage,
-  type ExtractionGroundingFailureStage,
-  type ExtractionSchemaFailureStage,
+  ExtractionOutputError,
+  type ExtractionOutputFailureStage,
 } from "@echo-brain/organization-processing/llm/llm-decision-processor";
 import {
   assertCanonicalDecisionSet,
@@ -66,8 +64,7 @@ interface NorthstarPreSlackExtractionFailureV1 {
     | "invalid_grounding"
     | "processor_failure";
   readonly code?: AdapterErrorCode;
-  readonly schema_stage?: ExtractionSchemaFailureStage;
-  readonly grounding_stage?: ExtractionGroundingFailureStage;
+  readonly stage?: ExtractionOutputFailureStage;
 }
 
 interface NorthstarPreSlackEvaluatorInputV1 {
@@ -234,28 +231,23 @@ export function northstarExtractionFailureV1(
   error?: unknown,
 ): NorthstarPreSlackExtractionFailureV1 {
   const code = error instanceof AdapterError ? error.code : undefined;
-  const message = error instanceof Error ? error.message : "";
-  const schemaStage = extractionSchemaFailureStage(error);
-  const groundingStage = extractionGroundingFailureStage(error);
+  const stage = error instanceof ExtractionOutputError ? error.stage : undefined;
   const reason: NorthstarPreSlackExtractionFailureV1["reason"] =
     step === "decision_processor.health_check"
       ? "health_check_failed"
-      : message === "LLM output was not valid JSON"
+      : stage === "output_json"
         ? "invalid_json"
-        : schemaStage !== undefined || message === "LLM output did not match the extraction schema"
-          ? "invalid_schema"
-          : groundingStage !== undefined || message === "LLM output contained invalid or unsupported signal grounding"
-            ? "invalid_grounding"
-            : step === "canonical_decision_set_validation"
-              ? "invalid_schema"
-              : "processor_failure";
+        : stage === "evidence_id"
+          ? "invalid_grounding"
+          : stage !== undefined || step === "canonical_decision_set_validation"
+            ? "invalid_schema"
+            : "processor_failure";
   return Object.freeze({
     meeting_id,
     step,
     reason,
     ...(code === undefined ? {} : { code }),
-    ...(schemaStage === undefined ? {} : { schema_stage: schemaStage }),
-    ...(groundingStage === undefined ? {} : { grounding_stage: groundingStage }),
+    ...(stage === undefined ? {} : { stage }),
   });
 }
 

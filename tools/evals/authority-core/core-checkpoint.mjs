@@ -67,10 +67,8 @@ function meetingInput(identities) {
       canonical_revision: canonicalSha256({ texts }), observed_at: now,
       normalizer_version: identities.source.version,
     },
-    capture: { state: "complete", components: [] },
     participants: [{ id: "owner", display_name: "Core Owner", identities: [{ kind: "email", value: "core-owner@example.test" }] }],
     content: texts.map((text, index) => ({ id: `block-${index}`, kind: "note", text })),
-    artifacts: [], context: { owner_participant_id: "owner" },
   };
   const decisions = {
     schema_version: 1, meeting_id: meeting.id,

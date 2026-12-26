@@ -28,11 +28,10 @@ async function finishedRunsFixture(keys: readonly (readonly string[])[]) {
   const items = new SqliteImpactItemsV1(f.db, f.clock);
   const runs = [...f.runs.list(f.owner, keys.length)].reverse();
   for (const [index, run] of runs.entries()) {
-    const lease = f.runs.claim(f.owner, run.run_id, 600_000);
-    if (lease.kind !== 'claimed') throw new Error('expected lease');
+    if (f.runs.claim(f.owner, run.run_id) !== 'claimed') throw new Error('expected to claim the run');
     f.advance(60_000);
     const drafts = keys[index]!.map(key => draft(key));
-    if (!f.runs.finish(run.run_id, lease.lease_token, card(), drafts.length === 0 ? undefined : transaction => items.insertForRun(transaction, run, drafts))) throw new Error('expected finish');
+    f.runs.finish(run.run_id, card(), drafts.length === 0 ? undefined : transaction => items.insertForRun(transaction, run, drafts));
   }
   return {
     ...f, items, mina: MINA.membership_id, rafael: RAFAEL.membership_id,
@@ -65,17 +64,24 @@ describe('SQLite open items v1', () => {
     expect(() => f.db.transaction(() => f.items.insertForRun(f.db, { ...f.run, actor: f.stranger }, [draft('48')]))()).toThrow('starts unsent');
     expect(() => f.db.transaction(() => f.items.insertForRun(f.db, f.run, [draft('48', { owner_match: 'picked' as never })]))()).toThrow('starts unsent');
     expect(() => f.items.insertForRun(f.db, f.run, [draft('48')])).toThrow('transaction');
+    // Nor may a row arrive already sent, set or handed on.
+    const at = f.clock().toISOString();
+    const row = f.db.prepare('SELECT * FROM authority_impact_items_v1 LIMIT 1').get() as Record<string, unknown>;
+    for (const set of [{ state: 'open', sent_at: at, send_command_id: 'cmd-1', send_included: 1 }, { state_set_by: ARI, state_set_at: at }, { owner_set_by: ARI, owner_set_at: at }]) {
+      const next = { ...row, item_id: 'itm_started0001', item_key: canonicalSha256('another item'), ...set };
+      expect(() => f.db.prepare(`INSERT INTO authority_impact_items_v1 (${Object.keys(next).join(', ')}) VALUES (${Object.keys(next).map(() => '?').join(', ')})`).run(...Object.values(next)), JSON.stringify(set)).toThrow('starts unsent');
+    }
   });
 
   it('stores the pointer, relation, phrase and owner, and an expected phrase only with a relation', async () => {
     const f = await doneRunFixture();
-    f.db.transaction(() => f.items.insertForRun(f.db, f.run, [draft('46', { owner_membership_id: f.mina, owner_match: 'jira_account' }), draft('47', { relation: 'conflicts', expected: null }), draft('48', { relation: null, expected: null })]))();
+    f.db.transaction(() => f.items.insertForRun(f.db, f.run, [draft('46', { owner_membership_id: f.mina, owner_match: 'matched' }), draft('47', { relation: 'conflicts', expected: null }), draft('48', { relation: null, expected: null })]))();
     const rows = f.items.forRun(f.run.run_id);
     expect(rows).toHaveLength(3);
     expect(rows.find(row => row.pointer.ticket_id === '46')).toMatchObject({
       run_id: f.run.run_id, item_key: draft('46').item_key, pointer: draft('46').pointer, record_sha256: f.recordSha256, organization_id: f.owner.organization_id,
       approver: { principal_id: f.owner.principal_id, membership_id: ARI }, relation: 'needs_updating', expected: 'launch next week',
-      owner_membership_id: f.mina, owner_match: 'jira_account', owner_set_by: null, owner_set_at: null, state: 'unsent', state_set_by: null, state_set_at: null, sent_at: null, send_command_id: null,
+      owner_membership_id: f.mina, owner_match: 'matched', owner_set_by: null, owner_set_at: null, state: 'unsent', state_set_by: null, state_set_at: null, sent_at: null, send_command_id: null,
       created_at: f.clock().toISOString(), updated_at: f.clock().toISOString(),
     });
     expect(rows.find(row => row.pointer.ticket_id === '47')).toMatchObject({ relation: 'conflicts', expected: null });
@@ -163,7 +169,7 @@ describe('SQLite open items v1', () => {
 
   it('stores the approver picked at Send over the fallback to them, and writes nothing for a matched owner picked again (F2)', async () => {
     const f = await doneRunFixture();
-    f.db.transaction(() => f.items.insertForRun(f.db, f.run, [draft('46'), draft('47', { owner_membership_id: f.mina, owner_match: 'jira_account' })]))();
+    f.db.transaction(() => f.items.insertForRun(f.db, f.run, [draft('46'), draft('47', { owner_membership_id: f.mina, owner_match: 'matched' })]))();
     const rows = f.items.forRun(f.run.run_id);
     const fallback = rows.find(row => row.pointer.ticket_id === '46')!;
     const matched = rows.find(row => row.pointer.ticket_id === '47')!;
@@ -173,7 +179,7 @@ describe('SQLite open items v1', () => {
       { item_id: fallback.item_id, include: true, owner_membership_id: ARI }, { item_id: matched.item_id, include: true, owner_membership_id: f.mina },
     ] })).toEqual({ kind: 'sent', sent: 2, not_relevant: 0 });
     expect(f.items.read(fallback.item_id)).toMatchObject({ state: 'open', owner_membership_id: ARI, owner_match: 'picked', owner_set_by: ARI, owner_set_at: f.clock().toISOString() });
-    expect(f.items.read(matched.item_id)).toMatchObject({ state: 'open', owner_membership_id: f.mina, owner_match: 'jira_account', owner_set_by: null, owner_set_at: null });
+    expect(f.items.read(matched.item_id)).toMatchObject({ state: 'open', owner_membership_id: f.mina, owner_match: 'matched', owner_set_by: null, owner_set_at: null });
   });
 
   it.each([true, false])('replays the original include=%s counts after state and owner changes', async include => {
@@ -272,20 +278,6 @@ describe('SQLite open items v1', () => {
     expect(() => f.db.prepare("UPDATE authority_impact_items_v1 SET expected='something else' WHERE item_id=?").run(f.itemId)).toThrow('immutable');
     expect(() => f.db.prepare('DELETE FROM authority_impact_items_v1 WHERE item_id=?').run(f.itemId)).toThrow('denied');
     expect(f.items.read(f.itemId)).toMatchObject({ state: 'open' });
-  });
-
-  it('reads no check a sweep left before sweeps were retired (SVC-2)', async () => {
-    const f = await sentItemFixture();
-    const before = f.items.read(f.itemId)!;
-    const at = f.clock().toISOString();
-    // A finished sweep of the approver's and its verdict on the item, as a V16 Authority left them.
-    f.db.prepare(`INSERT INTO authority_trigger_runs_v1 (run_id, trigger, event_ref, organization_id, principal_id, membership_id, scope_kind, state, attempts,
-      result_json, result_sha256, created_at, updated_at) VALUES ('run_leftover-sweep', 'sweep', 'sweep_leftover', ?, ?, ?, 'mine', 'done', 1, '{}', ?, ?, ?)`)
-      .run(f.owner.organization_id, f.owner.principal_id, f.owner.membership_id, canonicalSha256({}), at, at);
-    f.db.prepare("UPDATE authority_impact_items_v1 SET checked_verdict='changed', checked_by=?, checked_at=?, checked_run_id='run_leftover-sweep' WHERE item_id=?").run(f.mina, at, f.itemId);
-    expect(f.items.read(f.itemId)).toEqual(before);
-    expect(f.items.forRun(f.run.run_id)).toEqual([before]);
-    expect(before).not.toHaveProperty('check');
   });
 
   it('finds items by person and by record', async () => {

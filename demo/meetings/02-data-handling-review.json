@@ -2,8 +2,6 @@
   "schema_version": 1,
   "id": "synthetic-demo-northstar-data-handling-review-2026-08-26",
   "title": "Data handling review",
-  "description": "Internal review of the data-handling prerequisites for the Echo evaluation.",
-  "lifecycle": "completed",
   "provenance": {
     "source": {
       "kind": "meeting-source",
@@ -22,31 +20,6 @@
       "scenario": "northstar-rollout"
     }
   },
-  "capture": {
-    "state": "complete",
-    "components": [
-      {
-        "kind": "metadata",
-        "state": "available"
-      },
-      {
-        "kind": "participants",
-        "state": "available"
-      },
-      {
-        "kind": "summary",
-        "state": "available"
-      },
-      {
-        "kind": "transcript",
-        "state": "available"
-      },
-      {
-        "kind": "artifacts",
-        "state": "empty"
-      }
-    ]
-  },
   "participants": [
     {
       "id": "zhen",
@@ -57,14 +30,7 @@
           "value": "owner@example.test"
         }
       ],
-      "roles": ["organizer", "host", "attendee", "speaker"],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "ECHO",
-        "domain": "echo.example.test"
-      },
-      "is_external": false
+      "roles": ["organizer", "host", "attendee", "speaker"]
     },
     {
       "id": "nina-alvarez",
@@ -75,17 +41,7 @@
           "value": "nina.alvarez@echo.example.test"
         }
       ],
-      "roles": ["attendee", "speaker"],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "ECHO",
-        "domain": "echo.example.test"
-      },
-      "is_external": false,
-      "metadata": {
-        "job_title": "General Counsel"
-      }
+      "roles": ["attendee", "speaker"]
     },
     {
       "id": "omar-haddad",
@@ -96,17 +52,7 @@
           "value": "omar.haddad@echo.example.test"
         }
       ],
-      "roles": ["attendee", "speaker"],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "ECHO",
-        "domain": "echo.example.test"
-      },
-      "is_external": false,
-      "metadata": {
-        "job_title": "Security Lead"
-      }
+      "roles": ["attendee", "speaker"]
     },
     {
       "id": "colin-ellis",
@@ -117,17 +63,7 @@
           "value": "colin.ellis@echo.example.test"
         }
       ],
-      "roles": ["attendee", "speaker"],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "ECHO",
-        "domain": "echo.example.test"
-      },
-      "is_external": false,
-      "metadata": {
-        "job_title": "Account Executive"
-      }
+      "roles": ["attendee", "speaker"]
     },
     {
       "id": "leah-wong",
@@ -138,17 +74,7 @@
           "value": "leah.wong@northstar.example.test"
         }
       ],
-      "roles": ["invitee", "attendee", "speaker"],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": {
-        "name": "Echo",
-        "domain": "northstar.example.test"
-      },
-      "is_external": true,
-      "metadata": {
-        "job_title": "IT Partner"
-      }
+      "roles": ["invitee", "attendee", "speaker"]
     }
   ],
   "content": [
@@ -329,7 +255,6 @@
       "language": "en"
     }
   ],
-  "artifacts": [],
   "time": {
     "scheduled_start_at": "2026-08-26T17:00:00.000Z",
     "scheduled_end_at": "2026-08-26T17:30:00.000Z",
@@ -337,61 +262,5 @@
     "actual_end_at": "2026-08-26T17:16:30.000Z",
     "timezone": "America/Los_Angeles",
     "all_day": false
-  },
-  "context": {
-    "owner_participant_id": "zhen",
-    "calendar": {
-      "event_id": "calendar-northstar-data-handling-review-2026-08-26",
-      "organizer_participant_id": "zhen"
-    },
-    "location": {
-      "kind": "virtual",
-      "name": "Echo rollout review",
-      "join_reference": "synthetic://northstar/data-handling-review"
-    },
-    "scopes": [
-      {
-        "kind": "project",
-        "value": "Echo evaluation",
-        "origin": "source"
-      },
-      {
-        "kind": "customer",
-        "value": "Echo",
-        "origin": "source"
-      },
-      {
-        "kind": "team",
-        "value": "Legal and Security",
-        "origin": "adapter_config"
-      }
-    ],
-    "labels": ["synthetic", "customer-demo", "northstar-rollout", "not-a-real-meeting"],
-    "language": "en",
-    "meeting_type": "internal customer readiness review",
-    "metadata": {
-      "synthetic": true
-    }
-  },
-  "governance": {
-    "sensitivity": "confidential",
-    "consent": [
-      {
-        "purpose": "transcription",
-        "status": "granted",
-        "recorded_at": "2026-08-26T17:00:00.000Z",
-        "source_reference": "synthetic-demo-consent"
-      },
-      {
-        "purpose": "analysis",
-        "status": "granted",
-        "recorded_at": "2026-08-26T17:00:00.000Z",
-        "source_reference": "synthetic-demo-consent"
-      }
-    ],
-    "redaction_state": "none",
-    "metadata": {
-      "synthetic": true
-    }
   }
 }

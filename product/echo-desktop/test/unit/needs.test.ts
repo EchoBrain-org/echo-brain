@@ -12,7 +12,7 @@ const person = { membership_id: 'mem_00000000-0000-4000-8000-000000000001', name
 /** An item you opened carries what it says now; any other, why it does not (here, by default, that you can't open it). */
 const item = (patch: Partial<OpenItemView> = {}): OpenItemView => ({
   item_id: 'itm_00000001', run_id: 'run_00000001', kind: 'ticket', relation: 'conflicts', expected: 'launch next week', approver: person,
-  owner: { ...person, match: 'jira_account' }, waits_on: 'owner', state: 'open', created_at: '2026-10-07T10:05:00.000Z', sent_at: '2026-10-07T11:00:00.000Z',
+  owner: { ...person, match: 'matched' }, waits_on: 'owner', state: 'open', created_at: '2026-10-07T10:05:00.000Z', sent_at: '2026-10-07T11:00:00.000Z',
   state_set_at: '2026-10-07T11:00:00.000Z', state_set_by: person, owner_set_at: null, owner_set_by: null, send_included: true,
   due_on: null, can: { set_state: true, assign: true, edit: false, send: false }, reach: patch.current ? 'opened' : 'no_access', ...patch,
 });
@@ -101,7 +101,7 @@ describe('one status vocabulary (F7)', () => {
   it('says a follow-up an answer cites as its owner and status: "Mina · Open", "You · Done" (ADR-0040)', () => {
     expect(ownerAndStatus(item(), 'mem_someone-else')).toBe('Mina · Open');
     expect(ownerAndStatus(item({ state: 'done' }), person.membership_id)).toBe('You · Done');
-    expect(ownerAndStatus(item({ owner: { ...OKAFOR, match: 'name' }, state: 'not_relevant' }), null)).toBe('S. Okafor · Dismissed');
+    expect(ownerAndStatus(item({ owner: { ...OKAFOR, match: 'matched' }, state: 'not_relevant' }), null)).toBe('S. Okafor · Dismissed');
     expect(ownerWords(item(), undefined)).toBe('Mina');
   });
 
@@ -173,9 +173,9 @@ describe('a follow-ups row and its owner line (One place to look v1, K)', () => 
 
   it('counts each owner by what they hold open now, those needing attention first, then by name, No owner last', () => {
     const items = [
-      open(1, { item_id: 'itm_00000001', owner: { ...ME, match: 'name' } }), open(1, { item_id: 'itm_00000002', owner: { ...ME, match: 'name' } }),
+      open(1, { item_id: 'itm_00000001', owner: { ...ME, match: 'matched' } }), open(1, { item_id: 'itm_00000002', owner: { ...ME, match: 'matched' } }),
       // Rafael's open page waited four days: it needs attention. His not sent one shows on its row, never in his count.
-      open(4, { item_id: 'itm_00000003', owner: { ...RAFAEL, match: 'name' } }), notSent(0.5, { item_id: 'itm_00000004', owner: { ...RAFAEL, match: 'name' } }),
+      open(4, { item_id: 'itm_00000003', owner: { ...RAFAEL, match: 'matched' } }), notSent(0.5, { item_id: 'itm_00000004', owner: { ...RAFAEL, match: 'matched' } }),
       // Mina's only one is done: she is on the line, holding nothing open.
       open(9, { item_id: 'itm_00000005', state: 'done' }),
       notSent(2, { item_id: 'itm_00000006', ...noOwner }), notSent(0.1, { item_id: 'itm_00000007', ...noOwner }),
@@ -229,7 +229,7 @@ describe('a follow-ups row and its owner line (One place to look v1, K)', () => 
 
   it('says on hover what its marks leave out: what it is, its meeting, where it stands with whom', () => {
     expect(followUpHover(open(4, { decision: pilot }), ME.membership_id, now)).toBe('Jira ticket · from Pilot planning · Sent to Mina 4 days ago');
-    expect(followUpHover(open(0.5, { owner: { ...ME, match: 'name' } }), ME.membership_id, now)).toBe('Jira ticket · Sent to you today');
+    expect(followUpHover(open(0.5, { owner: { ...ME, match: 'matched' } }), ME.membership_id, now)).toBe('Jira ticket · Sent to you today');
     expect(followUpHover(open(4, { owner: { ...RAFAEL, match: 'reassigned' }, owner_set_at: daysAgo(1), owner_set_by: person }), ME.membership_id, now))
       .toBe('Jira ticket · With Rafael');
     expect(followUpHover(open(4, { sent_at: null }), ME.membership_id, now)).toBe('Jira ticket · With Mina');
@@ -247,24 +247,24 @@ describe('Home item rows and the item page', () => {
   const page = { kind: 'page' as const, tool_id: 'confluence', label: 'Thermostat PRD · Pilot scope', permalink: 'https://example.atlassian.net/wiki/pages/12345' };
   const own = item({ kind: 'page', relation: 'needs_updating', expected: 'pilot starts next week', approver: ari, owner: { ...ari, match: 'approver' }, decision: pilot,
     current: { source: page, says_now: 'starts after freeze' } });
-  const theirs = item({ approver: ari, owner: { ...mina, match: 'jira_account' }, decision: pilot, current: { source: ticket, says_now: 'Planned.', assignee: 'Mina Patel', due_at: '2026-10-30' } });
+  const theirs = item({ approver: ari, owner: { ...mina, match: 'matched' }, decision: pilot, current: { source: ticket, says_now: 'Planned.', assignee: 'Mina Patel', due_at: '2026-10-30' } });
 
   it('says on a row\'s second line what the meeting needs, what the item says now, and whose it is, in plain words', () => {
     const facts = (current: Partial<NonNullable<OpenItemView['current']>>) => ({ current: { source: ticket, says_now: 'Planned.', ...current } });
     expect(itemLine(item({ expected: 'qualified before DVT-R2 starts Nov 2', ...facts({ status: 'In Review', due_at: '2026-11-20', assignee: 'Mina Patel' }) }), ari.membership_id))
       .toBe('Needs: qualified before DVT-R2 starts Nov 2 · Now: In Review, due Nov 20 · Mina\'s to update');
     expect(itemLine(theirs, ari.membership_id)).toBe('Needs: launch next week · Now: due Oct 30 · Mina\'s to update');
-    expect(itemLine(item({ owner: { ...ari, match: 'jira_account' }, ...facts({ status: 'Blocked' }) }), ari.membership_id)).toBe('Needs: launch next week · Now: Blocked');
+    expect(itemLine(item({ owner: { ...ari, match: 'matched' }, ...facts({ status: 'Blocked' }) }), ari.membership_id)).toBe('Needs: launch next week · Now: Blocked');
     expect(itemLine(own, ari.membership_id)).toBe('Needs: pilot starts next week · Now: “starts after freeze”');
     expect(itemLine(item({ owner: { ...ari, match: 'picked' }, ...facts({ says_now: 'x'.repeat(100) }) }), ari.membership_id))
       .toBe(`Needs: launch next week · Now: “${'x'.repeat(79)}…”`);
     expect(itemLine(item({ approver: mina, owner: { ...ari, match: 'picked' } }), ari.membership_id)).toBe('Needs: launch next week');
-    expect(itemLine(item({ owner: { ...OKAFOR, match: 'name' } }), ari.membership_id)).toBe('Needs: launch next week · S. Okafor\'s to update');
+    expect(itemLine(item({ owner: { ...OKAFOR, match: 'matched' } }), ari.membership_id)).toBe('Needs: launch next week · S. Okafor\'s to update');
     expect(itemLine(theirs, ari.membership_id)).not.toContain('Pilot planning');
   });
 
   it('never says an action\'s words twice, and says what an item is when there is nothing else to say', () => {
-    expect(itemLine(action({ owner: { ...ari, match: 'name' } }), ari.membership_id)).toBe('Meeting action');
+    expect(itemLine(action({ owner: { ...ari, match: 'matched' } }), ari.membership_id)).toBe('Meeting action');
     expect(itemLine(action(), ari.membership_id)).toBe('Mina\'s to update');
     expect(itemLine(item({ expected: null, owner: { ...ari, match: 'picked' } }), ari.membership_id)).toBe('Jira ticket');
     expect(itemLine(item({ kind: 'page', expected: null, owner: { ...ari, match: 'picked' }, current: { source: page, says_now: 'x', status: 'Draft' } }), ari.membership_id, null))
@@ -313,7 +313,7 @@ describe('a follow-up\'s history (F4)', () => {
   });
 
   it('says who sent it to whom, and who closed it, naming the viewer "you"', () => {
-    const sent = { approver: ari, owner: { ...person, match: 'jira_account' as const }, state_set_by: ari };
+    const sent = { approver: ari, owner: { ...person, match: 'matched' as const }, state_set_by: ari };
     expect(words(item(sent))).toEqual(['10:05 Found', '11:00 Sent to Mina Patel by you']);
     expect(words(item({ ...sent, state: 'done', state_set_at: '2026-10-07T12:00:00.000Z', state_set_by: person })))
       .toEqual(['10:05 Found', '11:00 Sent to Mina Patel by you', '12:00 Done by Mina Patel']);
@@ -329,7 +329,7 @@ describe('a follow-up\'s history (F4)', () => {
   });
 
   it('says one Send dismissed and opened since went to its owner then; any other opened again was reopened', () => {
-    const dismissed = { approver: ari, owner: { ...person, match: 'name' as const }, send_included: false, state_set_at: '2026-10-07T12:00:00.000Z', state_set_by: ari };
+    const dismissed = { approver: ari, owner: { ...person, match: 'matched' as const }, send_included: false, state_set_at: '2026-10-07T12:00:00.000Z', state_set_by: ari };
     expect(words(item({ ...dismissed, state: 'open' }))).toEqual(['10:05 Found', '11:00 Dismissed by you', '12:00 Sent to Mina Patel by you']);
     expect(words(item({ ...dismissed, state: 'open' }), person.membership_id)).toEqual(['10:05 Found', '11:00 Dismissed by Ari', '12:00 Sent to you by Ari']);
     expect(words(item({ ...dismissed, state: 'open', owner: { ...rafael, match: 'reassigned' }, owner_set_at: '2026-10-07T13:00:00.000Z', owner_set_by: person })))
@@ -341,7 +341,7 @@ describe('a follow-up\'s history (F4)', () => {
   });
 
   it('offers to send a closed follow-up only when Send dismissed it and nothing opened it since; any other reopens', () => {
-    const dismissed = item({ approver: ari, owner: { ...person, match: 'name' }, state: 'not_relevant', send_included: false, state_set_by: ari });
+    const dismissed = item({ approver: ari, owner: { ...person, match: 'matched' }, state: 'not_relevant', send_included: false, state_set_by: ari });
     expect(reopenLabel(dismissed, ari.membership_id)).toBe('Send to Mina');
     expect(reopenLabel(dismissed, person.membership_id)).toBe('Reopen');
     expect(reopenLabel(item({ ...dismissed, state_set_at: '2026-10-07T12:00:00.000Z' }), ari.membership_id)).toBe('Reopen');
@@ -378,7 +378,7 @@ describe('a follow-up from a chat (ADR-0053)', () => {
 
   it('says "From a chat" where a meeting would be, with its owner or none, and its due date', () => {
     expect(followUpHover(draft(), ari.membership_id, NOON)).toBe(`Follow-up · ${FROM_CHAT} · No owner yet · Due Nov 20`);
-    expect(followUpHover(draft({ owner: { ...sam, match: 'name' } }), ari.membership_id, NOON)).toBe('Follow-up · From a chat · For Sam, not sent yet · Due Nov 20');
+    expect(followUpHover(draft({ owner: { ...sam, match: 'matched' } }), ari.membership_id, NOON)).toBe('Follow-up · From a chat · For Sam, not sent yet · Due Nov 20');
     expect(draftLine(draft(), ari.membership_id, NOON)).toBe('From a chat · No owner yet · Due Nov 20');
     expect(draftLine(draft({ owner: { ...sam, match: 'picked' }, due_on: null }), ari.membership_id, NOON)).toBe('From a chat · For Sam');
     expect(draftLine(draft({ owner: { ...ari, match: 'picked' } }), ari.membership_id, NOON)).toBe('From a chat · For you · Due Nov 20');
@@ -415,7 +415,7 @@ describe('a follow-up from a chat (ADR-0053)', () => {
 describe('a meeting action with a due date (ADR-0053)', () => {
   const NOON = Date.parse('2026-11-18T12:00:00');
   const ari = { membership_id: 'mem_00000000-0000-4000-8000-000000000002', name: 'Ari', active: true };
-  const due = (patch: Partial<OpenItemView> = {}) => action({ expected: 'Prepare the document', due_on: '2026-11-20', owner: { ...ari, match: 'name' }, ...patch });
+  const due = (patch: Partial<OpenItemView> = {}) => action({ expected: 'Prepare the document', due_on: '2026-11-20', owner: { ...ari, match: 'matched' }, ...patch });
 
   it('is titled by its words alone, as written, whatever they say', () => {
     expect(itemTitle(due())).toBe('Prepare the document');

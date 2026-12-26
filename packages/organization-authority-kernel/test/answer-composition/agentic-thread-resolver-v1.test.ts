@@ -291,7 +291,7 @@ describe("thread resolution: the call (ADR-0056)", () => {
     expect(run.gate.stats()).toMatchObject({ calls: 2, repairs: 1 });
     expect(run.inputs).toHaveLength(2);
     for (const rule of heard) expect(JSON.parse(run.inputs[1]!.user_prompt).validation_error).toContain(rule);
-    if (fallback) expect([corrections, agenticThreadFieldsV1(value.placement, true)]).toEqual([{ model_repair_rejected: 1, resolver_fallback: 1 }, value.placement.thread === "new" ? { thread: { kind: "new" } } : {}]);
+    if (fallback) expect([corrections, agenticThreadFieldsV1(value.placement)]).toEqual([{ model_repair_rejected: 1, resolver_fallback: 1 }, value.placement.thread === "new" ? { thread: { kind: "new" } } : {}]);
   });
 
   it("makes no call, and falls back, once a permanent provider failure has stopped the gate", async () => {
@@ -358,12 +358,12 @@ describe("the open thread's citations as one list, and what an answer says of th
 
   it("maps each placement to the response's thread and merge, and a question that belongs elsewhere to a clarify with no part, citation or choice", () => {
     const same = { resolution: "same" } as const;
-    expect(agenticThreadFieldsV1({ thread: "open", resolution: same, merge: [] }, true)).toEqual({});
-    expect(agenticThreadFieldsV1({ thread: "open", resolution: same, merge: [2] }, true)).toEqual({ merge: [2] });
-    expect(agenticThreadFieldsV1({ thread: "new" }, true)).toEqual({ thread: { kind: "new" } });
-    expect(agenticThreadFieldsV1({ thread: "other", threads: [0, 1], merge: [] }, true)).toEqual({ thread: { kind: "other", threads: [0, 1] } });
-    expect(agenticThreadFieldsV1({ thread: "other", threads: [1], merge: [2] }, true)).toEqual({ thread: { kind: "other", threads: [1] }, merge: [2] });
-    expect(agenticThreadFieldsV1(parseThreadPlacementV1({ thread: "open", resolution: "clarify", choices: CHOICES, merge: [3, 1] }, SHOWN), true)).toEqual({});
+    expect(agenticThreadFieldsV1({ thread: "open", resolution: same, merge: [] })).toEqual({});
+    expect(agenticThreadFieldsV1({ thread: "open", resolution: same, merge: [2] })).toEqual({ merge: [2] });
+    expect(agenticThreadFieldsV1({ thread: "new" })).toEqual({ thread: { kind: "new" } });
+    expect(agenticThreadFieldsV1({ thread: "other", threads: [0, 1], merge: [] })).toEqual({ thread: { kind: "other", threads: [0, 1] } });
+    expect(agenticThreadFieldsV1({ thread: "other", threads: [1], merge: [2] })).toEqual({ thread: { kind: "other", threads: [1] }, merge: [2] });
+    expect(agenticThreadFieldsV1(parseThreadPlacementV1({ thread: "open", resolution: "clarify", choices: CHOICES, merge: [3, 1] }, SHOWN))).toEqual({});
     const response = agenticElsewhereResponseV1({ kind: "global" }, QUESTION, { thread: "other", threads: [1], merge: [2] });
     expect(response).toEqual({ schema_version: 8, kind: "echo-clean-person-answer-v8", scope: { kind: "global" }, outcome: "clarify", citations: [], parts: [], question: QUESTION, thread: { kind: "other", threads: [1] }, merge: [2] });
     expect(validatePersonAnswerResponseV8(response)).toEqual(response);
@@ -461,11 +461,10 @@ describe("the open thread's label (ADR-0057)", () => {
     expect(await kept.run()).toEqual({ placement: { ...RESOLVED, label: LABEL }, fallback: false });
   });
 
-  it("goes to the response only for an Ask that reads labels, and only from an open placement", () => {
+  it("goes to the response, beside a merge, only when the open placement has one", () => {
     const placed = { ...SAME, merge: [1], label: LABEL } as const;
-    expect(agenticThreadFieldsV1(placed, true)).toEqual({ merge: [1], label: LABEL });
-    expect(agenticThreadFieldsV1(placed, false)).toEqual({ merge: [1] });
-    expect(agenticThreadFieldsV1(SAME, true)).toEqual({});
+    expect(agenticThreadFieldsV1(placed)).toEqual({ merge: [1], label: LABEL });
+    expect(agenticThreadFieldsV1(SAME)).toEqual({});
   });
 
   it("is never made on the follow-up resolver's path: an Ask with neither other threads nor older turns", async () => {

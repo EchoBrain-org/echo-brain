@@ -14,7 +14,7 @@ function item(overrides: Partial<OpenItemView> & { sentDaysAgo?: number } = {}):
   const { sentDaysAgo = 0, ...rest } = overrides;
   return {
     item_id: `itm_${Math.random().toString(16).slice(2)}`, run_id: 'run_1', kind: 'action', decision: decision('Pilot planning', 5),
-    relation: null, expected: 'Send the revised quote', approver: person('Ari'), owner: { ...person('Mina Patel'), match: 'name' },
+    relation: null, expected: 'Send the revised quote', approver: person('Ari'), owner: { ...person('Mina Patel'), match: 'matched' },
     waits_on: 'owner', state: 'open', created_at: ago(sentDaysAgo), sent_at: ago(sentDaysAgo), state_set_at: ago(sentDaysAgo),
     state_set_by: person('Ari'), owner_set_at: null, owner_set_by: null, send_included: true,
     due_on: null, can: { set_state: true, assign: true, edit: false, send: false }, reach: 'not_read', ...rest,
@@ -113,7 +113,7 @@ describe('roll-up', () => {
   });
 
   it('shows each owner once, those needing attention first, and nobody for a follow-up with no owner', () => {
-    const rafael = { ...person('Rafael Moreno'), match: 'name' as const };
+    const rafael = { ...person('Rafael Moreno'), match: 'matched' as const };
     const result = rollup([
       item({ owner: rafael }), item({ sentDaysAgo: 5 }), item({ sentDaysAgo: 1 }),
       item({ owner: { ...person('Ari'), match: 'approver' } }),
@@ -127,7 +127,7 @@ describe('roll-up', () => {
 
 describe('groupings', () => {
   it('groups by owner, needing attention first, with no owner as its own group', () => {
-    const rafael = { ...person('Rafael Moreno'), match: 'name' as const };
+    const rafael = { ...person('Rafael Moreno'), match: 'matched' as const };
     const groups = byOwner([
       item({ owner: rafael }), item({ sentDaysAgo: 5 }), item({ owner: { ...person('Ari'), match: 'approver' } }),
       item({ state: 'done', owner: rafael }),
@@ -151,7 +151,7 @@ describe('groupings', () => {
   });
 
   it('keeps one owner’s follow-ups per project, in project order, leaving out projects with none', () => {
-    const mina = item(), rafael = item({ owner: { ...person('Rafael Moreno'), match: 'name' } });
+    const mina = item(), rafael = item({ owner: { ...person('Rafael Moreno'), match: 'matched' } });
     const rows = new Map<string, readonly OpenItemView[]>([['prj_b', [rafael]], ['prj_a', [mina, rafael]], ['prj_c', [mina]]]);
     expect(byProject(rows, 'mem_minapatel')).toEqual([{ project_id: 'prj_a', rows: [mina] }, { project_id: 'prj_c', rows: [mina] }]);
   });

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type Database from "better-sqlite3";
 import { afterEach } from "vitest";
 import { canonicalJson, canonicalSha256 } from "@echo-brain/federation-protocol";
-import { applyOrganizationControlBaselineV4, openOrganizationControlDatabase } from "@echo-brain/organization-control-plane/organization-control-database-v1";
+import { applyOrganizationControlBaseline, openOrganizationControlDatabase } from "@echo-brain/organization-control-plane/organization-control-database-v1";
 import { buildExternalHumanIdentityLinkContractV2, buildOrganizationToolConnectionContractV2, buildOrganizationToolConnectionStateV2 } from "../src/organization-control-plane/application/organization-tool-connection-contracts-v2.js";
 import { SLACK_PRIVATE_APP_BOT_SCOPES_V1 } from "../src/organization-control-plane/application/slack-integration-contracts.js";
 import { slackNangoAppPublicConfigurationSha256V1 } from "../src/organization-control-plane/persistence/sqlite-slack-active-connection-v1.js";
@@ -45,7 +45,7 @@ export function slackStateDirectory(): string {
 export function openSlackControlDatabase(state_directory?: string): Database.Database {
   const database = openOrganizationControlDatabase(state_directory === undefined ? ":memory:" : join(state_directory, "integrations.sqlite"));
   databases.push(database);
-  applyOrganizationControlBaselineV4(database);
+  applyOrganizationControlBaseline(database);
   database.prepare(`INSERT INTO organization_control_plane_metadata (singleton, control_plane_id, organization_id, authority_id,
     authority_descriptor_sha256, created_at) VALUES (1, 'ocp_00000000-0000-4000-8000-000000000001', ?, ?, ?, ?)`)
     .run(COORDINATES.organization_id, COORDINATES.authority_id, canonicalSha256({ descriptor: "test" }), SEEDED_AT);

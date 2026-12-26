@@ -147,7 +147,7 @@ One row per affected item, written when its impact run finishes.
 | `relation` | `conflicts` or `needs_updating`. Empty only on an item made before 2026-10-16 from a card that was not assessed (section 3). |
 | `expected` | ECHO's short phrase (at most 120 characters): what the decision requires of this item, written from the decision (section 3). Empty when not assessed, and also when the card gave no usable phrase. |
 | `owner_membership_id` | The person it waits on. Never empty: the matched owner, or the approver. |
-| `owner_match` | `jira_account`, `name`, `picked`, `approver` (no match), `reassigned`. |
+| `owner_match` | `matched` (by the ticket's connected account or by a unique name), `picked`, `approver` (no match), `reassigned`. |
 | `owner_set_by`, `owner_set_at` | Who last picked or reassigned the owner, and when. |
 | `state` | `unsent`, `open`, `done`, `not_relevant`. |
 | `state_set_by`, `state_set_at` | Who last clicked, and when. |

@@ -103,7 +103,7 @@ function world() {
     return { ...workspace, audits };
   };
   return {
-    database, application, sources, auditFor, tools, atlas, beacon, comet, echo, delta,
+    database, application, sources, tools, atlas, beacon, comet, echo, delta,
     set, create,
     /** Adds an organization member to a project, as Ari. */
     join: (project_id: ProjectIdV1, binding: AuthorityPersonMembershipBinding) => application.setMember('ari', {
@@ -466,22 +466,5 @@ describe('workspace sources: checks and audit (research tool contract v1, ADR-00
     expect([...found.items, ...found.linked!].every(item => item.receipt_sha256 === rows[0]!.row_sha256)).toBe(true);
     const bodies = JSON.stringify(rows.map(row => row.body));
     for (const word of ['Atlas', 'Ari', 'Mina', 'Rafael', 'ATL', 'Members', 'Jira', 'connected', 'acct-']) expect(bodies).not.toContain(word);
-  });
-
-  it('refuses an audit of anything but workspace items by their ids', () => {
-    const w = world();
-    const audit = w.auditFor('ari', 'ask_audit');
-    const digest = `sha256:${'a'.repeat(64)}` as const;
-    for (const release of [
-      { source: 'projects', operation: 'list', items: [{ kind: 'project', item_id: 'Atlas', linked: false, released_fields_sha256: digest }] },
-      { source: 'people', operation: 'search', items: [{ kind: 'person', item_id: 'Mina Patel', linked: false, released_fields_sha256: digest }] },
-      { source: 'tools', operation: 'list', items: [{ kind: 'tool', item_id: 'Jira', linked: false, released_fields_sha256: digest }] },
-      { source: 'projects', operation: 'list', items: [{ kind: 'project', item_id: w.atlas, linked: false, released_fields_sha256: 'Atlas' }] },
-      { source: 'projects', operation: 'list', items: [
-        { kind: 'project', item_id: w.atlas, linked: false, released_fields_sha256: digest }, { kind: 'project', item_id: w.atlas, linked: true, released_fields_sha256: digest }] },
-      { source: 'projects', operation: 'write', items: [] },
-      { source: 'documents', operation: 'list', items: [] },
-    ]) expect(() => audit.record(release as never)).toThrow('Workspace release audit is invalid');
-    expect(audit.record({ source: 'projects', operation: 'list', items: [] })).toMatch(/^sha256:[0-9a-f]{64}$/);
   });
 });

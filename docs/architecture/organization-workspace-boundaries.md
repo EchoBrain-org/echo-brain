@@ -9,7 +9,9 @@ and the Person client. The root package only orchestrates workspaces.
 `packages/` owns inward contracts and reusable implementations. `services/`
 owns deployable processes and their lifecycle. `providers/<provider>/` owns
 that provider's wire formats, credentials, persistence translations, model
-vocabulary, command/UI fragments, tests, and runtime assets. Slack, Jira and
+vocabulary, command/UI fragments, tests, and runtime assets. What every tool
+shares, such as the setting for what a project reads, has one contract in
+`packages/organization-api`. Slack, Jira and
 Confluence have separate client and server workspaces because the Person
 artifact must remain free of Authority code and native SQLite.
 
@@ -167,8 +169,8 @@ The server uses separate databases with explicit responsibilities:
   - When selected, the gated Jira runtime keeps provider-owned Jira connection
     state in `jira-person-connections.sqlite`, on staging as on every
     Authority. As with every person provider's file, the Authority
-    creates it private (0600) and will not start with one other users can
-    read.
+    creates it private (0600), binds it to its lineage, and will not start
+    with one other users can read or one bound to another Authority.
   - `desktop-meetings.sqlite` holds the meetings that people transcribe on a Mac:
     the transcript, the summary and the draft tasks, each for its recorder. The
     Authority service opens it on every start and checks its lineage binding.

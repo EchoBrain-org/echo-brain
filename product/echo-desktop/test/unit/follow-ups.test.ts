@@ -76,11 +76,11 @@ async function yours(patch: Partial<Pick<FollowUpList, 'owner' | 'expanded'>> = 
   const decision = { ...followUp(1).decision!, project_ids: [PROJECT.project_id] };
   const sentTo = (n: number, owner: typeof MINA, days: number, extra: Partial<OpenItemView> = {}) =>
     sent(n, owner, { decision, sent_at: daysAgo(days), state_set_at: daysAgo(days), created_at: daysAgo(days), ...extra });
-  const unsentFor = (n: number, owner: typeof MINA, days: number, match: 'name' | 'approver') => sent(n, owner, {
+  const unsentFor = (n: number, owner: typeof MINA, days: number, match: 'matched' | 'approver') => sent(n, owner, {
     decision, owner: { ...owner, match }, state: 'unsent', sent_at: null, state_set_at: null, state_set_by: null, send_included: null, created_at: daysAgo(days),
   });
   const items = [
-    sentTo(1, MINA, 9, { kind: 'ticket' }), sentTo(2, RAFAEL, 4, { kind: 'page' }), sentTo(3, ME, 0.2), unsentFor(4, ME, 2, 'approver'), unsentFor(5, MINA, 0.5, 'name'),
+    sentTo(1, MINA, 9, { kind: 'ticket' }), sentTo(2, RAFAEL, 4, { kind: 'page' }), sentTo(3, ME, 0.2), unsentFor(4, ME, 2, 'approver'), unsentFor(5, MINA, 0.5, 'matched'),
     sentTo(6, RAFAEL, 6, { state: 'done' }),
   ];
   const list: FollowUpList = {
@@ -89,7 +89,7 @@ async function yours(patch: Partial<Pick<FollowUpList, 'owner' | 'expanded'>> = 
     summary: { ...EMPTY_SUMMARY, unsent: 2, open: 3, done: 1 }, stage: null, ticks: {}, sends: {}, expanded: {}, busy: false, said: null,
     picker: null, stale: false, ...patch,
   };
-  const state = { ...getState(), status: { signed_in: true, account: ACCOUNT }, projects: { items: [PROJECT], next: null, loading: false } } as unknown as State;
+  const state = { ...getState(), status: { signed_in: true, account: ACCOUNT }, projects: { items: [PROJECT], loading: false } } as unknown as State;
   return render(FollowUps({ state, list })) as Node;
 }
 

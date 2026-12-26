@@ -1,19 +1,19 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  organizationControlBaselineSha256V4,
-  ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION_V4,
+  organizationControlBaselineSha256,
+  ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION,
 } from "@echo-brain/organization-control-plane/organization-control-database-v1";
 import {
-  organizationRecordLogBaselineSha256V6,
-  ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION_V6,
+  organizationRecordLogBaselineSha256,
+  ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION,
 } from "@echo-brain/organization-record/organization-record-api-v1";
 import {
   readableSearchPlaneBaselineSha256,
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
+  READABLE_SEARCH_LEXICAL_BASELINE,
 } from "@echo-brain/organization-retrieval/readable-search-engine-v1";
 import {
   AUTHORITY_BASELINE_SCHEMA_VERSION,
@@ -55,31 +55,31 @@ export function verifyAuthorityStateLineage(stateDirectory: string) {
       },
       "control-plane": {
         database_schema_version:
-          ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION_V4,
-        schema_sha256: organizationControlBaselineSha256V4(),
+          ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION,
+        schema_sha256: organizationControlBaselineSha256(),
       },
       "record-log": {
         database_schema_version:
-          ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION_V6,
-        schema_sha256: organizationRecordLogBaselineSha256V6(),
+          ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION,
+        schema_sha256: organizationRecordLogBaselineSha256(),
       },
       "retrieval-facts": {
         database_schema_version:
-          READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
+          READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
         schema_sha256: readableSearchPlaneBaselineSha256(
-          READABLE_SEARCH_FACTS_BASELINE_V3,
+          READABLE_SEARCH_FACTS_BASELINE,
         ),
       },
       "retrieval-lexical": {
-        database_schema_version: READABLE_SEARCH_LEXICAL_BASELINE_V2.schema_version,
+        database_schema_version: READABLE_SEARCH_LEXICAL_BASELINE.schema_version,
         schema_sha256: readableSearchPlaneBaselineSha256(
-          READABLE_SEARCH_LEXICAL_BASELINE_V2,
+          READABLE_SEARCH_LEXICAL_BASELINE,
         ),
       },
       "retrieval-content": {
-        database_schema_version: READABLE_SEARCH_CONTENT_BASELINE_V2.schema_version,
+        database_schema_version: READABLE_SEARCH_CONTENT_BASELINE.schema_version,
         schema_sha256: readableSearchPlaneBaselineSha256(
-          READABLE_SEARCH_CONTENT_BASELINE_V2,
+          READABLE_SEARCH_CONTENT_BASELINE,
         ),
       },
     },

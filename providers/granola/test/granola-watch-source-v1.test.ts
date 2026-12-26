@@ -140,6 +140,14 @@ describe('Granola watch over a rolling window, through the shared source cursor'
     g.list(g.row(d)); g.duringRead(g.revoke);
     await expect(g.source().pull({})).rejects.toThrow('revoked');
   });
+  it('asks Granola for no further meeting once access is revoked between two reads', async () => {
+    const f = fixture(), source = f.source();
+    const baseline = await source.pull({});
+    f.list(f.row(b, ago(20)), f.row(c, ago(30)));
+    f.fail(c, await granolaFailure('<meetings_data count="0" />')); f.duringRead(f.revoke);
+    await expect(source.pull({ cursor: baseline.next_cursor })).rejects.toThrow('revoked');
+    expect(f.reads).toEqual([c]);
+  });
   it('passes over a meeting Granola cannot give at its listed version, and imports the next one in the same pull', async () => {
     for (const failure of [await granolaFailure('<meetings_data count="2"></meetings_data>'), await granolaFailure('<meetings_data count="0" />')]) {
       const f = fixture(), source = f.source();

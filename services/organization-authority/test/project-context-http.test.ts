@@ -60,13 +60,13 @@ describe('frozen project/V2 HTTP transport', () => {
     const summary = { schema_version: 2 as const, kind: 'echo-project-summary-v2' as const, project_id, name: 'Archive', created_at, role: 'lead' as const, status: 'archived' as const };
     const receipt = (operation: 'rename' | 'archive' | 'leave') => ({ schema_version: 1 as const, kind: 'echo-project-settings-receipt-v1' as const, request_id, project_id, operation, received_at: created_at, state: 'applied' as const });
     const origin = await start(fake({
-      listProjectsV2: (...args: unknown[]) => { calls.push({ operation: 'listProjectsV2', args }); return { schema_version: 2, kind: 'echo-project-list-v2', items: [summary], next_cursor: null }; },
+      listProjectsV2: (...args: unknown[]) => { calls.push({ operation: 'listProjectsV2', args }); return { schema_version: 2, kind: 'echo-project-list-v2', items: [summary] }; },
       readProjectV2: (...args: unknown[]) => { calls.push({ operation: 'readProjectV2', args }); return summary; },
       renameProject: (...args: unknown[]) => { calls.push({ operation: 'renameProject', args }); return receipt('rename'); },
       archiveProject: (...args: unknown[]) => { calls.push({ operation: 'archiveProject', args }); return receipt('archive'); },
       leaveProject: (...args: unknown[]) => { calls.push({ operation: 'leaveProject', args }); return receipt('leave'); },
     }));
-    expect(await (await fetch(`${origin}/v2/person/projects?status=archived`, { headers })).json()).toEqual({ schema_version: 2, kind: 'echo-project-list-v2', items: [summary], next_cursor: null });
+    expect(await (await fetch(`${origin}/v2/person/projects?status=archived`, { headers })).json()).toEqual({ schema_version: 2, kind: 'echo-project-list-v2', items: [summary] });
     expect(await (await fetch(`${origin}/v2/person/projects/${project_id}`, { headers })).json()).toEqual(summary);
     const rename = { schema_version: 1, kind: 'echo-project-rename-v1', request_id, project_id, name: 'Renamed' };
     const archive = { schema_version: 1, kind: 'echo-project-archive-v1', request_id, project_id, archived: true };
@@ -75,7 +75,7 @@ describe('frozen project/V2 HTTP transport', () => {
       expect(await (await fetch(`${origin}/v1/person/projects/${path}`, { method: 'POST', headers, body: JSON.stringify(body) })).json()).toEqual(receipt(path === 'rename' ? 'rename' : path === 'archive' ? 'archive' : 'leave'));
     }
     expect(calls).toEqual([
-      { operation: 'listProjectsV2', args: ['fixture-session', { limit: 10, status: 'archived' }] },
+      { operation: 'listProjectsV2', args: ['fixture-session', { status: 'archived' }] },
       { operation: 'readProjectV2', args: ['fixture-session', project_id] },
       { operation: 'renameProject', args: ['fixture-session', rename] },
       { operation: 'archiveProject', args: ['fixture-session', archive] },
@@ -94,15 +94,15 @@ describe('frozen project/V2 HTTP transport', () => {
     let input: unknown[];
     const parts = row.http.path.split('/');
     if (row.http.body !== undefined) input = [row.http.body];
-    else if (row.id === 'projects-list-v2') input = [{ limit: 10, cursor: 'eyJsYXN0Ijoicm93In0', status: 'active' }];
+    else if (row.id === 'projects-list-v2') input = [{ status: 'active' }];
     else input = [parts.at(-1)];
     expect(calls).toEqual([{ operation: operations[row.id], args: ['fixture-session', ...input] }]);
   });
 
-  it('defaults a bounded project list and directory without inventing a search query', async () => {
+  it('defaults a project list to active and a directory to no search query', async () => {
     const origin = await start();
     expect((await fetch(`${origin}/v2/person/projects`, { headers })).status).toBe(200);
-    expect(calls.map(call => call.args[1])).toEqual([{ limit: 10, status: 'active' }]);
+    expect(calls.map(call => call.args[1])).toEqual([{ status: 'active' }]);
     expect((await send(origin, { ...fixture('projects-directory'), http: { ...fixture('projects-directory').http, body: { project_id: fixture('projects-directory').http.body!.project_id } } })).status).toBe(200);
     await failure(await send(origin, fixture('projects-directory'), { body: JSON.stringify({ ...fixture('projects-directory').http.body, query: '' }) }), 400, 'invalid_request', 'Project directory search query is invalid');
     expect(calls.map(call => call.operation)).toEqual(['listProjectsV2', 'searchDirectory']);
@@ -144,9 +144,9 @@ describe('frozen project/V2 HTTP transport', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('rejects unknown/duplicate query parameters, invalid page bounds and noncanonical IDs', async () => {
+  it('rejects unknown/duplicate query parameters and noncanonical IDs', async () => {
     const origin = await start();
-    for (const query of ['limit=0', 'limit=11', 'limit=01', 'limit=1e0', 'limit=', 'limit=1&limit=2', 'cursor=YQ&cursor=Yg', 'cursor=!', 'cursor=', 'principal_id=untrusted']) {
+    for (const query of ['status=active&status=archived', 'status=deleted', 'status=', 'limit=10', 'cursor=YQ', 'principal_id=untrusted', '__proto__=untrusted']) {
       await failure(await fetch(`${origin}/v2/person/projects?${query}`, { headers }));
     }
     for (const path of ['/v2/person/projects/not-an-id', '/v3/person/updates/not-a-request', fixture('projects-read-v2').http.path + '?organization_id=untrusted']) {
@@ -219,7 +219,7 @@ describe('frozen project/V2 HTTP transport', () => {
 });
 
 describe('organization people directory HTTP route', () => {
-  const page = { schema_version: 1, kind: 'echo-organization-directory-v1', items: [{ membership_id: 'mem_22222222-2222-4222-8222-222222222222', display_name: 'Ari' }], next_cursor: null };
+  const page = { schema_version: 1, kind: 'echo-organization-directory-v1', items: [{ membership_id: 'mem_22222222-2222-4222-8222-222222222222', display_name: 'Ari' }] };
   const directory = (response: unknown = page) => fake({ searchOrganizationDirectory: (...args: unknown[]) => {
     calls.push({ operation: 'searchOrganizationDirectory', args });
     if (args[0] !== 'fixture-session') throw new AuthorityOperationError('unauthorized', 'private diagnostic');
@@ -227,17 +227,17 @@ describe('organization people directory HTTP route', () => {
   } });
   const post = (origin: string, body: unknown) => fetch(`${origin}/v1/person/directory`, { method: 'POST', headers, body: JSON.stringify(body) });
 
-  it('dispatches a default first page with no project', async () => {
+  it('dispatches a directory read with no project', async () => {
     const origin = await start(directory());
     expect((await post(origin, {})).status).toBe(200);
-    expect(calls).toEqual([{ operation: 'searchOrganizationDirectory', args: ['fixture-session', { limit: 10 }] }]);
+    expect(calls).toEqual([{ operation: 'searchOrganizationDirectory', args: ['fixture-session', {}] }]);
   });
 
-  it('rejects a project coordinate and bad bounds before the application', async () => {
+  it('rejects a project coordinate and a bad name search before the application', async () => {
     const origin = await start(directory());
     for (const body of [
       { project_id: 'prj_11111111-1111-4111-8111-111111111111' },
-      { query: '' }, { query: ' ari' }, { limit: 0 }, { limit: 11 }, { cursor: 'AB' }, [], null,
+      { query: '' }, { query: ' ari' }, { limit: 10 }, { cursor: 'AQ' }, [], null,
     ]) await failure(await post(origin, body));
     expect(calls).toEqual([]);
   });

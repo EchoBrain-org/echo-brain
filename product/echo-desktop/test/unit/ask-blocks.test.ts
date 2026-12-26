@@ -60,8 +60,9 @@ function sixTurns(): TimelineTurn[] {
 }
 
 function kept(id: string, answer: Answer, days = 1, question = QUESTION): TimelineTurn {
-  return { id: `00000000-0000-4000-8000-${id.padStart(12, '0')}`, asked_at: new Date(NOW.getTime() - days * 24 * 60 * 60_000).toISOString(), text: question,
-    question, scope: GLOBAL, answer };
+  const turn = `00000000-0000-4000-8000-${id.padStart(12, '0')}`;
+  return { id: turn, asked_at: new Date(NOW.getTime() - days * 24 * 60 * 60_000).toISOString(), text: question,
+    question, scope: GLOBAL, answer, authored: true, typed: question, follows: null, thread: turn, carried: [] };
 }
 
 const finding = (states: Readonly<Record<string, string>>): Handler => params => ok({ items: (params.items as { citation: Record<string, unknown> }[]).map(({ citation }) =>
@@ -496,17 +497,10 @@ describe('the line under an answer names where its sources are filed (ADR-0058)'
       ({ state: citation.kind === 'source_revision' ? 'unreadable' : 'same' })) }), kept('2', both()));
     expect(foot(gone.thread)).toBe('1 source · Apollo');
   });
-
-  it('shows the count alone for a turn kept before its sources said where they are filed', async () => {
-    yours(APOLLO, BEACON);
-    const answer = both();
-    const before: Answer = { ...answer, sources: answer.sources.map(({ cited, ...source }) => ({ ...source, cited: (({ projects: _projects, ...rest }) => rest)(cited!) })) };
-    expect(foot((await reopened({}, kept('3', before))).thread)).toBe('2 sources');
-  });
 });
 
 describe('only actionable answer explanations are shown', () => {
-  it('hides legacy partial coverage prose after its blocks without adding a retry button', async () => {
+  it('hides coverage prose with no typed details after its blocks, without adding a retry button', async () => {
     const result = blocksAnswer(QUESTION, GLOBAL) as { parts: Record<string, unknown>[] };
     // Research stopped short: the answer says what it did not cover, and its part, as prose with no typed details, what was not found.
     const partial = answerView(askLine({ ...result, outcome: 'partial', notice: 'One of three THERM meetings in range was not read before the time limit.',
@@ -517,27 +511,27 @@ describe('only actionable answer explanations are shown', () => {
     expect(byTestId(thread(), 'ask-again')).toEqual([]);
   });
 
-  it('keeps typed missing-part explanations and heads the factual parts with their questions', async () => {
+  it('keeps a typed explanation of what is missing after the blocks', async () => {
     const base = therm();
-    const answer: Answer = { ...base, outcome: 'partial', parts: [base.parts[0]!, { question: 'Who signs off PVT?', status: 'not_found', statements: [],
+    const answer: Answer = { ...base, outcome: 'partial', parts: [{ ...base.parts[0]!, status: 'partial',
       gap: 'Not found: its sign-off. Some sentences did not fit.', gap_details: { not_found: 'Not found: its sign-off.' } }] };
     const shown = await shownAnswer(answer);
     expect(byClass(shown, 'answer-part')).toHaveLength(1);
-    expect(byClass(shown, 'section-label').map(text)).toEqual([QUESTION]);
     expect(text(shown)).toContain('Not found: its sign-off.');
     expect(text(shown)).not.toContain('Some sentences did not fit.');
   });
 
-  it('shows a completed not-found explanation, including a saved answer without typed details', async () => {
+  it('shows a completed not-found explanation', async () => {
     const base = therm();
-    const { thread } = await answered({ ...base, sources: [], outcome: 'not_found', parts: [{ question: QUESTION, status: 'not_found', statements: [], gap: 'Not found.' }] });
+    const { thread } = await answered({ ...base, sources: [], outcome: 'not_found', parts: [{ question: QUESTION, status: 'not_found', statements: [], gap: 'Not found. Some rows did not fit.', gap_details: { not_found: 'Not found.' } }] });
     expect(byTestId(thread(), 'answer-gap').map(text)).toEqual(['Not found.']);
+    expect(byClass(thread(), 'answer-part')).toHaveLength(0);
     expect(byTestId(thread(), 'answer-empty')).toHaveLength(0);
   });
 
-  it('says and copies that nothing you can see matched for a completed answer that says and explains nothing', async () => {
+  it('says and copies that nothing you can see matched for a completed answer that says nothing and types no explanation', async () => {
     const base = therm();
-    const { thread } = await answered({ ...base, sources: [], outcome: 'not_found', parts: [{ question: QUESTION, status: 'not_found', statements: [] }] });
+    const { thread } = await answered({ ...base, sources: [], outcome: 'not_found', parts: [{ question: QUESTION, status: 'not_found', statements: [], gap: 'Some rows did not fit.' }] });
     expect(byTestId(thread(), 'answer-gap')).toHaveLength(0);
     expect(byTestId(thread(), 'answer-empty').map(text)).toEqual(['Nothing you can see matched.']);
     click(byTestId(thread(), 'copy-answer')[0]);

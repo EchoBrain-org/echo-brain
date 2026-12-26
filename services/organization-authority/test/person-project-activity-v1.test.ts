@@ -85,7 +85,7 @@ function originalsOf(f: OpenItemsFixtureV1) {
 
 /** When a record arrived: its receipt time, as the log stores it. */
 const arrivalOf = (f: OpenItemsFixtureV1, record: string = f.record): string =>
-  new Date(f.recordLog.prepare('SELECT receipt_issued_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(record) as string).toISOString();
+  new Date(f.recordLog.prepare('SELECT approved_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(record) as string).toISOString();
 /** The fixture's clock a minute after the approved record arrived, so whatever happens next is newer. */
 function afterArrival(f: OpenItemsFixtureV1): void {
   f.advance(Date.parse(arrivalOf(f)) + 60_000 - f.clock().getTime());
@@ -109,7 +109,7 @@ async function approveAnother(f: OpenItemsFixtureV1, projectIds: readonly string
 /** `count` follow-ups of a record's finished impact run, as its finishing transaction stores them: unsent, owned by Mina. */
 const followUpDrafts = (f: OpenItemsFixtureV1, tag: string, count: number): ImpactItemDraftV1[] => Array.from({ length: count }, (_, index) => ({
   item_key: canonicalSha256({ tag, index }), pointer: { kind: 'ticket', tool_id: 'jira', external_scope_id: CLOUD, ticket_id: `${tag}-${index}` },
-  relation: null, expected: null, owner_membership_id: f.membership('mina'), owner_match: 'name' as const,
+  relation: null, expected: null, owner_membership_id: f.membership('mina'), owner_match: 'matched' as const,
 }));
 /** The item ids of these drafts, in draft order. */
 const itemIdsOf = (f: OpenItemsFixtureV1, drafts: readonly ImpactItemDraftV1[]): string[] =>
@@ -127,10 +127,9 @@ async function approveWithFollowUps(f: OpenItemsFixtureV1, projectIds: readonly 
   await f.publisher(enqueueApprovedRecordRunV1(f.runs)).appendFinalizedApprovalsToV4(new AbortController().signal);
   const record = f.recordLog.prepare('SELECT record_sha256 FROM organization_record_log ORDER BY position DESC LIMIT 1').pluck().get() as Sha256Digest;
   const [run] = f.runs.impactRunsFor([record]);
-  const lease = f.runs.claim(f.person, run!.run_id, 60_000);
-  if (lease.kind !== 'claimed') throw new Error('expected to claim the impact run');
+  if (f.runs.claim(f.person, run!.run_id) !== 'claimed') throw new Error('expected to claim the impact run');
   const drafts = followUpDrafts(f, external, count);
-  if (!f.runs.finish(run!.run_id, lease.lease_token, { json: '{}', sha256: canonicalSha256({}) }, transaction => f.items.insertForRun(transaction, run!, drafts))) throw new Error('expected to finish the impact run');
+  f.runs.finish(run!.run_id, { json: '{}', sha256: canonicalSha256({}) }, transaction => f.items.insertForRun(transaction, run!, drafts));
   return { record, items: itemIdsOf(f, drafts) };
 }
 /** Moves as the open-items store records them, at the given (canonical) times: Ari's send, and a state or an owner set by someone. */
@@ -218,7 +217,7 @@ describe('project activity: what moves it', () => {
     f.archiveProject(f.projectB);
     expect((await readOwn('ari')).items).toHaveLength(1);
     expect((await readOwn('ari')).latest_private_note_at).toBe(privateAt);
-    f.db.prepare("INSERT INTO authority_person_text_source_failures_v1 (organization_id, api_version, context_id, disposition, recorded_at) VALUES (?, 3, ?, 'invalid_retained_text', ?)")
+    f.db.prepare("INSERT INTO authority_person_text_source_failures_v1 (organization_id, context_id, disposition, recorded_at) VALUES (?, ?, 'invalid_retained_text', ?)")
       .run(f.person.organization_id, privateNote, f.clock().toISOString());
     expect((await readOwn('ari')).latest_private_note_at).toBeNull();
   });
@@ -359,7 +358,7 @@ describe('project activity: only what the caller can read', () => {
     const noteAt = tick(f);
     const note = originals.note('mina', { kind: 'team' }, [f.projectA]);
     expect(await latest('rafael')).toEqual({ [f.projectA]: noteAt });
-    f.db.prepare("INSERT INTO authority_person_text_source_failures_v1 (organization_id, api_version, context_id, disposition, recorded_at) VALUES (?, 3, ?, 'invalid_retained_text', ?)")
+    f.db.prepare("INSERT INTO authority_person_text_source_failures_v1 (organization_id, context_id, disposition, recorded_at) VALUES (?, ?, 'invalid_retained_text', ?)")
       .run(f.person.organization_id, note, f.clock().toISOString());
     expect(await latest('rafael')).toEqual(before.rafael);
   });
@@ -435,8 +434,6 @@ describe('project activity: only what the caller can read', () => {
     afterArrival(f);
     const { latest } = activityOf(f);
     const originals = originalsOf(f);
-    const revision = () => f.db.prepare('SELECT revision FROM authority_project_authorization_state_v1').pluck().get() as number;
-    const startRevision = revision();
     await f.finishImpactRun();
     const rafael = await latest('rafael');
     const okafor = await latest('okafor');
@@ -452,7 +449,6 @@ describe('project activity: only what the caller can read', () => {
     // Projects Rafael and Okafor are not in are renamed and joined.
     f.db.prepare("UPDATE authority_projects_v1 SET name='Renamed C' WHERE project_id=?").run(f.projectC);
     grant(f, 'mina', f.projectC);
-    expect(revision()).toBeGreaterThan(startRevision);
     expect(await latest('rafael')).toEqual(rafael);
     expect(await latest('okafor')).toEqual(okafor);
     expect(okafor).toEqual({});
@@ -559,7 +555,7 @@ describe('records route: what was filed in a person\'s projects (Ask timeline v1
       const projectsOf = (access_token: string) => createRecordProjectAuthorizationV1(new SqliteProjectContextRepositoryV1(w.authority))(w.sessions.authenticateAccess({ access_token }));
       const activity = (access_token: string, own: readonly string[] = [], project_ids: readonly string[] = [SHARED, UNJOINED, PROJ_X]) =>
         Object.fromEntries([...route.projectRecordActivity({ access_token, projects: projectsOf(access_token), project_ids, own: new Set(own) })].map(([project, records]) => [project, listed(records)]));
-      const arrival = (name: string) => w.record.prepare('SELECT receipt_issued_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(w.digest(name)) as string;
+      const arrival = (name: string) => w.record.prepare('SELECT approved_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(w.digest(name)) as string;
       const audits = w.authority.prepare('SELECT count(*) FROM authority_person_read_decision_audit_v2').pluck().get();
       // SHARED holds r4 (approved by EMP_A) and r3 (by OWNER); EMP_A left PROJ_X and never joined UNJOINED, so neither is listed.
       expect(activity('emp_a')).toEqual({ [SHARED]: { meeting_at: arrival('r3'), filed: [w.digest('r4'), w.digest('r3')] } });
@@ -592,7 +588,7 @@ describe('records route: what was filed in a person\'s projects (Ask timeline v1
         listed(route.projectRecordActivity({ access_token, projects: projectsOf(access_token), project_ids: [SHARED], own: new Set(own) }).get(SHARED)!);
       const filed = w.record.prepare('SELECT record_sha256 FROM organization_record_project_association_v1 WHERE project_id = ? ORDER BY record_position DESC').pluck().all(SHARED) as string[];
       const newest = filed.slice(0, 500);
-      const arrival = (name: string) => w.record.prepare('SELECT receipt_issued_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(w.digest(name)) as string;
+      const arrival = (name: string) => w.record.prepare('SELECT approved_at FROM organization_record_log WHERE record_sha256 = ?').pluck().get(w.digest(name)) as string;
       expect(filed.length).toBeGreaterThan(500);
       expect(activity('owner')).toEqual({ meeting_at: arrival('r4'), filed });
       expect(activity('owner', newest)).toEqual({ meeting_at: arrival('r4'), filed });

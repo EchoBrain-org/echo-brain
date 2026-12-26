@@ -10,8 +10,6 @@ export const flush = async (turns = 30) => { for (let i = 0; i < turns; i += 1) 
 
 export const ACCOUNT = { authority: 'https://fixture.invalid', membership_id: 'member', display_name: 'Fixture', role: 'employee' } as const;
 
-const PROJECT_PAGE = 10;
-
 export const EMPTY_SUMMARY: OpenItemsView['summary'] = { unsent: 0, open: 0, done: 0, not_relevant: 0, decisions: 0, by_decision: [] };
 
 export function project(n: number, day: number, extra: Partial<ProjectSummary> = {}): ProjectSummary {
@@ -29,19 +27,15 @@ export function ordered(rows: readonly ProjectSummary[]): ProjectSummary[] {
   return [...rows].sort((a, b) => a.created_at === b.created_at ? (a.project_id < b.project_id ? -1 : 1) : (a.created_at < b.created_at ? 1 : -1));
 }
 
-/**
- * One page as `projects list-v2` returns it: a keyset cursor names the last
- * row's position and is never looked up, so a row that left the list does not
- * move the next page.
- */
-export function keysetPage(rows: readonly ProjectSummary[], cursor: unknown): { items: ProjectSummary[]; next_cursor: string | null } {
-  const sorted = ordered(rows);
-  const [at, id] = typeof cursor === 'string' ? cursor.split('|') : [];
-  const remaining = at ? sorted.filter(row => row.created_at < at || (row.created_at === at && row.project_id > id!)) : sorted;
-  const items = remaining.slice(0, PROJECT_PAGE).map(row => ({ ...row }));
-  return { items, next_cursor: remaining.length > PROJECT_PAGE ? `${items.at(-1)!.created_at}|${items.at(-1)!.project_id}` : null };
+/** Your projects as `projects list-v2` returns them: whole, in the Authority's order, in rows of its own. */
+export function listed(rows: readonly ProjectSummary[]): ProjectSummary[] {
+  return ordered(rows).map(row => ({ ...row }));
 }
 
+/** What a project reads from a tool: the container ids, or a Jira project's key. */
+export const reads = (names: readonly string[], key = false) => ({ revision: names.length > 0 ? '00000000-0000-4000-8000-000000000001' : null, containers: names.map(name => ({ id: name, key: key ? name : null })) });
+
+/** A reply held back until the test releases it: a method's next one, or `method:tool_id` for one tool's. */
 export class Held {
   private readonly pending = new Map<string, Promise<unknown>[]>();
   hold(method: string): (value: unknown) => void {
@@ -87,7 +81,7 @@ export function rpcFor(held: Held, handlers: Record<string, Handler>, lists: () 
   Object.assign(moved, { projects: 0, follow_ups: 0, reviews: 0 });
   timelineFiles.clear();
   return async (method: string, params: Record<string, unknown>) => {
-    const pending = held.take(method);
+    const pending = held.take(method) ?? held.take(`${method}:${String(params?.tool_id)}`);
     if (pending) return pending;
     const handler = handlers[method];
     if (handler) return handler(params);
@@ -107,12 +101,12 @@ export function rpcFor(held: Held, handlers: Record<string, Handler>, lists: () 
       case 'app.status': return ok({ signed_in: true, account: ACCOUNT });
       case 'app.setUnresolved': return ok(null);
       case 'account.tools': return ok({ tools: [] });
-      case 'reviews': return ok({ reviews: [] });
-      case 'projects.list': return ok(keysetPage(params.status === 'archived' ? lists().archived : lists().active, params.cursor));
-      case 'projects.members': case 'people.directory': return ok({ items: [], next_cursor: null });
+      case 'reviews': return ok({ reviews: [], next_cursor: null });
+      case 'projects.list': return ok(listed(params.status === 'archived' ? lists().archived : lists().active));
+      case 'projects.members': case 'people.directory': return ok([]);
       case 'list.page': return ok({ items: [], next_cursor: null, meetings_held: false });
-      case 'projects.jiraRead': case 'projects.confluenceRead': case 'projects.granolaRead': return ok({ project_id: params.project_id, revision: null, mapping: null });
-      case 'projects.granolaFolders': return ok({ items: [], next_cursor: null });
+      case 'projects.toolRead': return ok(reads([]));
+      case 'projects.toolChoices': return ok({ items: [], next_cursor: null });
       case 'ask.cancel': case 'notice.show': case 'log.changes': return ok(null);
       case 'changes.read': return changesFor(lists());
       case 'runs': return fail('unavailable', { retryable: true });

@@ -9,7 +9,7 @@ import {
   PERSON_PROJECTS_PATH_V2, PERSON_PROJECT_ACTIVITY_PATH_V1, PERSON_PROJECT_ACTIVITY_OWN_NOTES_QUERY, PERSON_PROJECT_ARCHIVE_PATH_V1, PERSON_PROJECT_LEAVE_PATH_V1, PERSON_PROJECT_RENAME_PATH_V1, PERSON_RECORDS_PATH_V1,
   PERSON_RESEARCH_EVAL_MAX_RESPONSE_BYTES_V1, PERSON_RESEARCH_EVAL_READ_PATH_V1, PERSON_RESEARCH_EVAL_START_PATH_V1, PERSON_RUNS_MAX_RESPONSE_BYTES_V1, PERSON_RUNS_PATH_V1,
   PERSON_SOURCE_EVIDENCE_PATH_V1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1,
-  CAPTURE_MODEL_TIMEOUT_MS, CAPTURE_REQUEST_BYTES, PERSON_MEETINGS_PATH_V2, PERSON_TOOL_REQUEST_MAX_BYTES_V1, PERSON_UPDATE_REQUEST_MAX_BYTES_V1, PERSON_UPDATES_PATH_V3, PROJECT_CONTEXT_RESPONSE_MAX_BYTES, PERSON_ANSWER_REQUEST_MAX_BYTES_V3, PERSON_QUERY_INPUT_MESSAGES_V1, PERSON_ANSWER_BLOCK_KINDS_V2, PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1, validatePersonAskProgressStepEventV3, PersonQueryInputError, createPersonAskProgressDecoderV3, personAnswerRecallFitsV1, personAnswerThreadsProblemV1, personQuestionToSend,
+  CAPTURE_MODEL_TIMEOUT_MS, CAPTURE_REQUEST_BYTES, PERSON_MEETINGS_PATH_V2, PERSON_TOOL_REQUEST_MAX_BYTES_V1, PERSON_UPDATE_REQUEST_MAX_BYTES_V1, PERSON_UPDATES_PATH_V3, PROJECT_CONTEXT_RESPONSE_MAX_BYTES, PERSON_ANSWER_REQUEST_MAX_BYTES_V3, PERSON_QUERY_INPUT_MESSAGES_V1, PersonQueryInputError, createPersonAskProgressDecoderV3, personAnswerRecallFitsV1, personAnswerThreadsProblemV1, personQuestionToSend,
   isOrganizationApiValidationError, validateEmployeeInvitationV1, validateEmployeeRequestV1, validateEmployeeRosterV1, validateOrganizationApiError,
   validateOrganizationAuthorityDescriptorResponse, validateOrganizationDirectorySearchV1, validateOrganizationDirectoryV1, validateOrganizationPersonOidcBeginRequest,
   validateOrganizationPersonOidcBeginResponse, validateOrganizationPersonSession, validateOrganizationPersonSessionRefreshRequest, validateOrganizationPersonToolsV4,
@@ -21,11 +21,11 @@ import {
   validatePersonProjectActivityV1, validatePersonRecordListV2, validatePersonRecordSearchRequestV2, validatePersonRecordSearchV2, validatePersonResearchEvalReadRequestV1,
   validatePersonResearchEvalReadResponseV1, validatePersonResearchEvalStartReceiptV1, validatePersonResearchEvalStartRequestV1, validatePersonRunsRequestV1,
   validatePersonRunsResultV1, validatePersonSourceEvidenceReadRequestV1, validatePersonSourceEvidenceV1, validatePersonUpdateReceiptV3, validatePersonUpdateRequestId,
-  validatePersonUpdateStatusResultV3, validatePersonUpdateSubmitV3,
+  validatePersonUpdateSavedV3, validatePersonUpdateSubmitV3,
   validateProjectArchiveV1, validateProjectContextAssociateV1, validateProjectContextBrowseV1, validateProjectContextDissociateV1,
   validateProjectCreateReceiptV1, validateProjectCreateV1, validateProjectDirectorySearchV1,
   validateProjectDirectoryV1, validateProjectIdV1, validateProjectLeaveV1, validateProjectListV2, validateProjectMemberAddV1, validateProjectMemberRemoveV1,
-  validateProjectMemberSetV1, validateProjectMembersV1, validateProjectMutationReceiptV1, validateProjectPageRequestV2, validateProjectRenameV1,
+  validateProjectMemberSetV1, validateProjectMembersV1, validateProjectMutationReceiptV1, validateProjectListRequestV2, validateProjectRenameV1,
   validateProjectSettingsReceiptV1, validateProjectSummaryV2,
   type EmployeeInvitationV1, type EmployeeRosterV1, type OrganizationAuthorityDescriptorResponseV1, type OrganizationPersonOidcBeginRequestV2,
   type OrganizationPersonOidcBeginResponseV2, type OrganizationPersonSessionV2, type PersonAnswerPreviousV1, type PersonAnswerResearchSubjectV1, type PersonAnswerThreadV1, type PersonAnswerResponseV8,
@@ -253,63 +253,10 @@ function silenceWatch(silenceMs: number, caller: AbortSignal | undefined) {
   };
 }
 
-type JsonRecord = Record<string, unknown>;
-const isRecord = (value: unknown): value is JsonRecord => value !== null && typeof value === "object" && !Array.isArray(value);
-const BLOCK_KINDS: ReadonlySet<unknown> = new Set(PERSON_ANSWER_BLOCK_KINDS_V2);
-
-/**
- * A block this client can show: one of a kind it does not know (an Authority newer than the client) reads as a text
- * block of the same statements, with its title when it has one. A card of any entity is a card: entities are an open set.
- */
-function readableBlock(block: unknown): unknown {
-  if (!isRecord(block) || BLOCK_KINDS.has(block.kind)) return block;
-  return { kind: "text", ...(typeof block.title === "string" ? { title: block.title } : {}), statements: block.statements };
-}
-
-function readableAnswer(response: unknown): unknown {
-  if (!isRecord(response) || !Array.isArray(response.parts)) return response;
-  return { ...response, parts: response.parts.map(part => isRecord(part) && Array.isArray(part.blocks) ? { ...part, blocks: part.blocks.map(readableBlock) } : part) };
-}
-
-/**
- * The text of a progress stream as this client reads it, frame by frame: a step event it cannot read is left out (a
- * progress step is only a view of the work, so the Ask goes on without it), and an answer's blocks become ones it can
- * show (readableAnswer). Everything else, framing included, passes unchanged to the progress V3 decoder. Each comment
- * line (the Authority's heartbeat) is reported to `onComment` as it is read; each event payload (`data: `) line's UTF-8
- * bytes, its newline included, to `onLine`, exactly what the Authority counts against the stream's bound. Comment lines
- * and the blank lines that separate events are counted by neither side.
- */
-function tolerantAskFrames(onComment: () => void, onLine: (bytes: number) => void): (text: string, end?: boolean) => string {
-  let partial = "";
-  const data = (json: string): string | null => {
-    let value: unknown;
-    try { value = JSON.parse(json); } catch { return json; }
-    if (!isRecord(value) || value.type === "error") return json;
-    if (value.type === "answer") return JSON.stringify({ ...value, response: readableAnswer(value.response) });
-    try { validatePersonAskProgressStepEventV3(value); return json; } catch { return null; }
-  };
-  return (text, end = false) => {
-    const lines = (partial + text).split("\n");
-    partial = lines.pop()!;
-    const read = lines.map(line => {
-      if (line.startsWith(":")) onComment();
-      if (!line.startsWith("data: ")) return `${line}\n`;
-      onLine(Buffer.byteLength(line) + 1);
-      const kept = data(line.slice("data: ".length));
-      return kept === null ? "" : `data: ${kept}\n`;
-    }).join("");
-    if (!end && partial.length <= PERSON_ASK_PROGRESS_LINE_MAX_CHARS_V1) return read;
-    const rest = partial;
-    partial = "";
-    return read + rest;
-  };
-}
-
 /**
  * Reads a streamed Ask (ADR-0039) to its end with the progress V3 decoder, hands
  * each step event to `onProgress` as it arrives, and returns the one terminal
- * event. A step event it cannot read is skipped, and an answer block it does not
- * know reads as text (tolerantAskFrames). Otherwise it fails closed: a malformed
+ * event. A step event it cannot read is skipped. Otherwise it fails closed: a malformed
  * frame or answer, invalid UTF-8, or an end without exactly one terminal event
  * is `invalid_response`, and a stream whose event payload lines pass its byte
  * bound (PERSON_ASK_PROGRESS_STREAM_MAX_BYTES_V1, the bound the Authority keeps
@@ -328,19 +275,14 @@ async function readAskProgressStream(response: Response, signal: AbortSignal, on
   const cancel = () => { reader.cancel().catch(() => undefined); };
   signal.addEventListener("abort", cancel, { once: true });
   const utf8 = new TextDecoder("utf-8", { fatal: true });
-  const frames = createPersonAskProgressDecoderV3();
-  let size = 0;
-  const tolerant = tolerantAskFrames(onHeartbeat, bytes => {
-    size += bytes;
-    if (size > PERSON_ASK_PROGRESS_STREAM_MAX_BYTES_V1) {
-      throw new PersonAuthorityClientError("response_too_large", response.status, "Person Authority response exceeded its bound");
-    }
-  });
+  const frames = createPersonAskProgressDecoderV3(onHeartbeat);
   const decode = (chunk: Uint8Array | undefined) => {
     try {
-      if (chunk !== undefined) return frames.push(tolerant(utf8.decode(chunk, { stream: true })));
-      const events = frames.push(tolerant(utf8.decode(), true));
-      frames.end();
+      const events = frames.push(chunk === undefined ? utf8.decode() : utf8.decode(chunk, { stream: true }));
+      if (frames.bytes() > PERSON_ASK_PROGRESS_STREAM_MAX_BYTES_V1) {
+        throw new PersonAuthorityClientError("response_too_large", response.status, "Person Authority response exceeded its bound");
+      }
+      if (chunk === undefined) frames.end();
       return events;
     } catch (error) {
       if (!(error instanceof TypeError) && !isOrganizationApiValidationError(error)) throw error;
@@ -373,14 +315,12 @@ async function readAskProgressStream(response: Response, signal: AbortSignal, on
 
 type AskScope = ProjectIdV1 | undefined;
 
-function askRequest(question: string, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string, places?: boolean) {
+function askRequest(question: string, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[], researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string) {
   return { schema_version: 3, question: personQuestionToSend(question),
     ...(scope === undefined ? {} : { project_id: scope }),
     ...(previous === undefined ? {} : { previous }),
     ...(threads === undefined ? {} : { threads }),
-    ...(labels === true ? { labels: true } : {}),
     ...(meeting === undefined ? {} : { meeting }),
-    ...(places === true ? { places: true } : {}),
     ...(researchClarification === true ? { research_clarification: true } : {}),
     ...(researchSubjects === undefined ? {} : { research_subjects: researchSubjects }) };
 }
@@ -390,7 +330,7 @@ function askHeaders(): Readonly<Record<string, string>> {
 }
 
 function inAskScope(response: PersonAnswerResponseV8, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[],
-  labels = false, researchClarification = false): PersonAnswerResponseV8 {
+  researchClarification = false): PersonAnswerResponseV8 {
   const expectedScope = scope === undefined ? { kind: 'global' } : { kind: 'project', project_id: scope };
   if (canonicalJson(response.scope) !== canonicalJson(expectedScope)) {
     throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority returned different Ask scope');
@@ -402,11 +342,11 @@ function inAskScope(response: PersonAnswerResponseV8, scope: AskScope, previous?
   if (!personAnswerRecallFitsV1(response.recalled, previous?.purpose === 'follow_up' ? previous.messages : undefined)) {
     throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority recalled a message the Ask did not send');
   }
-  const placement = personAnswerThreadsProblemV1(response, threads?.length, previous !== undefined, labels, researchClarification && previous?.purpose !== 'ask_again');
+  const placement = personAnswerThreadsProblemV1(response, threads?.length, previous?.purpose, researchClarification);
   if (placement === 'unexpected_choices') throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority returned clarification choices the Ask did not request');
   if (placement === 'unsent') throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority named a thread the Ask did not send');
   if (placement === 'unplaced') throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority did not place a question the Ask sent threads for');
-  if (placement === 'unasked') throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority labelled a conversation the Ask did not ask it to');
+  if (placement === 'unasked') throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority labelled a conversation the Ask did not continue');
   return response;
 }
 
@@ -472,14 +412,13 @@ interface ContextRoute<Q, R> {
   readonly matches: (response: R, request: Q) => boolean;
 }
 const route = <Q, R>(value: ContextRoute<Q, R>): ContextRoute<Q, R> => Object.freeze(value);
-const fits = (items: readonly unknown[], request: { readonly limit?: number }) => items.length <= (request.limit ?? 10);
 const applied = (result: { readonly request_id: string; readonly project_id: string }, request: { readonly request_id: string; readonly project_id: string }) =>
   result.request_id === request.request_id && result.project_id === request.project_id;
 
 export const CONTEXT_ROUTES = Object.freeze({
-  projectsV2: route({ request: validateProjectPageRequestV2, get: true, response: validateProjectListV2,
-    path: request => `${PERSON_PROJECTS_PATH_V2}?${new URLSearchParams({ limit: String(request.limit), status: request.status ?? 'active', ...(request.cursor === undefined ? {} : { cursor: request.cursor }) })}`,
-    matches: (result, request) => fits(result.items, request) && result.items.every(item => item.status === (request.status ?? 'active')) }),
+  projectsV2: route({ request: validateProjectListRequestV2, get: true, response: validateProjectListV2,
+    path: request => `${PERSON_PROJECTS_PATH_V2}?status=${request.status ?? 'active'}`,
+    matches: (result, request) => result.items.every(item => item.status === (request.status ?? 'active')) }),
   createProject: route({ request: validateProjectCreateV1, path: () => PERSON_PROJECTS_PATH_V1, status: 201, mutation: 'change', response: validateProjectCreateReceiptV1,
     matches: (result, request) => result.request_id === request.request_id }),
   readProjectV2: route({ request: validateProjectIdV1, path: project => `${PERSON_PROJECTS_PATH_V2}/${project}`, get: true, response: validateProjectSummaryV2,
@@ -491,11 +430,11 @@ export const CONTEXT_ROUTES = Object.freeze({
   leaveProject: route({ request: validateProjectLeaveV1, path: () => PERSON_PROJECT_LEAVE_PATH_V1, mutation: 'change', response: validateProjectSettingsReceiptV1,
     matches: (result, request) => result.operation === 'leave' && applied(result, request) }),
   projectMembers: route({ request: validateProjectContextBrowseV1, path: () => `${PERSON_PROJECTS_PATH_V1}/members`, response: validateProjectMembersV1,
-    matches: (result, request) => result.project_id === request.project_id && fits(result.items, request) }),
+    matches: (result, request) => result.project_id === request.project_id }),
   projectDirectory: route({ request: validateProjectDirectorySearchV1, path: () => `${PERSON_PROJECTS_PATH_V1}/directory`, response: validateProjectDirectoryV1,
-    matches: (result, request) => result.project_id === request.project_id && fits(result.items, request) }),
+    matches: (result, request) => result.project_id === request.project_id }),
   organizationDirectory: route({ request: validateOrganizationDirectorySearchV1, path: () => PERSON_DIRECTORY_PATH_V1, response: validateOrganizationDirectoryV1,
-    matches: (result, request) => fits(result.items, request) }),
+    matches: () => true }),
   addProjectMember: route({ request: validateProjectMemberAddV1, path: () => `${PERSON_PROJECTS_PATH_V1}/members/add`, mutation: 'change', response: validateProjectMutationReceiptV1,
     matches: (result, request) => result.operation === 'member_set' && result.membership_id === request.membership_id && applied(result, request) }),
   setProjectMember: route({ request: validateProjectMemberSetV1, path: () => `${PERSON_PROJECTS_PATH_V1}/members/set`, mutation: 'change', response: validateProjectMutationReceiptV1,
@@ -511,7 +450,7 @@ export const CONTEXT_ROUTES = Object.freeze({
     maximum_request_bytes: PERSON_UPDATE_REQUEST_MAX_BYTES_V1,
     matches: (result, request) => result.request_id === request.request_id &&
       canonicalJson(result.association_project_ids) === canonicalJson(request.association_project_ids) && canonicalJson(result.audience) === canonicalJson(request.audience) }),
-  updateStatusV3: route({ request: validatePersonUpdateRequestId, path: requestId => `${PERSON_UPDATES_PATH_V3}/${requestId}`, get: true, response: validatePersonUpdateStatusResultV3,
+  updateStatusV3: route({ request: validatePersonUpdateRequestId, path: requestId => `${PERSON_UPDATES_PATH_V3}/${requestId}`, get: true, response: validatePersonUpdateSavedV3,
     matches: (result, requestId) => result.request_id === requestId }),
 });
 export type ContextRouteName = keyof typeof CONTEXT_ROUTES;
@@ -854,9 +793,8 @@ export class PersonAuthorityClient {
    * The Ask's one transport (`/v7`, the V8 answer, research tool contract v1), streamed in Ask progress V3 (ADR-0039):
    * global by default; a supplied project ID names the project page it is asked on (ADR-0058). The answer may cite live tickets and
    * pages, follow-ups, and the asker's projects, people, tools and tool containers, and must echo the requested scope.
-   * The request may carry the asker's previous turn (ADR-0047) and other threads (ADR-0056), and say it reads labels
-   * (ADR-0057) and where cited sources are filed (`places`, ADR-0058). Each step event reaches `onProgress` as it arrives, and the answer comes back with the receipt the
-   * Authority built after its final check.
+   * The request may carry the asker's previous turn (ADR-0047) and other threads (ADR-0056). Each step event reaches
+   * `onProgress` as it arrives, and the answer comes back with the receipt the Authority built after its final check.
    * Every Ask streams: a JSON reply is an error from before the stream started, and an error inside the stream is the
    * error its JSON response would have had. There is no whole-Ask deadline: the Ask waits as long as the Authority keeps
    * sending (its heartbeat included), fails as `stalled` after ASK_SILENCE_MS with nothing, and stops on the caller's
@@ -864,11 +802,11 @@ export class PersonAuthorityClient {
    */
   async askV7WithProgress(accessToken: string, question: string, scope: ProjectIdV1 | undefined, signal: AbortSignal | undefined,
     onProgress: PersonAskProgressSinkV3, previous?: PersonAnswerPreviousV1, onHeartbeat?: () => void,
-    threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string, places?: boolean): Promise<PersonLiveAnswerV3> {
+    threads?: readonly PersonAnswerThreadV1[], researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string): Promise<PersonLiveAnswerV3> {
     const watch = silenceWatch(ASK_SILENCE_MS, signal);
     let terminal: PersonAskProgressTerminalEventV3;
     try {
-      const response = await this.post({ path: PERSON_ANSWER_PATH_V7, body: askRequest(question, scope, previous, threads, labels, researchClarification, researchSubjects, meeting, places), validate_request: request => request,
+      const response = await this.post({ path: PERSON_ANSWER_PATH_V7, body: askRequest(question, scope, previous, threads, researchClarification, researchSubjects, meeting), validate_request: request => request,
         maximum_request_bytes: PERSON_ANSWER_REQUEST_MAX_BYTES_V3,
         access_token: accessToken, headers: { ...askHeaders(), accept: `${PERSON_ASK_PROGRESS_CONTENT_TYPE_V1}, application/json` } }, watch.signal);
       watch.alive();
@@ -886,7 +824,7 @@ export class PersonAuthorityClient {
     if (terminal.type === 'error') {
       throw new PersonAuthorityClientError(terminal.error.code, terminal.status, refusalMessage(terminal.error.code));
     }
-    return Object.freeze({ result: inAskScope(terminal.response, scope, previous, threads, labels, researchClarification), receipt: terminal.receipt });
+    return Object.freeze({ result: inAskScope(terminal.response, scope, previous, threads, researchClarification), receipt: terminal.receipt });
   }
 
   async startResearchEval(accessToken: string, value: PersonResearchEvalStartRequestV1, signal?: AbortSignal): Promise<PersonResearchEvalStartReceiptV1> {
@@ -904,7 +842,7 @@ export class PersonAuthorityClient {
 
   async runs<K extends PersonRunsRequestV1['operation']>(accessToken: string, value: Extract<PersonRunsRequestV1, { readonly operation: K }>, signal?: AbortSignal): Promise<PersonRunsResultsV1[K]> {
     const request = validatePersonRunsRequestV1(value);
-    return this.json({ path: PERSON_RUNS_PATH_V1, headers: { 'x-echo-meeting-sources': '1' }, body: request, validate_request: validatePersonRunsRequestV1,
+    return this.json({ path: PERSON_RUNS_PATH_V1, body: request, validate_request: validatePersonRunsRequestV1,
       validate_response: value => validatePersonRunsResultV1(request.operation, value), access_token: accessToken,
       maximum_response_bytes: PERSON_RUNS_MAX_RESPONSE_BYTES_V1, timeout_ms: DEFAULT_TIMEOUT_MS, signal }) as Promise<PersonRunsResultsV1[K]>;
   }

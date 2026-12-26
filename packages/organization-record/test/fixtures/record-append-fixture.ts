@@ -17,14 +17,12 @@ import {
   APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2,
   APPROVAL_DECISION_RECORD_INPUT_CODEC_V2,
   APPROVAL_DECISION_REF_KIND_V2,
-  APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
   approvalRecordIdV2,
   validateApprovalDecisionRecordInputV2,
   type ApprovalDecisionPolicyIdV1,
 } from "../../../organization-protocol/src/approval-decision-record-input-v2.js";
 import {
   APPROVED_DECISION_SNAPSHOT_V2_KIND,
-  approvedDecisionSnapshotV2Sha256,
   validateApprovedDecisionSnapshotV2,
   type ApprovedDecisionSnapshotV2,
 } from "../../../organization-protocol/src/approved-decision-snapshot-v2.js";
@@ -45,7 +43,6 @@ import {
   DECISION_PROCESSOR_PROVENANCE_V1_KIND,
   MEETING_SOURCE_PROVENANCE_V1_KIND,
   createOrganizationRecordEnvelopeV4,
-  verifyOrganizationRecordEnvelopeV4,
 } from "../../../organization-protocol/src/record-envelope-v4.js";
 import { createRecordInputCodecRegistryV4 } from "../../../organization-protocol/src/record-input-codec-v4.js";
 import { projectApprovedMeetingPolicyFactsV1 } from "../../src/application/approved-meeting-policy-projection-v1.js";
@@ -65,7 +62,7 @@ import {
   type V4RecordEnvelopeView
 } from "../../src/log/record-log-v4-append.js";
 import { openOrganizationRecordDatabase } from "../../src/persistence/open-organization-record-database.js";
-import { applyOrganizationRecordLogBaselineV6 } from "../../src/persistence/record-log-baseline.js";
+import { applyOrganizationRecordLogBaseline } from "../../src/persistence/record-log-baseline.js";
 
 export const RECORD_INPUT_CODECS = createRecordInputCodecRegistryV4([APPROVAL_DECISION_RECORD_INPUT_CODEC_V2]);
 
@@ -80,7 +77,7 @@ export interface ProtocolAuthority {
   readonly sign: (
     message: Buffer,
     expectedKeyId: Sha256Digest,
-  ) => Promise<Buffer>;
+  ) => Buffer;
 }
 
 export function protocolAuthority(): ProtocolAuthority {
@@ -107,7 +104,7 @@ export function protocolAuthority(): ProtocolAuthority {
       descriptor,
       organizationAuthorityPinSha256(descriptor),
     ),
-    sign: async (message, expectedKeyId) => {
+    sign: (message, expectedKeyId) => {
       if (expectedKeyId !== signing_key.key_id)
         throw new Error("unexpected signing key");
       return normalizeP256LowS(
@@ -119,7 +116,7 @@ export function protocolAuthority(): ProtocolAuthority {
 
 export function database(): ReturnType<typeof openOrganizationRecordDatabase> {
   const value = openOrganizationRecordDatabase(":memory:");
-  applyOrganizationRecordLogBaselineV6(value);
+  applyOrganizationRecordLogBaseline(value);
   value
     .prepare(
       `INSERT INTO organization_record_log_metadata (
@@ -184,9 +181,6 @@ export function approvedSnapshot(
     schema_version: 2 as const,
     kind: APPROVED_DECISION_SNAPSHOT_V2_KIND,
     approval_id,
-    staged_content_sha256: sha256Digest(`staged-${approval_id}`),
-    final_content_sha256: sha256Digest(`final-${approval_id}`),
-    payload_contract_id: "organization-record-approval-payload-v1" as const,
     approved_payload: {
       brief: {
         schema_version: 1,
@@ -260,10 +254,6 @@ export function approvedSnapshot(
         instance_id: "primary",
         external_id: "external-approval-1",
       },
-      alternatives: [],
-      links: null,
-      reviewed_at: "2026-08-20T12:01:00.000Z",
-      surface: APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
     },
   });
 }
@@ -288,7 +278,7 @@ export function approvalDecision(input: {
   const projects = input.policy_id === PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID ? [...(input.projects ?? [FIXTURE_PROJECT_ID])] : [];
   const approval_id = recordApprovalId(input.proposal_approval_id, projects);
   const snapshot = approvedSnapshot(approval_id, input.signal_count, input.signal_counts, input.decision_text);
-  const approved_snapshot_sha256 = approvedDecisionSnapshotV2Sha256(snapshot);
+  const approved_snapshot_sha256 = canonicalSha256(snapshot);
   const policy_contract_sha256 = input.policy_id === RESTRICTED_REVIEWER_PERSON_POLICY_ID
     ? restrictedReviewerPersonPolicyContractSha256()
     : projectMembersReadablePersonPolicyContractSha256();
@@ -360,7 +350,7 @@ function envelopeFactory(
   calls: { value: number },
 ): V4RecordEnvelopeFactory {
   return {
-    async create(allocation) {
+    create(allocation) {
       calls.value += 1;
       return createOrganizationRecordEnvelopeV4(
         {
@@ -378,13 +368,6 @@ function envelopeFactory(
         authority.pinned,
         COORDINATES.state_lineage_id,
         authority.sign, RECORD_INPUT_CODECS,
-      ) as unknown as JsonObject;
-    },
-    verify(value) {
-      return verifyOrganizationRecordEnvelopeV4(
-        value,
-        authority.pinned,
-        COORDINATES.state_lineage_id, RECORD_INPUT_CODECS,
       ) as unknown as V4RecordEnvelopeView & JsonObject;
     },
   };
@@ -420,7 +403,7 @@ export function receiptFactory(
         policy_fact_outcome,
       }) as unknown as JsonObject;
     },
-    async sign({ envelope, receipt_seed }) {
+    sign({ envelope, receipt_seed }) {
       options.sign_calls.value += 1;
       if (options.fail_sign)
         throw new Error("signer stopped after append commit");
@@ -428,7 +411,7 @@ export function receiptFactory(
         readonly record_position: number;
         readonly issued_at: string;
       };
-      const receipt = await createOrganizationRecordReceiptV2(
+      const receipt = createOrganizationRecordReceiptV2(
         {
           envelope: envelope as never,
           record_position: seed.record_position,
@@ -488,7 +471,7 @@ export function appendInput(input: {
     action: "approve",
     semantic_idempotency_key:
       input.semantic_idempotency_key ?? decision.semantic_idempotency_key,
-    receipt_issued_at: "2026-08-21T12:02:00.000Z",
+    approved_at: "2026-08-21T12:02:00.000Z",
     // The test projector reads the verified reference alone.
     authorization_witness: {},
     envelope_factory: envelopeFactory(

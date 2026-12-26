@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { canonicalJson, sha256Digest } from "@echo-brain/federation-protocol";
 import type { AuthorityPersonMembershipBinding } from "@echo-brain/organization-authority-kernel/application/ports/authority-repository";
 import {
-  validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, validatePersonDocumentStatusV2, validatePersonUpdateStatusResultV3,
+  validatePersonDocumentMetadataV2, validatePersonDocumentSearchResultV2, validatePersonDocumentStatusV2, validatePersonUpdateSavedV3,
   type PersonUploadAudienceV3,
   type ProjectIdV1,
 } from "@echo-brain/organization-api";
@@ -12,7 +12,7 @@ import { SqlitePersonDocumentRepositoryV1 } from "../src/adapters/persistence/sq
 import { SqliteProjectContextRepositoryV1 } from "../src/adapters/persistence/sqlite/project-context-v1.js";
 import { createPersonDocumentApplicationV1 } from "../src/application/document-v1.js";
 import { createProjectContextApplicationV1 } from "../src/application/project-context-application-v1.js";
-import { MEMBER, OWNER, PROJECT_CONTEXT_NOW, authorization, insertStoredDocumentV1, projectContextDatabase, seedProject, seedProjectMember } from "./fixtures/project-context-sqlite.js";
+import { MEMBER, OWNER, PROJECT_CONTEXT_NOW, authorization, projectContextDatabase, seedProject, seedProjectMember } from "./fixtures/project-context-sqlite.js";
 import { serveAuthority } from "./fixtures/authority-http-server.js";
 
 /**
@@ -48,15 +48,11 @@ function fixture() {
     schema_version: 2, kind: "echo-person-document-upload-v2", request_id: randomUUID(), filename: "interface.md", title: "Interface",
     content_length: bytes.byteLength, sha256: sha256Digest(bytes), association_project_ids: project_ids, audience: { kind: "projects", project_ids },
   }, bytes);
-  /** A team document the retired V1 upload stored (ADR-0048). */
-  const storedV1 = (token: string) => insertStoredDocumentV1(database, token === "member" ? MEMBER : OWNER, {
-    filename: "team.md", title: "Team", audience: { kind: "team" }, project_id: null,
-  }, bytes);
   const submitV3 = (token: string, project_ids: readonly ProjectIdV1[]) => updates.submitUploadV3(token, {
     schema_version: 3, kind: "echo-person-update-submit-v3", request_id: randomUUID(), title: "Interface note",
     text: "shared interface note", association_project_ids: project_ids, audience: { kind: "projects", project_ids },
   });
-  return { database, documents, updates, uploadV2, storedV1, submitV3 };
+  return { database, documents, updates, uploadV2, submitV3 };
 }
 
 /** The serialized release, so a project ID cannot hide in any field. */
@@ -96,7 +92,7 @@ describe("a document's request ID is released only to its uploader", () => {
   it.each([
     { reader: "member", uploader: "owner" },
     { reader: "owner", uploader: "member" },
-  ])("withholds the $uploader's request ID from the $reader for V2 uploads and stored V1 documents", ({ reader, uploader }) => {
+  ])("withholds the $uploader's request ID from the $reader", ({ reader, uploader }) => {
     const f = fixture();
     const modern = f.uploadV2(uploader, [SHARED]);
     const metadata = f.documents.readV2(reader, modern.document_id);
@@ -106,47 +102,30 @@ describe("a document's request ID is released only to its uploader", () => {
     expect(validatePersonDocumentSearchResultV2(searchV2).documents.map(item => item.request_id)).toEqual([null]);
     for (const value of [metadata, searchV2]) expect(released(value)).not.toContain(modern.request_id);
 
-    // V2 reads serve a document the retired V1 upload stored (ADR-0048) under the same rule.
-    const legacy = f.storedV1(uploader);
-    const legacyMetadata = f.documents.readV2(reader, legacy.document_id);
-    expect(validatePersonDocumentMetadataV2(legacyMetadata).request_id).toBeNull();
-    expect(f.documents.originalV2(reader, legacy.document_id).metadata.request_id).toBeNull();
-    const searchAll = f.documents.searchV2(reader, { schema_version: 2, kind: "echo-person-document-search-v2", project_id: null, query: "", limit: 20, cursor: null });
-    expect(validatePersonDocumentSearchResultV2(searchAll).documents.map(item => item.request_id)).toEqual([null, null]);
-    expect(searchAll.documents.map(item => item.document_id).sort()).toEqual([modern.document_id, legacy.document_id].sort());
-    for (const value of [legacyMetadata, searchAll]) expect(released(value)).not.toContain(legacy.request_id);
-    expect(released(searchAll)).not.toContain(modern.request_id);
-
     expect(f.documents.readV2(uploader, modern.document_id).request_id).toBe(modern.request_id);
-    expect(f.documents.readV2(uploader, legacy.document_id).request_id).toBe(legacy.request_id);
     expect(validatePersonDocumentStatusV2(f.documents.statusV2(uploader, modern.request_id))).toMatchObject({
       request_id: modern.request_id, audience: { kind: "project", project_id: SHARED },
     });
-    expect(validatePersonDocumentStatusV2(f.documents.statusV2(uploader, legacy.request_id))).toMatchObject({
-      request_id: legacy.request_id, audience: { kind: "team" }, association_project_ids: [],
-    });
   });
 });
 
-describe("a note's V3 status applies the document receipt-visibility check", () => {
-  it("returns only the account-scoped saved status once the uploader loses a named project", () => {
+describe("a note's V3 status", () => {
+  it("proves to its uploader that it is stored and names no project, also once they leave one", () => {
     const f = fixture();
     const note = f.submitV3("owner", [SHARED, OWNER_ONLY]);
-    expect(validatePersonUpdateStatusResultV3(f.updates.uploadStatusV3("owner", note.request_id))).toMatchObject({
-      kind: "echo-person-update-status-v3", association_project_ids: [SHARED, OWNER_ONLY], audience: { kind: "projects", project_ids: [SHARED, OWNER_ONLY] },
-    });
-    f.database.prepare("UPDATE authority_project_memberships_v1 SET status='revoked',revoked_at=? WHERE project_id=? AND membership_id=?")
-      .run(PROJECT_CONTEXT_NOW, OWNER_ONLY, OWNER.membership_id);
-    const status = f.updates.uploadStatusV3("owner", note.request_id);
-    expect(validatePersonUpdateStatusResultV3(status)).toEqual({
+    const saved = {
       schema_version: 3, kind: "echo-person-update-saved-v3", request_id: note.request_id, context_id: note.context_id,
       received_at: note.received_at, status: "stored",
-    });
+    };
+    expect(validatePersonUpdateSavedV3(f.updates.uploadStatusV3("owner", note.request_id))).toEqual(saved);
+    f.database.prepare("UPDATE authority_project_memberships_v1 SET status='revoked',revoked_at=? WHERE project_id=? AND membership_id=?")
+      .run(PROJECT_CONTEXT_NOW, OWNER_ONLY, OWNER.membership_id);
+    expect(f.updates.uploadStatusV3("owner", note.request_id)).toEqual(saved);
   });
 });
 
-describe("the served V3 note status releases only the uploader's view", () => {
-  it("serves a saved-only status to a departed uploader", async () => {
+describe("the served V3 note status", () => {
+  it("names no project to its uploader, before and after they leave one", async () => {
     const f = fixture();
     const origin = await serveAuthority({ project_context: f.updates });
     const get = async (path: string, token: string) => {
@@ -156,11 +135,12 @@ describe("the served V3 note status releases only the uploader's view", () => {
     };
     const note = f.submitV3("owner", [SHARED, OWNER_ONLY]);
 
-    expect(await get(`/v3/person/updates/${note.request_id}`, "owner")).toMatchObject({ kind: "echo-person-update-status-v3", audience: { kind: "projects", project_ids: [SHARED, OWNER_ONLY] } });
+    const saved = {
+      schema_version: 3, kind: "echo-person-update-saved-v3", request_id: note.request_id, context_id: note.context_id, received_at: note.received_at, status: "stored",
+    };
+    expect(await get(`/v3/person/updates/${note.request_id}`, "owner")).toEqual(saved);
     f.database.prepare("UPDATE authority_project_memberships_v1 SET status='revoked',revoked_at=? WHERE project_id=? AND membership_id=?")
       .run(PROJECT_CONTEXT_NOW, OWNER_ONLY, OWNER.membership_id);
-    expect(await get(`/v3/person/updates/${note.request_id}`, "owner")).toEqual({
-      schema_version: 3, kind: "echo-person-update-saved-v3", request_id: note.request_id, context_id: note.context_id, received_at: note.received_at, status: "stored",
-    });
+    expect(await get(`/v3/person/updates/${note.request_id}`, "owner")).toEqual(saved);
   });
 });

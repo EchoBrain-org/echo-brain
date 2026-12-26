@@ -16,30 +16,24 @@ type TriggerRunErrorV1 = 'no_access' | 'unavailable' | 'timed_out' | 'research_f
 export interface TriggerRunRowV1 {
   readonly run_id: string; readonly trigger: 'approved_record'; readonly event_ref: string;
   readonly actor: ApprovalActorV1; readonly record_sha256: Sha256Digest;
-  readonly state: TriggerRunStateV1; readonly attempts: number; readonly lease_token: string | null; readonly lease_expires_at: string | null;
+  readonly state: TriggerRunStateV1; readonly attempts: number;
   readonly result_json: string | null; readonly error_code: TriggerRunErrorV1 | null; readonly created_at: string; readonly updated_at: string;
 }
 interface StoredRowV1 {
   readonly run_id: string; readonly trigger: 'approved_record'; readonly event_ref: string;
   readonly organization_id: string; readonly principal_id: string; readonly membership_id: string; readonly record_sha256: Sha256Digest;
   readonly state: TriggerRunStateV1; readonly attempts: number;
-  readonly lease_token: string | null; readonly lease_expires_at: string | null; readonly result_json: string | null;
+  readonly result_json: string | null;
   readonly error_code: TriggerRunErrorV1 | null; readonly created_at: string; readonly updated_at: string;
 }
-/** The table may still hold retired sweep rows, so every read must keep this trigger filter. */
 const selectRows = `SELECT run_id, trigger, event_ref, organization_id, principal_id, membership_id, record_sha256,
-  state, attempts, lease_token, lease_expires_at, result_json, error_code, created_at, updated_at FROM authority_trigger_runs_v1 WHERE trigger='approved_record'`;
+  state, attempts, result_json, error_code, created_at, updated_at FROM authority_trigger_runs_v1`;
 function publicRow(value: StoredRowV1): TriggerRunRowV1 {
   return Object.freeze({ run_id: value.run_id, trigger: value.trigger, event_ref: value.event_ref,
     actor: Object.freeze({ organization_id: value.organization_id, principal_id: value.principal_id, membership_id: value.membership_id }),
-    record_sha256: value.record_sha256, state: value.state, attempts: value.attempts, lease_token: value.lease_token,
-    lease_expires_at: value.lease_expires_at, result_json: value.result_json, error_code: value.error_code,
+    record_sha256: value.record_sha256, state: value.state, attempts: value.attempts,
+    result_json: value.result_json, error_code: value.error_code,
     created_at: value.created_at, updated_at: value.updated_at });
-}
-
-/** A lapsed lease means the attempt stopped unfinished, and `claim` takes it again, so the run reads as pending. */
-export function triggerRunStateAtV1(row: Pick<TriggerRunRowV1, 'state' | 'lease_expires_at'>, at: string): TriggerRunStateV1 {
-  return row.state === 'running' && row.lease_expires_at !== null && row.lease_expires_at <= at ? 'pending' : row.state;
 }
 
 export const TRIGGER_RUN_ATTEMPTS_MAX_V1 = 3;
@@ -57,30 +51,35 @@ export class SqliteTriggerRunsV1 {
       event.reviewer.organization_id, event.reviewer.principal_id, event.reviewer.membership_id, event.record_sha256, timestamp, timestamp);
   }
 
+  /** Only at start-up, before anything can claim: a run still marked running is one the last process never finished. */
+  requeueInterrupted(): void {
+    this.database.prepare("UPDATE authority_trigger_runs_v1 SET state='pending', updated_at=? WHERE state='running'").run(this.timestamp());
+  }
+
   list(actor: ApprovalActorV1, limit?: number): readonly TriggerRunRowV1[] {
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw new TypeError('Trigger run limit must be a whole number');
     // SQLite reads LIMIT -1 as no limit.
-    return (this.database.prepare(`${selectRows} AND organization_id=? AND principal_id=? AND membership_id=?
+    return (this.database.prepare(`${selectRows} WHERE organization_id=? AND principal_id=? AND membership_id=?
       ORDER BY created_at DESC, run_id DESC LIMIT ?`)
       .all(actor.organization_id, actor.principal_id, actor.membership_id, limit ?? -1) as StoredRowV1[]).map(publicRow);
   }
 
   nextQueued(actor: ApprovalActorV1): TriggerRunRowV1 | undefined {
-    const found = this.database.prepare(`${selectRows} AND organization_id=? AND principal_id=? AND membership_id=?
-      AND (state='pending' OR (state='running' AND lease_expires_at<=?)) ORDER BY created_at, run_id LIMIT 1`).get(
-      actor.organization_id, actor.principal_id, actor.membership_id, this.timestamp()) as StoredRowV1 | undefined;
+    const found = this.database.prepare(`${selectRows} WHERE organization_id=? AND principal_id=? AND membership_id=?
+      AND state='pending' ORDER BY created_at, run_id LIMIT 1`).get(
+      actor.organization_id, actor.principal_id, actor.membership_id) as StoredRowV1 | undefined;
     return found === undefined ? undefined : publicRow(found);
   }
 
   read(actor: ApprovalActorV1, runId: string): TriggerRunRowV1 | undefined {
-    const found = this.database.prepare(`${selectRows} AND run_id=? AND organization_id=? AND principal_id=? AND membership_id=?`).get(
+    const found = this.database.prepare(`${selectRows} WHERE run_id=? AND organization_id=? AND principal_id=? AND membership_id=?`).get(
       runId, actor.organization_id, actor.principal_id, actor.membership_id) as StoredRowV1 | undefined;
     return found === undefined ? undefined : publicRow(found);
   }
 
   /** Not fenced: callers must apply the open-items access policy before returning anything from it. */
   readUnfenced(runId: string): TriggerRunRowV1 | undefined {
-    const found = this.database.prepare(`${selectRows} AND run_id=?`).get(runId) as StoredRowV1 | undefined;
+    const found = this.database.prepare(`${selectRows} WHERE run_id=?`).get(runId) as StoredRowV1 | undefined;
     return found === undefined ? undefined : publicRow(found);
   }
 
@@ -96,88 +95,54 @@ export class SqliteTriggerRunsV1 {
   /** Not fenced: callers must apply the open-items access policy before returning anything from it. */
   impactRunsFor(recordSha256s: readonly Sha256Digest[]): readonly TriggerRunRowV1[] {
     if (recordSha256s.length === 0) return [];
-    return (this.database.prepare(`${selectRows} AND record_sha256 IN (SELECT value FROM json_each(?))
+    return (this.database.prepare(`${selectRows} WHERE record_sha256 IN (SELECT value FROM json_each(?))
       ORDER BY created_at, run_id`).all(JSON.stringify([...new Set(recordSha256s)])) as StoredRowV1[]).map(publicRow);
   }
 
   /** One live run per person; `admit` caps live runs across the process. */
-  claim(actor: ApprovalActorV1, runId: string, leaseMs: number, admit?: () => boolean): { readonly kind: 'claimed'; readonly lease_token: string } | { readonly kind: 'running' | 'busy' | 'done' | 'failed' | 'not_found' } {
-    if (!Number.isSafeInteger(leaseMs) || leaseMs <= 0) throw new TypeError('Trigger run lease must be a positive integer');
+  claim(actor: ApprovalActorV1, runId: string, admit?: () => boolean): 'claimed' | 'running' | 'busy' | 'done' | 'failed' | 'not_found' {
     return this.immediate(() => {
       const current = this.read(actor, runId);
-      if (current === undefined) return { kind: 'not_found' } as const;
-      if (current.state === 'done' || current.state === 'failed') return { kind: current.state } as const;
-      const currentTime = this.now();
-      const timestamp = currentTime.toISOString();
-      if (current.state === 'running' && current.lease_expires_at! > timestamp) return { kind: 'running' } as const;
-      const anotherLiveRun = this.database.prepare(`SELECT 1 FROM authority_trigger_runs_v1 WHERE trigger='approved_record'
-        AND organization_id=? AND principal_id=? AND membership_id=? AND run_id!=? AND state='running' AND lease_expires_at>? LIMIT 1`).get(
-        actor.organization_id, actor.principal_id, actor.membership_id, runId, timestamp);
-      if (anotherLiveRun !== undefined || admit?.() === false) return { kind: 'busy' } as const;
-      const lease_token = randomUUID();
-      const lease_expires_at = new Date(currentTime.getTime() + leaseMs).toISOString();
-      const changed = this.database.prepare(`UPDATE authority_trigger_runs_v1 SET state='running', lease_token=?, lease_expires_at=?, updated_at=?
-        WHERE run_id=? AND organization_id=? AND principal_id=? AND membership_id=?
-          AND (state='pending' OR (state='running' AND lease_expires_at<=?))`).run(
-        lease_token, lease_expires_at, timestamp, runId, actor.organization_id, actor.principal_id, actor.membership_id, timestamp).changes;
-      return changed === 1 ? { kind: 'claimed', lease_token } : { kind: 'running' };
+      if (current === undefined) return 'not_found';
+      if (current.state !== 'pending') return current.state;
+      const anotherLiveRun = this.database.prepare(`SELECT 1 FROM authority_trigger_runs_v1
+        WHERE organization_id=? AND principal_id=? AND membership_id=? AND state='running' LIMIT 1`).get(
+        actor.organization_id, actor.principal_id, actor.membership_id);
+      if (anotherLiveRun !== undefined || admit?.() === false) return 'busy';
+      this.database.prepare("UPDATE authority_trigger_runs_v1 SET state='running', updated_at=? WHERE run_id=?").run(this.timestamp(), runId);
+      return 'claimed';
     });
   }
 
-  renew(runId: string, leaseToken: string, leaseMs: number): boolean {
-    if (!Number.isSafeInteger(leaseMs) || leaseMs <= 0) throw new TypeError('Trigger run lease must be a positive integer');
-    return this.immediate(() => {
-      const currentTime = this.now();
-      const timestamp = currentTime.toISOString();
-      return this.database.prepare(`UPDATE authority_trigger_runs_v1 SET lease_expires_at=?
-        WHERE run_id=? AND state='running' AND lease_token=? AND lease_expires_at>?`).run(
-        new Date(currentTime.getTime() + leaseMs).toISOString(), runId, leaseToken, timestamp).changes === 1;
-    });
-  }
-
-  release(runId: string, leaseToken: string, attempt: { readonly counted: false } | { readonly counted: true; readonly exhausted: 'timed_out' | 'unavailable' }): void {
+  release(runId: string, attempt: { readonly counted: false } | { readonly counted: true; readonly exhausted: 'timed_out' | 'unavailable' }): void {
     this.immediate(() => {
-      const timestamp = this.timestamp();
-      const current = this.database.prepare("SELECT state, lease_token, lease_expires_at, attempts FROM authority_trigger_runs_v1 WHERE trigger='approved_record' AND run_id=?").get(runId) as Pick<StoredRowV1, 'state' | 'lease_token' | 'lease_expires_at' | 'attempts'> | undefined;
-      if (current === undefined || current.state !== 'running' || current.lease_token !== leaseToken || current.lease_expires_at === null || current.lease_expires_at <= timestamp) return;
-      if (!attempt.counted) {
-        this.database.prepare(`UPDATE authority_trigger_runs_v1 SET state='pending', lease_token=NULL, lease_expires_at=NULL, updated_at=?
-          WHERE run_id=? AND state='running' AND lease_token=? AND lease_expires_at>?`).run(timestamp, runId, leaseToken, timestamp);
-      } else {
-        const attempts = current.attempts + 1;
-        if (attempts >= TRIGGER_RUN_ATTEMPTS_MAX_V1) this.database.prepare(`UPDATE authority_trigger_runs_v1 SET state='failed', attempts=?, lease_token=NULL,
-          lease_expires_at=NULL, error_code=?, updated_at=? WHERE run_id=? AND state='running' AND lease_token=? AND lease_expires_at>?`).run(attempts, attempt.exhausted, timestamp, runId, leaseToken, timestamp);
-        else this.database.prepare(`UPDATE authority_trigger_runs_v1 SET state='pending', attempts=?, lease_token=NULL,
-          lease_expires_at=NULL, updated_at=? WHERE run_id=? AND state='running' AND lease_token=? AND lease_expires_at>?`).run(attempts, timestamp, runId, leaseToken, timestamp);
-      }
+      const before = this.database.prepare("SELECT attempts FROM authority_trigger_runs_v1 WHERE run_id=? AND state='running'").pluck().get(runId) as number | undefined;
+      if (before === undefined) return;
+      const attempts = before + (attempt.counted ? 1 : 0);
+      const exhausted = attempt.counted && attempts >= TRIGGER_RUN_ATTEMPTS_MAX_V1 ? attempt.exhausted : null;
+      this.database.prepare('UPDATE authority_trigger_runs_v1 SET state=?, attempts=?, error_code=?, updated_at=? WHERE run_id=?').run(
+        exhausted === null ? 'pending' : 'failed', attempts, exhausted, this.timestamp(), runId);
     });
   }
 
   /** `then` runs inside this transaction, so its writes commit with the finished run. */
-  finish(runId: string, leaseToken: string, result: { readonly json: string; readonly sha256: Sha256Digest }, then?: (transaction: Database.Database) => void): boolean {
-    return this.immediate(() => {
-      const timestamp = this.timestamp();
-      const finished = this.database.prepare(`UPDATE authority_trigger_runs_v1 SET state='done', lease_token=NULL, lease_expires_at=NULL,
-      result_json=?, result_sha256=?, error_code=NULL, updated_at=? WHERE run_id=? AND state='running' AND lease_token=? AND lease_expires_at>?`).run(
-      result.json, result.sha256, timestamp, runId, leaseToken, timestamp).changes === 1;
-      if (finished) then?.(this.database);
-      return finished;
+  finish(runId: string, result: { readonly json: string; readonly sha256: Sha256Digest }, then?: (transaction: Database.Database) => void): void {
+    this.immediate(() => {
+      const finished = this.database.prepare(`UPDATE authority_trigger_runs_v1 SET state='done', result_json=?, result_sha256=?, error_code=NULL, updated_at=?
+        WHERE run_id=? AND state='running'`).run(result.json, result.sha256, this.timestamp(), runId).changes === 1;
+      if (!finished) throw new Error('Only a running trigger run can finish');
+      then?.(this.database);
     });
   }
 
-  fail(runId: string, leaseToken: string, error: TriggerRunErrorV1): boolean {
-    return this.immediate(() => {
-      const timestamp = this.timestamp();
-      return this.database.prepare(`UPDATE authority_trigger_runs_v1 SET state='failed', lease_token=NULL, lease_expires_at=NULL,
-      error_code=?, updated_at=? WHERE run_id=? AND state='running' AND lease_token=? AND lease_expires_at>?`).run(
-      error, timestamp, runId, leaseToken, timestamp).changes === 1;
-    });
+  fail(runId: string, error: TriggerRunErrorV1): boolean {
+    return this.immediate(() => this.database.prepare(`UPDATE authority_trigger_runs_v1 SET state='failed', error_code=?, updated_at=?
+      WHERE run_id=? AND state='running'`).run(error, this.timestamp(), runId).changes === 1);
   }
 
   retry(actor: ApprovalActorV1, runId: string): boolean {
-    return this.immediate(() => this.database.prepare(`UPDATE authority_trigger_runs_v1 SET state='pending', attempts=0, lease_token=NULL,
-      lease_expires_at=NULL, error_code=NULL, updated_at=? WHERE run_id=? AND organization_id=? AND principal_id=? AND membership_id=? AND state='failed'
-      AND trigger='approved_record'`).run(
+    return this.immediate(() => this.database.prepare(`UPDATE authority_trigger_runs_v1 SET state='pending', attempts=0, error_code=NULL, updated_at=?
+      WHERE run_id=? AND organization_id=? AND principal_id=? AND membership_id=? AND state='failed'`).run(
       this.timestamp(), runId, actor.organization_id, actor.principal_id, actor.membership_id).changes === 1);
   }
 

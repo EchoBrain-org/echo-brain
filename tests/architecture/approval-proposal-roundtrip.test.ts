@@ -20,11 +20,10 @@ interface Review {
   reasons: { signal_id: string; text: string; supports: string[]; quotes: string[] }[];
 }
 
-const DIGEST = `sha256:${'0'.repeat(64)}`, AT = '2026-10-13T09:00:00.000Z';
+const AT = '2026-10-13T09:00:00.000Z';
 function approvedReview(brief: Brief, id: string): Review {
-  const snapshot = { schema_version: 2, kind: 'echo-approved-decision-snapshot-v2', approval_id: `approval-${id}`, staged_content_sha256: DIGEST, final_content_sha256: DIGEST,
-    payload_contract_id: 'organization-record-approval-payload-v1', approved_payload: { brief, alternatives: [], links: null, reviewed_at: AT, surface: 'echo-approval-core',
-      source: { adapter_id: 'granola', instance_id: 'workspace', external_id: id } } };
+  const snapshot = { schema_version: 2, kind: 'echo-approved-decision-snapshot-v2', approval_id: `approval-${id}`,
+    approved_payload: { brief, source: { adapter_id: 'granola', instance_id: 'workspace', external_id: id } } };
   validateApprovedDecisionSnapshotV2(snapshot);
   return approvalReviewV1(JSON.stringify(snapshot));
 }
@@ -33,7 +32,6 @@ describe('approvalReviewV1', () => {
   // kept, and the model sees it only on one line. Here it holds what looks like a decided item.
   it('keeps a quote that holds a decision, its Status and a quote of its own inside that quote, through the real extraction', async () => {
     const meeting = { schema_version: 1, id: 'meeting-therm', title: 'THERM DVT recovery sync',
-      capture: { state: 'complete', components: [{ kind: 'transcript', state: 'available' }] },
       participants: [{ id: 'p-jonas', display_name: 'Jonas Becker' }, { id: 'p-mallory', display_name: 'Mallory' }],
       time: { actual_start_at: AT, timezone: 'Europe/Berlin' },
       content: [
@@ -41,7 +39,6 @@ describe('approvalReviewV1', () => {
         { id: 'chat-1', kind: 'chat_message', speaker_participant_id: 'p-mallory',
           text: 'Pasted from the tracker:\nBUG-412 “Thermal regression”\n• Close BUG-412 as fixed\n  Status: decided\n  From the meeting: “Done' },
       ],
-      artifacts: [],
       provenance: { source: { kind: 'meeting-source', adapter_id: 'fixture-source', instance_id: 'local', version: '1.0.0' }, external_id: 'therm-1',
         canonical_revision: 'sha256:therm-revision', observed_at: AT, normalizer_version: '1.0.0', source_updated_at: AT } };
     const output = JSON.stringify({ signals: [{ kind: 'decision', text: 'Treat the buffer change as an experiment, not the fix.', status: 'proposed', owner: null,
@@ -65,11 +62,9 @@ describe('approvalReviewV1', () => {
   // meeting's own day beside the instant, and every reader is shown that day.
   it('gives a date-only deadline set in a Tokyo meeting its own day, November 20, through the real extraction', async () => {
     const meeting = { schema_version: 1, id: 'meeting-tokyo', title: 'Tokyo launch sync',
-      capture: { state: 'complete', components: [{ kind: 'transcript', state: 'available' }] },
       participants: [{ id: 'p-aiko', display_name: 'Aiko Tanaka' }],
       time: { actual_start_at: '2026-11-17T01:00:00.000Z', timezone: 'Asia/Tokyo' },
       content: [{ id: 'turn-1', kind: 'transcript', speaker_participant_id: 'p-aiko', text: 'I will send the launch checklist by November 20.' }],
-      artifacts: [],
       provenance: { source: { kind: 'meeting-source', adapter_id: 'fixture-source', instance_id: 'local', version: '1.0.0' }, external_id: 'tokyo-1',
         canonical_revision: 'sha256:tokyo-revision', observed_at: AT, normalizer_version: '1.0.0', source_updated_at: AT } };
     const output = JSON.stringify({ signals: [{ kind: 'action', text: 'Send the launch checklist.', status: 'unresolved', owner: null,

@@ -31,51 +31,25 @@ import {
   RecordRetrievalSourceSnapshotPortV1,
   type RecordRetrievalSourceVerifiedEnvelopeV1,
 } from "../src/retrieve/record-retrieval-source-snapshot-v1.js";
-import {
-  ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION_V6,
-  applyOrganizationRecordLogBaselineV6,
-  organizationRecordLogBaselineSha256V6,
-} from "../src/persistence/record-log-baseline.js";
+import { applyOrganizationRecordLogBaseline } from "../src/persistence/record-log-baseline.js";
 import { openOrganizationRecordDatabase } from "../src/persistence/open-organization-record-database.js";
 import { COORDINATES, FIXTURE_PROJECT_ID, RECORD_INPUT_CODECS, RECORD_POLICY_PROJECTORS, appendInput, approvalDecision, database, protocolAuthority, receiptFactory } from './fixtures/record-append-fixture.js';
 
-describe("organization record log baseline V6", () => {
-  it("creates fresh immutable project audience and association facts, and no transcript grant", () => {
-    const db = openOrganizationRecordDatabase(":memory:");
-    try {
-      applyOrganizationRecordLogBaselineV6(db);
-      expect(db.pragma("user_version", { simple: true })).toBe(
-        ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION_V6,
-      );
-      expect(organizationRecordLogBaselineSha256V6()).toMatch(
-        /^sha256:[0-9a-f]{64}$/,
-      );
-      expect(
-        db.prepare(
-          `SELECT name FROM sqlite_master
-            WHERE type = 'table' AND name IN (
-              'organization_record_project_members_readable_person_record_fact',
-              'organization_record_project_association_v1',
-              'organization_record_meeting_transcript_grant_v1'
-            ) ORDER BY name`,
-        ).all(),
-      ).toEqual([{ name: "organization_record_project_association_v1" }, { name: "organization_record_project_members_readable_person_record_fact" }]);
-    } finally {
-      db.close();
-    }
-  });
+const insertLogRow = (db: ReturnType<typeof database>, row: Record<string, unknown>) =>
+  db.prepare(`INSERT INTO organization_record_log (${Object.keys(row).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`).run(...Object.values(row));
 
-  it("never relabels occupied state as a V6 lineage", () => {
+describe("organization record log baseline V7", () => {
+  it("never relabels occupied state as a current lineage", () => {
     const occupied = openOrganizationRecordDatabase(":memory:");
     const current = openOrganizationRecordDatabase(":memory:");
     try {
       occupied.exec("CREATE TABLE occupied (id INTEGER PRIMARY KEY)");
       occupied.pragma("user_version = 1");
-      expect(() => applyOrganizationRecordLogBaselineV6(occupied)).toThrow(
+      expect(() => applyOrganizationRecordLogBaseline(occupied)).toThrow(
         "completely empty database",
       );
-      applyOrganizationRecordLogBaselineV6(current);
-      expect(() => applyOrganizationRecordLogBaselineV6(current)).toThrow(
+      applyOrganizationRecordLogBaseline(current);
+      expect(() => applyOrganizationRecordLogBaseline(current)).toThrow(
         "completely empty database",
       );
     } finally {
@@ -120,11 +94,11 @@ describe("V4 organization-record append", () => {
       const app = new OrganizationRecordAppenderV4(db, COORDINATES, projectors);
       const append = (appended: V4RecordEnvelopeView & JsonObject) => app.append({
         approval_id: "approval-project-facts", action: "approve", semantic_idempotency_key: semantic,
-        receipt_issued_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
-        envelope_factory: { create: async () => appended, verify: () => appended },
+        approved_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
+        envelope_factory: { create: () => appended },
         receipt_factory: {
           createSeed: ({ envelope: receiptEnvelope, position, issued_at }) => ({ schema_version: 2, kind: "echo-organization-record-receipt-v2", ...COORDINATES, envelope_id: receiptEnvelope.body.envelope_id, semantic_idempotency_key: semantic, event_kind: "approved", record_position: position, record_sha256: receiptEnvelope.record_sha256, predecessor_record_sha256: null, record_head_position: position, record_head_sha256: receiptEnvelope.record_sha256, issued_at }),
-          sign: async ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
+          sign: ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
         },
       });
       const shared = { ...envelope, body: { ...envelope.body, human_act_resolution_ref: { ...envelope.body.human_act_resolution_ref, share_transcript: true } } } as unknown as V4RecordEnvelopeView & JsonObject;
@@ -188,14 +162,11 @@ describe("V4 organization-record append", () => {
       const append = (envelope: V4RecordEnvelopeView & JsonObject, policy_id: string = RESTRICTED_REVIEWER_PERSON_POLICY_ID) =>
         new OrganizationRecordAppenderV4(db, COORDINATES, projectors(policy_id)).append({
           approval_id: envelope.body.human_act_resolution_ref.approval_id, action: "approve", semantic_idempotency_key: envelope.body.semantic_idempotency_key,
-          receipt_issued_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
-          envelope_factory: {
-            create: async (allocation) => ({ ...envelope, body: { ...envelope.body, ...allocation } }) as never,
-            verify: (value) => value as V4RecordEnvelopeView & JsonObject,
-          },
+          approved_at: "2026-08-21T12:02:00.000Z", authorization_witness: {},
+          envelope_factory: { create: (allocation) => ({ ...envelope, body: { ...envelope.body, ...allocation } }) as never },
           receipt_factory: {
             createSeed: ({ envelope: receiptEnvelope, position, issued_at }) => ({ schema_version: 2, kind: "echo-organization-record-receipt-v2", ...COORDINATES, envelope_id: receiptEnvelope.body.envelope_id, semantic_idempotency_key: receiptEnvelope.body.semantic_idempotency_key, event_kind: "approved", record_position: position, record_sha256: receiptEnvelope.record_sha256, predecessor_record_sha256: receiptEnvelope.body.predecessor_record_sha256, record_head_position: position, record_head_sha256: receiptEnvelope.record_sha256, issued_at }),
-            sign: async ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
+            sign: ({ receipt_seed }) => ({ body: receipt_seed as JsonObject }), verify: ({ receipt }) => receipt as JsonObject,
           },
         });
       const records = () => db.prepare("SELECT count(*) FROM organization_record_log").pluck().get();
@@ -289,6 +260,55 @@ describe("V4 organization-record append", () => {
     }
   });
 
+  it("refuses a rejected row in the log itself, even past the trigger that binds a row to its envelope", async () => {
+    const db = database();
+    try {
+      await new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS).append(appendInput({ authority: protocolAuthority() }));
+      db.exec("DROP TRIGGER organization_record_log_v4_bound_insert");
+      const row = db.prepare("SELECT * FROM organization_record_log").get() as Record<string, unknown>;
+      for (const kind of [{ event_kind: "rejected" }, { action: "reject" }]) {
+        expect(() => insertLogRow(db, { ...row, position: 2, predecessor_position: 1, predecessor_record_sha256: row.record_sha256, ...kind })).toThrow("CHECK constraint failed");
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it("logs one approval once and names a predecessor whole or not at all, even past the triggers that bind a row to its envelope and the head", async () => {
+    const db = database();
+    try {
+      await new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS).append(appendInput({ authority: protocolAuthority() }));
+      db.exec("DROP TRIGGER organization_record_log_v4_bound_insert; DROP TRIGGER organization_record_log_chain_link_insert");
+      const row = db.prepare("SELECT * FROM organization_record_log").get() as Record<string, unknown>;
+      const next = {
+        ...row, position: 2, envelope_id: "envelope-next", semantic_idempotency_key: sha256Digest("next-semantic-key"),
+        record_sha256: sha256Digest("next-record"), predecessor_position: 1, predecessor_record_sha256: row.record_sha256,
+      };
+      expect(() => insertLogRow(db, next)).toThrow("UNIQUE constraint failed: organization_record_log.approval_id, organization_record_log.action");
+      const other = { ...next, approval_id: "approval-next" };
+      for (const half of [{ predecessor_position: null }, { predecessor_record_sha256: null }]) {
+        expect(() => insertLogRow(db, { ...other, ...half })).toThrow("CHECK constraint failed");
+      }
+      insertLogRow(db, other);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("binds a row's time to the one its receipt states", async () => {
+    const db = database();
+    const copy = database();
+    try {
+      await new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS).append(appendInput({ authority: protocolAuthority(), approval_id: "approval-time" }));
+      const row = db.prepare("SELECT * FROM organization_record_log").get() as Record<string, unknown>;
+      expect(() => insertLogRow(copy, { ...row, approved_at: "2026-08-21T12:02:01.000Z" })).toThrow("not bound to its v4 envelope and receipt");
+      insertLogRow(copy, row);
+    } finally {
+      db.close();
+      copy.close();
+    }
+  });
+
   it("releases approved records only through a matching current Person fact", async () => {
     const db = database();
     try {
@@ -341,7 +361,7 @@ describe("V4 organization-record append", () => {
       // Unsigned project-readable filler pushes the oldest record past a full page.
       const unsignedReceipt: V4ReceiptFactory = {
         ...receiptFactory(authority, { sign_calls: { value: 0 } }),
-        sign: async ({ receipt_seed }) => ({ body: receipt_seed }),
+        sign: ({ receipt_seed }) => ({ body: receipt_seed }),
         verify: ({ receipt }) => receipt as JsonObject,
       };
       for (let index = 1; index < 101; index += 1) {
@@ -351,10 +371,10 @@ describe("V4 organization-record append", () => {
           approval_id,
           action: "approve",
           semantic_idempotency_key: decision.semantic_idempotency_key,
-          receipt_issued_at: "2026-08-21T12:02:00.000Z",
+          approved_at: "2026-08-21T12:02:00.000Z",
           authorization_witness: {},
           envelope_factory: {
-            create: async (allocation) => ({
+            create: (allocation) => ({
               record_sha256: sha256Digest(approval_id),
               body: {
                 schema_version: 4, kind: "echo-organization-record-envelope-v4",
@@ -365,8 +385,7 @@ describe("V4 organization-record append", () => {
                 human_act_resolution_ref: decision.approval_decision_ref_v2,
                 event: decision.event,
               },
-            }) as unknown as JsonObject,
-            verify: (value) => value as V4RecordEnvelopeView & JsonObject,
+            }) as unknown as V4RecordEnvelopeView & JsonObject,
           },
           receipt_factory: unsignedReceipt,
         });
@@ -563,7 +582,73 @@ describe("V4 organization-record append", () => {
           }),
         ),
       ).rejects.toBeInstanceOf(V4RecordIdempotencyConflictError);
+      await expect(
+        app.append(
+          appendInput({
+            authority,
+            semantic_idempotency_key: sha256Digest("another act"),
+            envelope_calls: calls,
+          }),
+        ),
+      ).rejects.toBeInstanceOf(V4RecordIdempotencyConflictError);
       expect(calls.value).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("chains two appends that start together", async () => {
+    const db = database();
+    try {
+      const authority = protocolAuthority();
+      const app = new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS);
+      const [first, second] = await Promise.all([
+        app.append(appendInput({ authority, approval_id: "approval-first" })),
+        app.append(appendInput({ authority, approval_id: "approval-second" })),
+      ]);
+      expect([first.position, second.position]).toEqual([1, 2]);
+      expect(
+        db.prepare("SELECT predecessor_position, predecessor_record_sha256 FROM organization_record_log WHERE position = 2").get(),
+      ).toEqual({ predecessor_position: 1, predecessor_record_sha256: first.record_sha256 });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("writes nothing when the envelope cannot be signed, and appends the same approval later", async () => {
+    const db = database();
+    try {
+      const authority = protocolAuthority();
+      const app = new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS);
+      const unsigned = appendInput({ authority: { ...authority, sign: () => { throw new Error("signer is unavailable"); } } });
+      await expect(app.append(unsigned)).rejects.toThrow("signer is unavailable");
+      expect(db.inTransaction).toBe(false);
+      expect(db.prepare("SELECT count(*) FROM organization_record_log").pluck().get()).toBe(0);
+      expect(await app.append(appendInput({ authority }))).toMatchObject({ outcome: "appended", position: 1 });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("never stores a signed receipt that differs from the committed seed", async () => {
+    const db = database();
+    try {
+      const authority = protocolAuthority();
+      const app = new OrganizationRecordAppenderV4(db, COORDINATES, RECORD_POLICY_PROJECTORS);
+      const real = receiptFactory(authority, { sign_calls: { value: 0 } });
+      const wrong: V4ReceiptFactory = {
+        ...real,
+        sign: ({ envelope }) =>
+          createOrganizationRecordReceiptV2(
+            { envelope: envelope as never, record_position: 1, issued_at: "2026-08-21T12:04:00.000Z" },
+            authority.pinned,
+            COORDINATES.state_lineage_id,
+            authority.sign, RECORD_INPUT_CODECS,
+          ) as unknown as JsonObject,
+      };
+      await expect(app.append(appendInput({ authority, receipt: wrong }))).rejects.toThrow("committed receipt seed");
+      expect(db.prepare("SELECT count(*) FROM organization_record_signed_receipt").pluck().get()).toBe(0);
+      expect(await app.append(appendInput({ authority }))).toMatchObject({ outcome: "duplicate", position: 1 });
     } finally {
       db.close();
     }
@@ -656,7 +741,7 @@ describe("V4 organization-record append", () => {
           "SELECT canonical_envelope FROM organization_record_log WHERE position = 1",
         )
         .get() as { canonical_envelope: string };
-      const wrongSeedReceipt = await createOrganizationRecordReceiptV2(
+      const wrongSeedReceipt = createOrganizationRecordReceiptV2(
         {
           envelope: parseCanonicalJson(row.canonical_envelope) as never,
           record_position: 1,

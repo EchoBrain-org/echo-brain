@@ -50,9 +50,7 @@ export interface PersonClientCliDependencies {
 
 const OPTIONS = {
   progress: { type: "boolean" },
-  labels: { type: "boolean" },
   meeting: { type: "string" },
-  places: { type: "boolean" },
   "research-clarification": { type: "boolean" },
   "research-subjects": { type: "string" },
   "document-id": { type: "string" },
@@ -115,16 +113,16 @@ const RULES: Readonly<
   "documents-status-v2": { accepts: ["request-id"], requires: ["request-id"] },
   "documents-search-v2": { accepts: ["project-id", "query", "limit", "cursor"] },
   "documents-download-v2": { accepts: ["document-id", "out", "project-id"], requires: ["document-id", "out"] },
-  "projects-list-v2": { accepts: ["limit", "cursor", "status"] },
+  "projects-list-v2": { accepts: ["status"] },
   "projects-create": { accepts: ["request-id", "name"], requires: ["request-id", "name"] },
   "projects-read-v2": { accepts: ["project-id"], requires: ["project-id"] },
   "projects-rename": { accepts: ["request-id", "project-id", "name"], requires: ["request-id", "project-id", "name"] },
   "projects-archive": { accepts: ["request-id", "project-id"], requires: ["request-id", "project-id"] },
   "projects-unarchive": { accepts: ["request-id", "project-id"], requires: ["request-id", "project-id"] },
   "projects-leave": { accepts: ["request-id", "project-id"], requires: ["request-id", "project-id"] },
-  "projects-members": { accepts: ["project-id", "limit", "cursor"], requires: ["project-id"] },
-  "projects-directory": { accepts: ["project-id", "query", "limit", "cursor"], requires: ["project-id"] },
-  directory: { accepts: ["query", "limit", "cursor"] },
+  "projects-members": { accepts: ["project-id"], requires: ["project-id"] },
+  "projects-directory": { accepts: ["project-id", "query"], requires: ["project-id"] },
+  directory: { accepts: ["query"] },
   "projects-member-add": { accepts: ["request-id", "project-id", "membership-id"], requires: ["request-id", "project-id", "membership-id"] },
   "projects-member-set": { accepts: ["request-id", "project-id", "membership-id", "role"], requires: ["request-id", "project-id", "membership-id", "role"] },
   "projects-member-remove": { accepts: ["request-id", "project-id", "membership-id"], requires: ["request-id", "project-id", "membership-id"] },
@@ -139,7 +137,7 @@ const RULES: Readonly<
   "session-refresh": {},
   logout: {},
   ask: {
-    accepts: ["question", "project", "progress", "previous", "threads", "labels", "meeting", "places", "research-clarification", "research-subjects"],
+    accepts: ["question", "project", "progress", "previous", "threads", "meeting", "research-clarification", "research-subjects"],
     requires: ["question"],
   },
   list: { accepts: ["project", "only-me", "cursor"] },
@@ -234,21 +232,21 @@ Run \`echo-brain person tools <verb> --help\` for each tool's options.
 
 Removes the local session. A revoked session is also removed locally.
 `,
-  ask: `usage: echo-brain person ask --question <text> [--project <project-id>] [--progress [--expected-membership-id <id> --expected-authority <origin>]] [--previous <json>] [--threads <json>] [--labels] [--meeting <note-id>] [--places] [--research-clarification [--research-subjects <json>]]
+  ask: `usage: echo-brain person ask --question <text> [--project <project-id>] [--progress [--expected-membership-id <id> --expected-authority <origin>]] [--previous <json>] [--threads <json>] [--meeting <note-id>] [--research-clarification [--research-subjects <json>]]
 
-Ask one question in plain language, of any length that fits the Ask's 1 MiB request; line breaks and tabs are fine, other control characters are not. It is sent as NFC text without edge whitespace. ECHO retrieves across context you may read. --project names the project page the question is asked on: research takes it as the likely subject and live tools keep that project's mappings. Answers include typed citations; each opens with person open --ref when it carries a ref, except a meeting's meeting:sha256:<digest>, which reads with person records --record-sha256 sha256:<digest> --brief, a follow-up's follow_up:<item_id>, which opens with person runs --request '{"schema_version":1,"operation":"item","item_id":"<item_id>"}', a project's project:<project-id>, which opens with person projects read-v2 --project-id <project-id>, and a tool's tool:<tool>, which person tools lists. A person and a tool container (a Jira project or Confluence space, with its key) carry no ref: a container's permalink opens it in its tool.
+Ask one question in plain language, of any length that fits the Ask's 1 MiB request; line breaks and tabs are fine, other control characters are not. It is sent as NFC text without edge whitespace. ECHO retrieves across context you may read. --project names the project page the question is asked on: research takes it as the likely subject and live tools keep that project's mappings. Answers include typed citations; each opens with person open --ref when it carries a ref, except a meeting's meeting:sha256:<digest>, which reads with person records --record-sha256 sha256:<digest> --brief, a follow-up's follow_up:<item_id>, which opens with person runs --request '{"schema_version":1,"operation":"item","item_id":"<item_id>"}', a project's project:<project-id>, which opens with person projects read-v2 --project-id <project-id>, and a tool's tool:<tool>, which person tools lists. A cited meeting record, note or document filed in projects of yours names them as "projects". A person and a tool container (a Jira project or Confluence space, with its key) carry no ref: a container's permalink opens it in its tool.
 
 Ask asks POST /v7/person/ask, with every configured request-local live source, including Jira tickets and Confluence pages, ECHO's shared follow-ups as Home shows them, and your workspace: your projects, the people in your organization, your tools, and the Jira projects and Confluence spaces of the tools you connected. Global scope reads what your connected accounts can access; each project uses its saved provider mappings.
 
---progress prints what Ask is doing while it works, one {"ok":true,"progress":...} line per step: the stage, the kinds of source searched with how many items they found, and the items read once you may open them, follow-ups, projects, people, tools and tool containers included. Between steps, each heartbeat from the Authority prints one {"ok":true,"alive":true} line, so a caller can tell a long Ask from a stalled one. The last line is the usual {"ok":true,"result":...} with the answer's receipt. Ask has no time limit: it waits as long as the Authority keeps sending, and fails with code "stalled" after 40 seconds with nothing from it. Paired --expected-membership-id and --expected-authority bind it to its captured account: signed in as another, it asks nothing and prints no step.
+--progress prints what Ask is doing while it works, one {"ok":true,"progress":...} line per step: the stage, the kinds of source searched with how many items they found, and the items read once you may open them, follow-ups, projects, people, tools and tool containers included. Between steps, each heartbeat from the Authority prints one {"ok":true,"alive":true} line, so a caller can tell a long Ask from a stalled one. The last line is the usual {"ok":true,"result":...} with the answer's receipt: how many items research looked through. Ask has no time limit: it waits as long as the Authority keeps sending, and fails with code "stalled" after 40 seconds with nothing from it. Paired --expected-membership-id and --expected-authority bind it to its captured account: signed in as another, it asks nothing and prints no step.
 
 --previous carries your previous turn as JSON: {"purpose":"follow_up" or "ask_again","question":...,"asked_at":...,"statements":[{"text":...,"citation_indexes":[...]}],"citations":[...]}, with that answer's sentences and citations as it carried them, within the Ask's request body. It is your own context, never evidence, and is not stored. A follow-up answers the full question it worked out, naming it as "question", or, when more than one thing could fit, has the outcome "clarify" and one full question per thing in "choices". Ask again also says what is different "since" the earlier answer. One that is not valid is refused with invalid_request. A follow-up may also carry the older turns of its thread, oldest first, as "earlier": each a turn like the previous one, without a purpose, and the label of its conversation as "label": one line of at most 80 characters. To recall your own wording, include complete user messages in the follow-up’s "messages" array. A reply’s "recalled" indexes refer to those messages, starting at zero. An empty list means the wording search found no match. To refer to an earlier quote, previous.recalled identifies its messages by their indexes in the list you send now.
 
 --threads carries your other threads as JSON, most recently asked first: [{"questions":[the questions you typed in it, oldest first],"asked_at":...}], or [] when you have none. Each may carry its "label", every word of which is a word of its questions. Your own words only, never stored, and never beside an Ask again. The answer then says where the question belongs when not in the previous turn's thread: "thread" is {"kind":"new"}, or {"kind":"other","threads":[indexes into what you sent]} with the outcome "clarify" and no answer; "merge" lists the indexes of threads on the same subject. A list that is not valid is refused with invalid_request.
 
---labels asks for the label of the conversation a follow-up continues: one line in your own words, returned as "label" on an ordinary answer to an Ask that carried --previous. Never beside an Ask again.
+An ordinary answer to a follow-up sent with --threads or older turns may also name the conversation it continues, as "label": one line in your own words.
+
 --meeting names the meeting page you ask from: the note id of a meeting you recorded. ECHO starts from that meeting, and a task ECHO drafts about the meeting is listed with its tasks.
---places asks for where each cited meeting record, note or document is filed: "projects" on its citation, the projects of yours it is in.
 
 --research-clarification lets ECHO ask you to choose between interpretations it finds while researching, even on your first question. To continue, send your original question with --research-subjects containing the selected labels and citations as JSON, for example [{"label":...,"citation":...}].
 `,
@@ -312,9 +310,9 @@ Reads one bounded immutable source-evidence packet cited by Ask. Use the exact c
 
 Checks whether you can still read the sources earlier answers cited, with no content. The request is {"schema_version":1,"kind":"echo-person-ask-check-request-v1","items":[...]}: 1 to 100 items, each {"asked_at":<UTC millisecond time the turn was asked>,"citation":<the citation exactly as the answer carried it>}, for an approved record, a source revision, a follow-up, a ticket or a page. Each item is answered in order: same (you can read it now), unreadable (never why) or unknown (its tool is not connected, failed or ran out of time). Prints echo-person-ask-check-v1 as its last line.
 `,
-  directory: `usage: echo-brain person directory [--query <text>] [--limit <1-10>] [--cursor <opaque-base64url>]
+  directory: `usage: echo-brain person directory [--query <text>]
 
-Lists active people in your organization by name, or narrows the list with a name search. Any signed-in member may use it; no project is needed. Shows names and membership IDs only. Pass next_cursor as --cursor with the same --query and --limit for the next page.
+Lists active people in your organization by name, or narrows the list with a name search. Any signed-in member may use it; no project is needed. Shows names and membership IDs only.
 `,
   records: `usage: echo-brain person records [--limit <1-100>] [--query <text>] [--record-sha256 <sha256:64hex> [--brief]]
 
@@ -328,7 +326,7 @@ Supports UTF-8 text/Markdown, PDF and Word .docx originals up to 25 MiB. Saving 
 `,
   "documents-upload-v2": `usage: echo-brain person documents upload-v2 --file <path> --title <title> --request-id <uuid> [--association-project-ids-json <canonical-project-id-array>] [--audience <only-me|team|project|projects>] [--audience-project-id <id>] [--audience-project-ids-json <canonical-project-id-array>]
 
-Saves one exact original record with an immutable initial association set and independently selected audience. Defaults to Only me and no initial associations. Associations do not change who can read it. Project requires --audience-project-id, while projects requires --audience-project-ids-json. Project ID arrays must be canonical JSON: sorted, unique project IDs, at most 20. If the outcome is unknown, retain and retry the same request through documents retry; later association changes do not alter the saved receipt.
+Saves one exact original record with an immutable initial association set and independently selected audience. Defaults to Only me and no initial associations. Associations do not change who can read it. Project requires --audience-project-id, while projects requires --audience-project-ids-json. Project ID arrays must be canonical JSON: sorted, unique project IDs. If the outcome is unknown, retain and retry the same request through documents retry; later association changes do not alter the saved receipt.
 `,
   "documents-associate": `usage: echo-brain person documents associate --document-id <id> --project-id <id> --request-id <uuid>
 
@@ -366,7 +364,7 @@ Streams a document's exact saved original, whichever upload version saved it, to
 
 Projects organize original context. Association does not change its audience. Browse a project with person list --project <project-id> and read each item with person open --ref. Use person ask --project to ask from a project's page.
 `,
-  "projects-list-v2": `usage: echo-brain person projects list-v2 [--status <active|archived>] [--limit <1-10>] [--cursor <opaque-base64url>]
+  "projects-list-v2": `usage: echo-brain person projects list-v2 [--status <active|archived>]
 
 Lists active projects by default, or archived projects when selected. V2 includes each project's lifecycle status.
 `,
@@ -394,11 +392,11 @@ Leads return an archived project to the active list.
 
 Leaves a project. The last lead must appoint another lead before leaving.
 `,
-  "projects-members": `usage: echo-brain person projects members --project-id <project-id> [--limit <1-10>] [--cursor <opaque-base64url>]
+  "projects-members": `usage: echo-brain person projects members --project-id <project-id>
 
 Lists the project's current members and leads.
 `,
-  "projects-directory": `usage: echo-brain person projects directory --project-id <project-id> [--query <text>] [--limit <1-10>] [--cursor <opaque-base64url>]
+  "projects-directory": `usage: echo-brain person projects directory --project-id <project-id> [--query <text>]
 
 Leads can browse active organization members by name, or narrow the directory with a display-name search.
 `,
@@ -428,11 +426,11 @@ Uploads preserve the original text. Only me is the default; Team explicitly shar
 `,
   "updates-submit-v3": `usage: echo-brain person updates submit-v3 --request-id <uuid> --title <title> --file <utf8-text-file> [--association-project-ids-json <canonical-project-id-array>] [--audience <only-me|team|project|projects>] [--audience-project-id <project-id>] [--audience-project-ids-json <canonical-project-id-array>]
 
-Saves one UTF-8 text original (of any size that fits one 1 MiB request) with independent initial association and audience sets. Only me and no association are the defaults. Project requires --audience-project-id; projects requires --audience-project-ids-json. Both project ID arrays are canonical JSON: sorted, unique project IDs, at most 20. An association never widens the audience. Keep the same request ID and immutable fields for exact V3 status/replay after an unknown outcome.
+Saves one UTF-8 text original (of any size that fits one 1 MiB request) with independent initial association and audience sets. Only me and no association are the defaults. Project requires --audience-project-id; projects requires --audience-project-ids-json. Both project ID arrays are canonical JSON: sorted, unique project IDs. An association never widens the audience. Keep the same request ID and immutable fields for exact V3 status/replay after an unknown outcome.
 `,
   "updates-status-v3": `usage: echo-brain person updates status-v3 --request-id <uuid>
 
-Shows the saved V3 receipt, selected audience union and immutable initial association set; its metadata is always ready. Later association changes do not alter this receipt.
+Shows that your note is stored: its request ID, its context ID and when it was received. It names no project and no audience; person open --ref note:<context-id> shows its visibility and the projects of yours it is filed in.
 `,
   employee: `usage: echo-brain person employee <list|invite|reissue|revoke> [options]
 
@@ -629,32 +627,22 @@ function optionalProject(values: Record<Option, string | boolean | undefined>) {
   return values.project === undefined ? undefined : validateProjectIdV1(requiredText(values, 'project'));
 }
 
-function contextPaging(values: Record<Option, string | boolean | undefined>) {
-  if (values.limit !== undefined && (typeof values.limit !== 'string' || !/^(?:[1-9]|10)$/.test(values.limit))) {
-    throw new Error('Invalid project context limit');
-  }
-  return {
-    ...(values.limit === undefined ? {} : { limit: Number(values.limit) }),
-    ...(values.cursor === undefined ? {} : { cursor: requiredText(values, 'cursor') }),
-  };
-}
-
 function projectChange(values: Record<Option, string | boolean | undefined>, kind: string) {
   return { schema_version: 1, kind, request_id: requiredText(values, 'request-id'), project_id: requiredText(values, 'project-id') };
 }
 
 const CONTEXT_COMMANDS: Readonly<Record<string, (values: Record<Option, string | boolean | undefined>) => readonly [ContextRouteName, unknown]>> = {
-  'projects-list-v2': values => ['projectsV2', { ...contextPaging(values), ...(values.status === undefined ? {} : { status: requiredText(values, 'status') }) }],
+  'projects-list-v2': values => ['projectsV2', values.status === undefined ? {} : { status: requiredText(values, 'status') }],
   'projects-create': values => ['createProject', { schema_version: 1, kind: 'echo-project-create-v1', request_id: requiredText(values, 'request-id'), name: requiredText(values, 'name') }],
   'projects-read-v2': values => ['readProjectV2', requiredText(values, 'project-id')],
   'projects-rename': values => ['renameProject', { ...projectChange(values, 'echo-project-rename-v1'), name: requiredText(values, 'name') }],
   'projects-archive': values => ['archiveProject', { ...projectChange(values, 'echo-project-archive-v1'), archived: true }],
   'projects-unarchive': values => ['archiveProject', { ...projectChange(values, 'echo-project-archive-v1'), archived: false }],
   'projects-leave': values => ['leaveProject', projectChange(values, 'echo-project-leave-v1')],
-  'projects-members': values => ['projectMembers', { project_id: validateProjectIdV1(values['project-id']), ...contextPaging(values) }],
+  'projects-members': values => ['projectMembers', { project_id: validateProjectIdV1(values['project-id']) }],
   'projects-directory': values => ['projectDirectory', { project_id: validateProjectIdV1(values['project-id']),
-    ...(values.query === undefined ? {} : { query: requiredText(values, 'query') }), ...contextPaging(values) }],
-  directory: values => ['organizationDirectory', { ...(values.query === undefined ? {} : { query: requiredText(values, 'query') }), ...contextPaging(values) }],
+    ...(values.query === undefined ? {} : { query: requiredText(values, 'query') }) }],
+  directory: values => ['organizationDirectory', values.query === undefined ? {} : { query: requiredText(values, 'query') }],
   'projects-member-add': values => ['addProjectMember', { ...projectChange(values, 'echo-project-member-add-v1'), membership_id: requiredText(values, 'membership-id') }],
   'projects-member-set': values => ['setProjectMember', { ...projectChange(values, 'echo-project-member-set-v1'), membership_id: requiredText(values, 'membership-id'),
     role: requiredText(values, 'role') }],
@@ -713,7 +701,7 @@ async function readBoundedLine(input: NodeJS.ReadableStream, output: NodeJS.Writ
   }
 }
 
-/** A `--previous` (ADR-0047), `--threads` (ADR-0056) or `--labels` (ADR-0057) this client refuses before anything is sent. */
+/** A `--previous` (ADR-0047) or `--threads` (ADR-0056) this client refuses before anything is sent. */
 class AskPreviousError extends Error {}
 
 /**
@@ -743,15 +731,6 @@ function askThreadsOf(values: Record<Option, string | boolean | undefined>, prev
     return validatePersonAnswerThreadsV1(threads);
   } catch (error) {
     throw new AskPreviousError(`Ask threads is invalid: ${(error as Error).message}`);
-  }
-}
-
-function askLabelsOf(previous: PersonAnswerPreviousV1 | undefined): true {
-  try {
-    if (previous?.purpose === "ask_again") validatePersonAnswerRequestV3({ schema_version: 3, question: previous.question, previous, labels: true });
-    return true;
-  } catch (error) {
-    throw new AskPreviousError(`Ask labels is invalid: ${(error as Error).message}`);
   }
 }
 
@@ -1009,7 +988,6 @@ export async function runPersonClientCli(
     let askCheckRequest: PersonAskCheckRequestV1 | undefined;
     let askPrevious: PersonAnswerPreviousV1 | undefined;
     let askThreads: readonly PersonAnswerThreadV1[] | undefined;
-    let askLabels: true | undefined;
     let researchSubjects: readonly PersonAnswerResearchSubjectV1[] | undefined;
   let toolVerbDefinition: PersonToolVerbV1 | undefined;
   let pin: AccountPin | undefined;
@@ -1107,7 +1085,6 @@ export async function runPersonClientCli(
     pin = accountPin(values);
     if (action === "ask" && values.previous !== undefined) askPrevious = askPreviousOf(values);
     if (action === "ask" && values.threads !== undefined) askThreads = askThreadsOf(values, askPrevious);
-    if (action === "ask" && values.labels === true) askLabels = askLabelsOf(askPrevious);
     if (action === "ask" && values["research-subjects"] !== undefined) {
       let subjects: unknown;
       try { subjects = JSON.parse(requiredText(values, "research-subjects")); }
@@ -1333,11 +1310,11 @@ export async function runPersonClientCli(
           // Each heartbeat prints an alive line, so a caller waits on liveness, not on a clock.
           const answer = await client.askWithLiveProgress(question, scope, dependencies.abort_signal,
             progress => print(stdout, validatePersonAskProgressLineV3({ ok: true, progress })), askPrevious,
-            () => print(stdout, { ok: true, alive: true }), askThreads, askLabels, researchClarification, researchSubjects, typeof values.meeting === "string" ? values.meeting : undefined, values.places === true);
+            () => print(stdout, { ok: true, alive: true }), askThreads, researchClarification, researchSubjects, typeof values.meeting === "string" ? values.meeting : undefined);
           print(stdout, validatePersonAskProgressResultLineV3({ ok: true, result: answer.result, receipt: answer.receipt }));
           break;
         }
-        print(stdout, { ok: true, result: await client.askWithLiveSources(question, scope, dependencies.abort_signal, askPrevious, askThreads, askLabels, researchClarification, researchSubjects, typeof values.meeting === "string" ? values.meeting : undefined, values.places === true) });
+        print(stdout, { ok: true, result: await client.askWithLiveSources(question, scope, dependencies.abort_signal, askPrevious, askThreads, researchClarification, researchSubjects, typeof values.meeting === "string" ? values.meeting : undefined) });
         break;
       }
       case "list":

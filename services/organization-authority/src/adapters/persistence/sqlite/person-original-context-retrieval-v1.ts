@@ -84,8 +84,6 @@ type OriginalScanRow = Pick<SourceRow, "source_id" | "revision_id" | "source_sha
 type DocumentScanRow = Pick<DocumentRow, "source_id" | "revision_id" | "source_sha256" | "representation_sha256" | "document_id" | "title" | "ordinal" | "anchor_kind" | "anchor_start" | "text" | "extractor" | "received_at" | "visibility">;
 type OriginalScanIdentity = Omit<OriginalScanRow, "title" | "text">;
 type DocumentScanIdentity = Omit<DocumentScanRow, "title" | "text">;
-/** The table may still hold retired version 2 rows. */
-const ORIGINAL_TEXT_CUSTODY_V1 = `(SELECT request_version AS api_version,organization_id,principal_id,membership_id,membership_type,context_id,title,text,payload_sha256,audience_kind,audience_project_id,received_at FROM authority_person_updates_v2 WHERE request_version = 3)`;
 
 type SourceRow = {
   readonly dates?: EvidenceDatesV1;
@@ -96,7 +94,7 @@ type SourceRow = {
   readonly source_content_sha256: string;
   readonly manifest_json: string;
   readonly source_content_json: string;
-  readonly api_version: number;
+  readonly imported?: true;
   readonly context_id: string;
   readonly title: string;
   readonly packet_title?: string;
@@ -339,7 +337,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
       ? Object.freeze({ checked_at: this.releaseActor(input.access_token, input.release.release).checked_at })
       : this.revalidate({ access_token: input.access_token, release: input.release.release });
     const actor = this.sessions.authenticateAccess({ access_token: input.access_token });
-    // Pins the caller's own grants, not the org-wide revision, which anyone's note or rename moves.
     if (this.grantsSha256(actor) !== input.release.release.grants_sha256) denied();
     if (input.items_checked === true) {
       const documents = new Set(input.release.release.released_atoms.map(atom => atom.document_id));
@@ -386,7 +383,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const found = this.sourcePackets(actor, input.scope, input.citation, 'any')?.find(({ atom }) => this.citationMatches(atom, input.citation)) ?? denied();
     const { row, atom } = found;
     const imported_meeting_review: PersonImportedMeetingReviewV1 | undefined =
-      !("document_id" in row) && row.api_version === 0 ? this.imported.reviewState(actor, row) : undefined;
+      !("document_id" in row) && row.imported ? this.imported.reviewState(actor, row) : undefined;
     this.auditProofRead(actor, input.scope, atom);
     return Object.freeze({ scope: Object.freeze({ ...input.scope }), atom, ...(imported_meeting_review === undefined ? {} : { imported_meeting_review }) });
   }
@@ -518,11 +515,11 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
   }
 
   private deskItem(row: SourceRow | DocumentRow, atom: ReleasedSourceContextAtomV1, includeText: boolean): OriginalContextDeskItemV1 {
-    // api_version 0 is an unapproved import, readable by its importer alone.
-    const visibility = !("document_id" in row) && row.api_version === 0 ? "only_me" : row.visibility;
+    // An unapproved import is readable by its importer alone.
+    const visibility = !("document_id" in row) && row.imported ? "only_me" : row.visibility;
     if (visibility !== "only_me" && visibility !== "team" && visibility !== "project" && visibility !== "projects") unavailable();
     const citation: OriginalContextCitationV1 = Object.freeze({ kind: "source_revision", source_id: atom.source_id, revision_id: atom.revision_id, source_sha256: atom.source_sha256, representation_sha256: atom.representation_sha256, anchor_sha256: atom.anchor_sha256, ...(atom.document_id === undefined ? {} : { document_id: atom.document_id }) });
-    const kind = atom.document_id === undefined ? ((row as SourceRow).api_version === 0 ? "imported_meeting" : "note") : "document_passage";
+    const kind = atom.document_id === undefined ? ((row as SourceRow).imported ? "imported_meeting" : "note") : "document_passage";
     const ref = (atom.document_id === undefined ? `${kind}:${(row as SourceRow).context_id}` : `document:${atom.document_id}`) as PersonItemRefV1;
     return Object.freeze({ citation, kind, dates: { ...((row as SourceRow).dates ?? {}), received: row.received_at }, ...(includeText ? { text: atom.text } : {}), visibility, label: atom.label ?? "Saved context", received_at: row.received_at, version: atom.revision_id, ref });
   }
@@ -555,7 +552,6 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const release: OriginalContextReleaseV1 = Object.freeze({ authorization: Object.freeze({ principal_id: actor.principal_id, membership_id: actor.membership_id, session_family_id: actor.session_family_id, checked_at: actor.checked_at }), scope: Object.freeze({ ...scope }), grants_sha256: this.grantsSha256(actor), released_atoms: Object.freeze([...atoms]) });
     this.releases.add(release);
     this.revalidate({ access_token: accessToken, release });
-    // Stored shape: version 1 rows carry the org-wide authorization revision instead of grants_sha256.
     const audit = { schema_version: 2, kind: "echo-person-original-context-desk-release-audit-v1", audit_id: randomUUID(), organization_id: actor.organization_id, principal_id: actor.principal_id, membership_id: actor.membership_id, session_family_id: actor.session_family_id, scope, grants_sha256: release.grants_sha256, released_atoms_sha256: canonicalSha256(atoms.map(({ source_id, revision_id, source_sha256, representation_sha256, anchor_sha256 }) => ({ source_id, revision_id, source_sha256, representation_sha256, anchor_sha256 }))), released_metadata_sha256: canonicalSha256(items.map(({ citation, kind, visibility, label, received_at, version, text, ref, dates, projects }) => ({ citation, kind, visibility, label, received_at, version, ...(dates === undefined ? {} : { dates }), ...(text === undefined ? {} : { text_sha256: canonicalSha256(text) }), ...(ref === undefined ? {} : { ref }), ...(projects === undefined ? {} : { projects }) }))), released_count: items.length, ...(unchecked === undefined ? {} : { unchecked }), checked_at: actor.checked_at };
     const receipt = appendAuditRowV1(this.database, "authority_person_upload_read_audit_v1", audit, actor.checked_at);
     const result: OriginalContextDeskReleaseV1 = Object.freeze({ release, receipt, items: Object.freeze([...items]), truncated, ...(unchecked === undefined ? {} : { unchecked }) });
@@ -568,8 +564,8 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const scoped = personOriginalScopeFilterV1("u", actor, scope);
     const dates = receivedDateSql(query, "u");
     const excluded = excludedSql("u", query.exclude);
-    const sql = `SELECT s.source_id,r.revision_id,('sha256:' || r.revision_sha256) AS source_sha256,('sha256:' || r.content_sha256) AS representation_sha256,r.content_sha256 AS source_content_sha256,r.manifest_json,content.content_json AS source_content_json,u.api_version,u.context_id,u.title,u.text,u.received_at,u.audience_kind AS visibility
-      FROM ${ORIGINAL_TEXT_CUSTODY_V1} u
+    const sql = `SELECT s.source_id,r.revision_id,('sha256:' || r.revision_sha256) AS source_sha256,('sha256:' || r.content_sha256) AS representation_sha256,r.content_sha256 AS source_content_sha256,r.manifest_json,content.content_json AS source_content_json,u.context_id,u.title,u.text,u.received_at,u.audience_kind AS visibility
+      FROM authority_person_updates_v2 u
       JOIN authority_sources_v1 s ON s.organization_id=u.organization_id AND s.adapter_id='person' AND s.instance_id='authority-inbox' AND s.external_id=u.context_id
       JOIN authority_source_revisions_v1 r ON r.organization_id=s.organization_id AND r.source_id=s.source_id AND r.revision_id=u.payload_sha256
       JOIN authority_source_contents_v1 content ON content.organization_id=r.organization_id AND content.source_id=r.source_id AND content.revision_id=r.revision_id
@@ -582,7 +578,7 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
     const acl = this.acl(actor, "u");
     const scoped = personOriginalScopeFilterV1("u", actor, scope);
     return this.database.prepare(`SELECT s.source_id,r.revision_id,('sha256:' || r.revision_sha256) AS source_sha256,('sha256:' || r.content_sha256) AS representation_sha256,u.context_id,u.title,u.text,u.received_at,u.audience_kind AS visibility
-      FROM ${ORIGINAL_TEXT_CUSTODY_V1} u
+      FROM authority_person_updates_v2 u
       JOIN authority_sources_v1 s ON s.organization_id=u.organization_id AND s.adapter_id='person' AND s.instance_id='authority-inbox' AND s.external_id=u.context_id
       JOIN authority_source_revisions_v1 r ON r.organization_id=s.organization_id AND r.source_id=s.source_id AND r.revision_id=u.payload_sha256
       JOIN authority_source_contents_v1 content ON content.organization_id=r.organization_id AND content.source_id=r.source_id AND content.revision_id=r.revision_id
@@ -666,13 +662,13 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
 
   private assertTextSourceRevision(row: SourceRow): void {
     const content = this.assertRevisionEnvelope(row);
-    if (row.api_version === 0) {
+    if (row.imported) {
       const meeting = content as MeetingDocument;
       const text = importedMeetingTextV1(meeting);
       if (importedMeetingPacketTitleV1(meeting) !== row.packet_title || text !== row.text || canonicalSha256({ kind: 'imported-meeting-notes-v1', text }) !== row.representation_sha256) unavailable();
       return;
     }
-    const expected = { schema_version: 1, kind: "person-text", original_api_version: row.api_version, context_id: row.context_id, title: row.title, text: row.text };
+    const expected = { schema_version: 1, kind: "person-text", original_api_version: 3, context_id: row.context_id, title: row.title, text: row.text };
     if (canonicalSourceContentV1(content) !== canonicalSourceContentV1(expected)) unavailable();
   }
 
@@ -752,8 +748,8 @@ export class SqlitePersonOriginalContextRetrievalV1 implements PersonOriginalCon
   private textSourceRead(actor: PersonAccessAuthorization, scope: PersonAskScopeV2): (sourceId: string, revisionId: string) => SourceRow | undefined {
     const acl = this.acl(actor, "u");
     const scoped = personOriginalScopeFilterV1("u", actor, scope);
-    const statement = this.database.prepare(`SELECT s.source_id,r.revision_id,('sha256:' || r.revision_sha256) AS source_sha256,('sha256:' || r.content_sha256) AS representation_sha256,r.content_sha256 AS source_content_sha256,r.manifest_json,content.content_json AS source_content_json,u.api_version,u.context_id,u.title,u.text,u.received_at,u.audience_kind AS visibility
-      FROM ${ORIGINAL_TEXT_CUSTODY_V1} u JOIN authority_sources_v1 s ON s.organization_id=u.organization_id AND s.adapter_id='person' AND s.instance_id='authority-inbox' AND s.external_id=u.context_id
+    const statement = this.database.prepare(`SELECT s.source_id,r.revision_id,('sha256:' || r.revision_sha256) AS source_sha256,('sha256:' || r.content_sha256) AS representation_sha256,r.content_sha256 AS source_content_sha256,r.manifest_json,content.content_json AS source_content_json,u.context_id,u.title,u.text,u.received_at,u.audience_kind AS visibility
+      FROM authority_person_updates_v2 u JOIN authority_sources_v1 s ON s.organization_id=u.organization_id AND s.adapter_id='person' AND s.instance_id='authority-inbox' AND s.external_id=u.context_id
       JOIN authority_source_revisions_v1 r ON r.organization_id=s.organization_id AND r.source_id=s.source_id AND r.revision_id=u.payload_sha256
       JOIN authority_source_contents_v1 content ON content.organization_id=r.organization_id AND content.source_id=r.source_id AND content.revision_id=r.revision_id
       WHERE u.organization_id=? AND ${acl.sql} ${scoped.sql} AND s.source_id=? AND r.revision_id=?`);

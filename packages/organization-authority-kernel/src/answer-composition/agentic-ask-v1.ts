@@ -38,7 +38,7 @@ import {
   resolveAgenticThreadV1, unhandledCaseV1,
 } from "./agentic-follow-up-resolver-v1.js";
 import type {
-  AgenticAskAnswerWithReceiptV3, AgenticAskProgressInputV3, AgenticAskProgressRequestV1, AgenticAskProgressSinkV3,
+  AgenticAskAnswerWithReceiptV3, AgenticAskProgressInputV3, AgenticAskProgressSinkV3,
 } from "./agentic-ask-progress-v1.js";
 import { createAgenticAskProgressRecorderV1 } from "./agentic-ask-progress-recorder-v1.js";
 import type { AgenticRendererV1, AgenticRenderOutputV1 } from "./agentic-renderer-v1.js";
@@ -65,7 +65,6 @@ export type { AgenticAskAuditEntryV1, AgenticAskAuditPortV1 } from "./agentic-re
 export type {
   AgenticAskAnswerWithReceiptV3, AgenticAskProgressSinkV3,
 } from "./agentic-ask-progress-v1.js";
-export { createAgenticAskProgressRequestV1 } from "./agentic-ask-progress-recorder-v1.js";
 export { resolveAgenticFollowUpOnceV1, resolveAgenticThreadOnceV1, type AgenticFollowUpCarryV1, type AgenticResolutionKeptV1 } from "./agentic-follow-up-resolver-v1.js";
 
 /** No desk read streams, so this silence period bounds the whole read. */
@@ -103,7 +102,7 @@ export interface AgenticResearchInputV1 {
   readonly brief: AgenticBriefV1;
   readonly signal?: AbortSignal;
   readonly on_progress?: AgenticAskProgressSinkV3;
-  readonly progress_request?: AgenticAskProgressRequestV1;
+  readonly progress_named?: Set<string>;
 }
 
 export interface AgenticRenderedResearchInputV1<In, Out> extends AgenticResearchInputV1 {
@@ -117,7 +116,7 @@ function askerName(value: { readonly display_name: string } | undefined): string
   return name.length === 0 || name.length > 200 || /[\p{Cc}\p{Cf}]/u.test(name) ? undefined : name;
 }
 
-type AskedWithV1 = Pick<AgenticAskProgressInputV3, "previous" | "threads" | "labels" | "follow_up" | "research_clarification" | "research_subjects">;
+type AskedWithV1 = Pick<AgenticAskProgressInputV3, "previous" | "threads" | "follow_up" | "research_clarification" | "research_subjects">;
 
 function questionText(value: unknown): string | null {
   try { return validatePersonQuestionText(value); } catch { return null; }
@@ -242,7 +241,6 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
       const { goal, budget } = brief;
       const researchOnly = goal.kind !== "question";
       const background = budget.profile === "background";
-      const startedAt = now();
       const requestDay = today();
       const terminalAbort = new AbortController();
       const activeSignal = input.signal === undefined ? terminalAbort.signal : AbortSignal.any([input.signal, terminalAbort.signal]);
@@ -278,7 +276,7 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
       let terminalAudited = false;
       const progress = input.on_progress === undefined ? undefined : createAgenticAskProgressRecorderV1({
         sink: input.on_progress, sources: researchSources, signal: activeSignal,
-        ...(input.progress_request === undefined ? {} : { named: input.progress_request.named }) });
+        ...(input.progress_named === undefined ? {} : { named: input.progress_named }) });
       let selectedTicketCount = 0; let ticketContextCount = 0; let ticketCitationCount = 0;
       const scope = brief.options.starting_only ? "the supplied starting items" : scopeText(options.desk.scope, options.desk.reach, options.page) + (options.meeting === undefined ? ""
         : `. The asker is on the page of their meeting ${JSON.stringify(options.meeting.title)}. Its summary is a note in documents. For a task about this meeting, look up that note and use its evidence id as the task's "about". A task about something else keeps its own subject.`);
@@ -322,7 +320,7 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
           ...(onReleased === undefined ? {} : { on_released: onReleased }),
         });
         annotateCoreRuntimeV1({ result: outcome, counts: { citation_count: citationCount } });
-        const receipt = asked?.receipt(input.progress_request?.elapsed() ?? now() - startedAt);
+        const receipt = asked?.receipt();
         return { released, ...(receipt === undefined ? {} : { receipt }) };
       };
 
@@ -360,7 +358,7 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
           const resolved = kept ?? await resolveAgenticThreadV1({ gate, signal: activeSignal, ...asking });
           if (kept === undefined) followUp?.on_resolved?.(Object.freeze({ key, value: resolved }));
           const { placement } = resolved;
-          placed = agenticThreadFieldsV1(placement, asked.labels === true);
+          placed = agenticThreadFieldsV1(placement);
           const ask = async (response: PersonAnswerResponseV8): Promise<RequestOutput> => {
             phase = "final";
             const { released, ...receipt } = await release(response.outcome, 0, response, agenticAskAnswerSha256V1(response));
@@ -497,7 +495,7 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
     async answerWithReceipt(input: AgenticAskProgressInputV3): Promise<AgenticAskAnswerWithReceiptV3> {
       if (typeof input.on_progress !== "function") throw new AgenticAskOutputErrorV1("Ask progress is unavailable");
       const output = await request({ trigger: "ask", brief: questionBrief(input.question, AGENTIC_RESEARCH_LIVE_BUDGET_V1), ...signalOf(input.signal), on_progress: input.on_progress,
-        ...(input.request === undefined ? {} : { progress_request: input.request }) }, undefined, input);
+        ...(input.named === undefined ? {} : { progress_named: input.named }) }, undefined, input);
       return Object.freeze({ response: output.response!, receipt: output.receipt! });
     },
     async answerWithResearch(input: { readonly question: string; readonly signal?: AbortSignal; readonly budget?: AgenticResearchBudgetV1 }): Promise<AgenticAskWithResearchV1<PersonAnswerResponseV8>> {

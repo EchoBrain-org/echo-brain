@@ -5,7 +5,7 @@ import type {
   ApprovedRecord, OpenItemView, RecordItem, TimelineTurn, ToolContainerKind,
 } from '../../shared/protocol.js';
 import {
-  answerGaps, answerLead, answerSays, answerSentences, cardWord, documentName, drawnBlocks, externalSourceProvider, partShows, passageBlocks, privateScope, privateScopes, rowId,
+  answerGaps, answerLead, answerSays, answerSentences, cardWord, documentName, externalSourceProvider, partShows, passageBlocks, privateScope, privateScopes, rowId,
   missingEarlierMessage, nothingMatched, shownArranged, shownItems, shownTitles, tableDay, type AnswerLead, type AnswerTable, type Inline, type Shows, type SourceGroup,
 } from '../answer.js';
 import { askedStamp, askedWhen, meetingTime, stamped } from '../format.js';
@@ -22,7 +22,7 @@ import {
   type AskClarify, type AskTook, type PaneTarget, type Read, type State,
 } from '../store.js';
 import {
-  allOmitted, clarificationParts, originalQuestion, recalledMessages, recallOnly, sameScope, shownInFull, showsOf, subjectAccess, turnGroups, UNREADABLE_ANSWER, type Suggestion, type TurnChecks,
+  allOmitted, recalledMessages, recallOnly, sameScope, shownInFull, showsOf, subjectAccess, turnGroups, UNREADABLE_ANSWER, type Suggestion, type TurnChecks,
 } from '../timeline.js';
 import { AskFollowUps } from './ask-follow-ups.js';
 import { Chevron, Close, Copy, Doc, Folder, KindMark, Lock, Meeting, OnePerson, Plug, Plus, Refresh, Ticket, Ticks, Up } from './icons.js';
@@ -306,22 +306,19 @@ function ArrangedItems({ view, part, index, block, place, opens }: {
   }
 }
 
-function Arranged({ view, part, index, blocks, opening }: {
-  view: TurnView; part: AnswerPart; index: number; blocks: readonly ArrangedBlock[]; opening: boolean;
-}) {
-  const drawn = drawnBlocks(blocks);
-  const showing = shownArranged(part, drawn, view.shows);
-  const titles = shownTitles(drawn, showing);
+function Arranged({ view, part, index, blocks }: { view: TurnView; part: AnswerPart; index: number; blocks: readonly ArrangedBlock[] }) {
+  const showing = shownArranged(part, blocks, view.shows);
+  const titles = shownTitles(blocks, showing);
   const left = (block: ArrangedBlock) => (block.kind !== 'answer' && block.kind !== 'text') || shownPlaces(view, part, index, block.statements).length > 0;
   return (
     <div class="answer-layout">
-      {drawn.map((block, place) => {
+      {blocks.map((block, place) => {
         if (!showing[place] || !left(block)) return null;
         const title = titles[place];
         return (
           <Fragment key={place}>
             {title !== undefined && <h3 class="answer-heading">{title}</h3>}
-            <ArrangedItems view={view} part={part} index={index} block={block} place={place} opens={opening && place === 0} />
+            <ArrangedItems view={view} part={part} index={index} block={block} place={place} opens={place === 0} />
           </Fragment>
         );
       })}
@@ -332,7 +329,7 @@ function Arranged({ view, part, index, blocks, opening }: {
 function Reply({ view, empty, dimmed = false }: { view: TurnView; empty: string; dimmed?: boolean }) {
   const answer = view.answer;
   const gaps = answerGaps(answer, view.shows);
-  const parts = answer.parts.map((part, index) => ({ part, index, opening: index === 0 && !answer.direct })).filter(({ part }) => partShows(part, view.shows));
+  const parts = answer.parts.map((part, index) => ({ part, index })).filter(({ part }) => partShows(part, view.shows));
   const said = answerSays(answer, view.shows);
   const opens = view.lead;
   const rest = opens ? opens.more : said || gaps.length > 0 || empty !== null;
@@ -345,11 +342,9 @@ function Reply({ view, empty, dimmed = false }: { view: TurnView; empty: string;
       )}
       {rest && (
         <div class="msg echo agentic-answer">
-          {answer.direct && !opens && <Statement view={view} statement={answer.direct} id="direct" />}
-          {parts.map(({ part, index, opening }) => (
+          {parts.map(({ part, index }) => (
             <section class="answer-part" key={index}>
-              {answer.parts.length > 1 && <div class="section-label">{part.question}</div>}
-              {part.blocks && <Arranged view={view} part={part} index={index} blocks={part.blocks} opening={opening} />}
+              {part.blocks && <Arranged view={view} part={part} index={index} blocks={part.blocks} />}
               {part.records?.map((statement, place) => <Found key={`record-${place}`} view={view} statement={statement} id={`${index}.r${place}`} />)}
             </section>
           ))}
@@ -566,11 +561,8 @@ function Asked({ text, testid = 'question', turn, selected, clarificationOf }: {
 }
 
 function ClarificationMessages({ turn }: { turn: TimelineTurn }) {
-  if (!turn.clarification) return null;
-  const parts = clarificationParts(turn);
-  if (!parts.length) return <Asked text={turn.clarification} testid="clarification-reply" />;
-  return <>{parts.map((text, i) => <Asked key={i} text={text} testid="clarification-reply"
-    clarificationOf={parts.length === 1 ? turn.id : `${turn.id}-${i + 1}`} />)}</>;
+  return <>{turn.clarification?.map((text, i, all) => <Asked key={i} text={text} testid="clarification-reply"
+    clarificationOf={all.length === 1 ? turn.id : `${turn.id}-${i + 1}`} />)}</>;
 }
 
 function EarlierMessages({ turn, state }: { turn: TimelineTurn; state: State }) {
@@ -598,7 +590,7 @@ function FullTurn({ state, turn, took, current }: { state: State; turn: Timeline
   const omitted = allOmitted(turn, view.checks);
   return (
     <div class="turn" data-testid="turn" data-turn={turn.id}>
-      <Asked text={originalQuestion(turn)} turn={turn.id} selected={state.ask?.opened === turn.id && state.ask.openedAt === state.ask.asked.length} />
+      <Asked text={turn.text} turn={turn.id} selected={state.ask?.opened === turn.id && state.ask.openedAt === state.ask.asked.length} />
       <ClarificationMessages turn={turn} />
       <EarlierMessages turn={turn} state={state} />
       {!omitted && turn.since && <SinceList view={view} since={turn.since} at={againAt(state, turn)} />}
@@ -618,7 +610,7 @@ function FoldedTurn({ state, turn, opened }: { state: State; turn: TimelineTurn;
   const preview = messages?.[0]?.text ?? missingEarlierMessage(turn.recalled?.length, messages?.length ?? 0);
   return (
     <div class="folded-turn" data-turn={turn.id}>
-      <Asked text={originalQuestion(turn)} testid="timeline-question" turn={turn.id} selected={opened && state.ask?.openedAt === state.ask?.asked.length} />
+      <Asked text={turn.text} testid="timeline-question" turn={turn.id} selected={opened && state.ask?.openedAt === state.ask?.asked.length} />
       <ClarificationMessages turn={turn} />
       {opened ? <OpenedTurn state={state} turn={turn} view={view} omitted={omitted} /> : (
         <button type="button" class="msg echo folded" data-testid="timeline-row" aria-expanded="false" onClick={() => toggleTurn(turn.id)}>
@@ -637,7 +629,7 @@ function OpenedTurn({ state, turn, view, omitted }: { state: State; turn: Timeli
       {omitted ? <div class="msg echo answer-empty" data-testid="answer-unreadable">{UNREADABLE_ANSWER}</div>
         : !recallOnly(turn) && <Reply view={view} empty={nothingMatched(turn.answer)} dimmed />}
       {turn.answer.follow_ups && <AskFollowUps state={state} ids={turn.answer.follow_ups} />}
-      <TurnFoot state={state} turn={turn} view={omitted ? { ...view, groups: [] } : view} took={undefined} again={turn.recalled === undefined || askAgainOffered(turn, state)} copy={!omitted || turn.recalled !== undefined} fold />
+      <TurnFoot state={state} turn={turn} view={omitted ? { ...view, groups: [] } : view} took={undefined} again={askAgainOffered(turn, state)} copy={!omitted || turn.recalled !== undefined} fold />
     </div>
   );
 }
@@ -765,7 +757,7 @@ export function AskView({ state }: { state: State }) {
   const { asking, failed } = thread;
   const clarify = thread.clarify?.kind === 'saved' ? null : thread.clarify;
   const live = asking ?? clarify ?? failed;
-  // Derived questions from older clients can have no locally authored words to save before research.
+  // A failed question that could not be saved is in no entry once the timeline is read again.
   const rows = live && !entries.some(turn => turn.id === live.id) && sameScope(live.scope, state.barScope)
     ? [...entries, { id: live.id, text: live.question, asked_at: new Date(asking?.progress.started ?? Date.now()).toISOString() }] : entries;
   const scroller = useRef<HTMLElement>(null);
@@ -865,7 +857,7 @@ export function AskView({ state }: { state: State }) {
           {stamped(turn.asked_at, rows[index - 1]?.asked_at) && <Stamp at={turn.asked_at} />}
           {'answer' in turn && subjectAccess(turn, checksOf(turn, state)) !== 'same'
             ? <div class="turn" data-testid="turn" data-turn={turn.id}>
-              <Asked text={originalQuestion(turn)} turn={turn.id} selected={thread.opened === turn.id} />
+              <Asked text={turn.text} turn={turn.id} selected={thread.opened === turn.id} />
               <ClarificationMessages turn={turn} />
               <div class="msg echo answer-empty" data-testid="answer-unreadable">
                 {checkingAnswerSources(turn.id) ? 'Checking this answer’s sources…' : 'This answer’s sources could not be verified.'}
@@ -879,7 +871,7 @@ export function AskView({ state }: { state: State }) {
             : <FoldedTurn state={state} turn={turn} opened={thread.opened === turn.id} />)
             : <div class="turn" data-turn={turn.id} data-testid={failed?.id === turn.id ? 'ask-failed' : 'pending-turn'}>
               <Asked text={turn.text} />
-              {'clarification' in turn && turn.clarification && <Asked text={turn.clarification} testid="clarification-reply" />}
+              {'clarification' in turn && turn.clarification && <Asked text={turn.clarification.join('\n')} testid="clarification-reply" />}
               {asking?.id === turn.id ? <Asking progress={asking.progress} /> : clarify?.id === turn.id ? <Clarify state={state} clarify={clarify} />
                 : failed?.id === turn.id ? <>
                   <div class="msg echo error" data-testid="ask-error">{message(failed.failure)}</div>
@@ -956,7 +948,6 @@ const SECTIONS = [['decisions', 'Decisions'], ['actions', 'Actions'], ['rational
 const VISIBILITY: Record<ApprovedRecord['visibility'], string> = { project: 'Visible to project members', approver: 'Only the approver' };
 
 export function RecordDetail({ record, headed = true, lit, scrollToCited = true }: { record: ApprovedRecord; headed?: boolean; lit?: ReadonlySet<string>; scrollToCited?: boolean }) {
-  const participants = [...record.participants, ...(record.participants_more ? ['Additional participants not shown'] : [])];
   const detail = useRef<HTMLDivElement>(null);
   const on = (item: RecordItem) => lit?.has(item.atom_id) === true;
   // Which item is first lit, so the record read again never scrolls back to it.
@@ -970,7 +961,7 @@ export function RecordDetail({ record, headed = true, lit, scrollToCited = true 
       {record.started_at && <div class="meta">{meetingTime(record.started_at, record.timezone, record.all_day)}</div>}
       <dl class="fields">
         {record.approved_by && <><dt>Record approved by</dt><dd>{record.approved_by}</dd></>}
-        {participants.length > 0 && <><dt>Participants</dt><dd>{participants.join(', ')}</dd></>}
+        {record.participants.length > 0 && <><dt>Participants</dt><dd>{record.participants.join(', ')}</dd></>}
         {headed && <><dt>Visibility</dt><dd data-testid="record-visibility">{VISIBILITY[record.visibility]}</dd></>}
       </dl>
       {SECTIONS.map(([key, heading]) => {

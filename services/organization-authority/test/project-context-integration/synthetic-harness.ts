@@ -21,8 +21,6 @@ function scenarioDatabase(path: string): Database.Database {
     (singleton, authority_id, organization_id, organization_display_name, descriptor_json, created_at, last_observed_at)
     VALUES (1, 'oau_00000000-0000-4000-8000-000000000006', ?, 'PC06 synthetic', '{}', ?, ?)`)
     .run(PEOPLE.alice.organization_id, PROJECT_CONTEXT_NOW, PROJECT_CONTEXT_NOW);
-  database.prepare('INSERT INTO authority_project_authorization_state_v1 (organization_id, revision, updated_at) VALUES (?, 0, ?)')
-    .run(PEOPLE.alice.organization_id, PROJECT_CONTEXT_NOW);
   return database;
 }
 

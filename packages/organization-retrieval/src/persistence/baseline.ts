@@ -8,27 +8,26 @@ import {
   READABLE_SEARCH_LEXICAL_DATABASE,
 } from './database-definition.js';
 
-export const READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3 = 3;
+export const READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION = 4;
 
 export interface ReadableSearchPlaneBaseline {
   readonly plane: ReadableSearchPlane;
   readonly application_id: number;
-  readonly schema_version: 2 | 3;
+  readonly schema_version: 2 | 4;
   readonly baseline_sql_url: URL;
 }
 
-/** Frozen, unused `retrieval_related_atom_pair` included: the lineage guard checks stored state against this SQL's digest. */
-export const READABLE_SEARCH_FACTS_BASELINE_V3: ReadableSearchPlaneBaseline = {
+export const READABLE_SEARCH_FACTS_BASELINE: ReadableSearchPlaneBaseline = {
   plane: 'facts', application_id: READABLE_SEARCH_FACTS_DATABASE.application_id,
-  schema_version: 3,
-  baseline_sql_url: new URL('../../baselines/readable-search-facts-baseline-v3.sql', import.meta.url),
+  schema_version: 4,
+  baseline_sql_url: new URL('../../baselines/readable-search-facts-baseline-v4.sql', import.meta.url),
 };
-export const READABLE_SEARCH_CONTENT_BASELINE_V2: ReadableSearchPlaneBaseline = {
+export const READABLE_SEARCH_CONTENT_BASELINE: ReadableSearchPlaneBaseline = {
   plane: 'content', application_id: READABLE_SEARCH_CONTENT_DATABASE.application_id,
   schema_version: 2,
   baseline_sql_url: new URL('../../baselines/readable-search-content-baseline-v2.sql', import.meta.url),
 };
-export const READABLE_SEARCH_LEXICAL_BASELINE_V2: ReadableSearchPlaneBaseline = {
+export const READABLE_SEARCH_LEXICAL_BASELINE: ReadableSearchPlaneBaseline = {
   plane: 'lexical', application_id: READABLE_SEARCH_LEXICAL_DATABASE.application_id,
   schema_version: 2,
   baseline_sql_url: new URL('../../baselines/readable-search-lexical-baseline-v2.sql', import.meta.url),

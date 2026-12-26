@@ -58,8 +58,9 @@ function answerOf(question: string, sources: readonly AnswerSource[], statements
 let ids = 0;
 function turn(question: string, ago: number, answer: Answer, extra: Partial<TimelineTurn> = {}): TimelineTurn {
   ids += 1;
-  return { id: `00000000-0000-4000-8000-${String(ids).padStart(12, '0')}`, asked_at: new Date(NOW.getTime() - ago).toISOString(), text: question, question,
-    scope: answer.scope, answer, citations_complete: true, typed: question, follows: null, ...extra };
+  const id = `00000000-0000-4000-8000-${String(ids).padStart(12, '0')}`;
+  return { id, asked_at: new Date(NOW.getTime() - ago).toISOString(), text: question, question,
+    scope: answer.scope, answer, authored: true, typed: question, follows: null, thread: id, carried: [], ...extra };
 }
 
 /**
@@ -104,20 +105,17 @@ beforeEach(() => {
 });
 
 const calls = (method: string) => rpc.mock.calls.filter(([name]) => name === method).map(([, params]) => params as Record<string, unknown>);
-/**
- * The account's timeline file, as a desktop with threads saves it. The turns given are one thread (ADR-0056), the
- * first's, but for one that names its own; each records what its request carried, none unless it says.
- */
-const seed = (...turns: TimelineTurn[]) => { timelineFiles.set(fileOf(ACCOUNT), turns.map(each => ({ thread: turns[0]!.id, carried: [], ...each }))); };
-const kept = () => timelineFiles.get(fileOf(ACCOUNT)) ?? [];
 const asThread = (...turns: TimelineTurn[]): TimelineTurn[] => turns.map(each => ({ ...each, thread: turns[0]!.id }));
+const seedAll = (...turns: TimelineTurn[]) => { timelineFiles.set(fileOf(ACCOUNT), turns); };
+const seed = (...turns: TimelineTurn[]) => seedAll(...asThread(...turns));
+const kept = () => timelineFiles.get(fileOf(ACCOUNT)) ?? [];
 /**
  * Ask on the thread asked in most recently, picked from the thread list: the person is in it (ADR-0056), and a question
  * typed then continues it. The sidebar's Ask alone only shows that thread.
  */
 async function reopen(store: { getState(): { timeline: { turns: readonly TimelineTurn[] } }; openThread(id: string): Promise<boolean> }): Promise<void> {
   const latest = store.getState().timeline.turns.at(-1)!;
-  await store.openThread(latest.thread ?? latest.id);
+  await store.openThread(latest.thread);
   await flush();
 }
 async function view() {
@@ -271,16 +269,6 @@ describe('the earlier turn an Ask carries (C3)', () => {
     expect(previousOf(members, 'follow_up', still, 'And who leads it?', { kind: 'global' }).statements).toHaveLength(2);
   });
 
-  it('carries only the question of a turn an older desktop saved, whatever a check says, and still shows its answer', () => {
-    // Saved before this release: a sentence may have lost the row citations it rested on, which no check can then ask about.
-    const { citations_complete: _mark, ...older } = turn('What is open on THERM?', 2 * DAY, status());
-    const all = { 0: 'same', 1: 'same', 2: 'same' } as const;
-    expect(previousOf(older, 'follow_up', all, 'Who owns it?', { kind: 'global' })).toEqual({ purpose: 'follow_up', question: 'What is open on THERM?',
-      asked_at: older.asked_at, statements: [], citations: [] });
-    expect(previousOf(older, 'ask_again', all, 'What is open on THERM?', { kind: 'global' }).statements).toEqual([]);
-    expect(older.answer.parts[0]!.statements.map(statement => showsOf(all)(statement.citation_indexes))).toEqual([true, true, true]);
-  });
-
   it('carries no sentence whose citation a check returned no result for', () => {
     const one = turn('What is open on THERM?', 2 * DAY, status());
     const plan = checkPlan([one]);
@@ -291,6 +279,14 @@ describe('the earlier turn an Ask carries (C3)', () => {
     const none = checkedOf(plan, [[]])[one.id]!;
     expect(previousOf(one, 'follow_up', none, 'Who owns it?', { kind: 'global' })).toEqual({ purpose: 'follow_up', question: 'What is open on THERM?',
       asked_at: one.asked_at, statements: [], citations: [] });
+  });
+
+  it('carries no sentence without a check, even one that cites nothing, nor once a selected subject is no longer readable', () => {
+    const one = turn('Who owns THERM-482?', DAY, answerOf('Who owns THERM-482?', [ticket('THERM-482', '20482')], [['Dev owns THERM-482.', [0]], ['Nothing else came up.', []]]));
+    const carried = (each: TimelineTurn, known: Parameters<typeof previousOf>[2]) => previousOf(each, 'follow_up', known, 'And since when?', { kind: 'global' }).statements.length;
+    expect([carried(one, null), carried(one, { 0: 'same' })]).toEqual([0, 2]);
+    const selected = { ...one, subject_citations: [ticket('THERM-482', '20482').cited!.citation] };
+    expect([carried(selected, { 0: 'same', 1: 'unreadable' }), carried(selected, { 0: 'same', 1: 'same' })]).toEqual([0, 1]);
   });
 
   it('sends each citation once, however many places of the answer cite it, and each sentence citing it once', () => {
@@ -382,7 +378,7 @@ describe('Ask on the timeline', () => {
     await store.ask('who owns it?');
     await flush();
     const latest = latestTurn(store)!;
-    expect(latest).toMatchObject({ text: 'who owns it?', typed: 'who owns it?', question: 'Who owns THERM-482?', follows: kept()[1]!.id, citations_complete: true });
+    expect(latest).toMatchObject({ text: 'who owns it?', typed: 'who owns it?', question: 'Who owns THERM-482?', follows: kept()[1]!.id });
     const thread = await view();
     expect(byTestId(thread(store), 'question').map(text).at(-1)).toBe('who owns it?');
     store.closeAsk();
@@ -401,8 +397,8 @@ describe('Ask on the timeline', () => {
   it.each(['before', 'after'])('checks unrelated topics when Home asks directly and saved history loads %s the question', async timing => {
     const older = turn('Who is on the review?', 2 * DAY, answerOf('Who is on the review?', [page('19')], [['Private review details.', [0]]]));
     const recent = turn('What shipped?', DAY, answerOf('What shipped?', [ticket('SHIP-4', '4')], [['The SDK shipped.', [0]]]));
-    const history = [...asThread(older), ...asThread(recent)];
-    seed(...history);
+    const history = [older, recent];
+    seedAll(...history);
     const read = timing === 'after' ? held.hold('timeline.read') : null;
     checks = items => ok({ items: items.map(item => ({ state: item.citation.kind === 'page' ? 'unreadable' : 'same' })) });
     const store = await startStore();
@@ -736,10 +732,10 @@ describe('Ask on the timeline', () => {
     expect(store.checksOf(one)).toEqual({ 2: 'unreadable' });
   });
 
-  it('leaves out a direct answer and a passage research found when they cite a source you can no longer read, on the page and in Copy', async () => {
+  it('leaves out a sentence and a passage research found when they cite a source you can no longer read, on the page and in Copy', async () => {
     const sources = [ticket('THERM-482', '20482'), followUp('itm_timeline-1')];
-    const base = answerOf('What is open on THERM?', sources, [['THERM-482, Sensor drift, is open.', [0]]]);
-    const answer: Answer = { ...base, direct: said('Yes, the trace is still open.', [1], sources),
+    const base = answerOf('What is open on THERM?', sources, [['THERM-482, Sensor drift, is open.', [0]], ['Yes, the trace is still open.', [1]]]);
+    const answer: Answer = { ...base,
       parts: [{ ...base.parts[0]!, records: [said('Confirm the trace is still open.', [1], sources)] }] };
     const one = turn('What is open on THERM?', 2 * DAY, answer);
     checks = items => ok({ items: items.map(item => ({ state: item.citation.kind === 'follow_up' ? 'unreadable' : 'same' })) });
@@ -1111,7 +1107,7 @@ describe('follow-ups, "Which one?" and Ask again (C3)', () => {
       expect(sent(1)).toMatchObject({ question: typed, previous: { purpose: 'ask_again', question: typed } });
     });
 
-    it('needs the turn, every turn back along what it followed, and every turn each of those recorded carrying to have sources, all readable; with no typed words, nothing goes', async () => {
+    it('needs the turn, every turn back along what it followed, and every turn each of those recorded carrying to have sources, all readable', async () => {
       const name = 'Who is Mina Park?';
       // A has sources. C followed it and has sources of its own.
       const a = turn('Who is on the launch?', 4 * DAY, status());
@@ -1123,30 +1119,22 @@ describe('follow-ups, "Which one?" and Ask again (C3)', () => {
       // followed A after B was asked too, and carried A alone: B, never shown to the model that wrote it, says nothing of E.
       const d = turn(resolved, DAY, status(), { text: typed, typed, follows: a.id, carried: [a.id, b.id] });
       const e = turn(resolved, DAY, status(), { text: typed, typed, follows: a.id, carried: [a.id] });
-      // An orphan followed a turn no longer kept; a legacy turn kept neither field.
+      // An orphan followed a turn no longer kept.
       const orphan = turn(resolved, DAY, status(), { text: typed, typed, follows: '00000000-0000-4000-8000-00000000ffff' });
-      const { typed: _typed, follows: _follows, ...legacy } = turn(resolved, DAY, status());
-      seed(a, c, b, d, e, orphan, legacy);
+      seed(a, c, b, d, e, orphan);
       checks = allSame;
       const store = await startStore();
-      for (const again of [b, c, d, e, orphan, legacy]) {
+      for (const again of [b, c, d, e, orphan]) {
         store.askAgain(again.id);
         await flush();
       }
-      // Every source read the same: C and E have sources throughout, along what they followed and what they carried. The
-      // legacy turn has no words to send.
+      // Every source read the same: C and E have sources throughout, along what they followed and what they carried.
       expect(calls('ask.run').map(call => call.question)).toEqual(['and her?', resolved, typed, resolved, typed]);
-      expect(store.askAgainOffered(legacy)).toBe(false);
       expect(store.askAgainOffered(c)).toBe(true);
       checks = someGone;
       store.askAgain(c.id);
       await flush();
       expect(sent(5)).toMatchObject({ question: typed, previous: { purpose: 'ask_again', question: typed } });
-      store.closeAsk();
-      store.pickSuggestion({ question: resolved, turn: legacy.id });
-      await flush();
-      await store.ask('who owns it?');
-      expect(sent(6)).not.toHaveProperty('previous');
     });
 
     it('decides on the result of the check it made itself, never another check\'s from the same moment', async () => {
@@ -1392,7 +1380,7 @@ describe('one thread on the page, each checked on its own (ADR-0049, ADR-0056)',
   it('checks a thread\'s turns when it opens, each thread on its own five minutes', async () => {
     const apolloTurn = turn('What is left in Apollo?', 20 * DAY, status(), { scope: inApollo });
     const homeTurns = Array.from({ length: 10 }, (_, at) => turn(`Home ${at}?`, (10 - at) * DAY, status()));
-    seed(...asThread(apolloTurn), ...asThread(...homeTurns));
+    seedAll(apolloTurn, ...asThread(...homeTurns));
     checks = items => ok({ items: items.map(() => ({ state: 'same' })) });
     const store = await startStore();
     await reopen(store);
@@ -1651,8 +1639,7 @@ describe('a number chosen after a check hid a source before it', () => {
       'ask.check': params => ok({ items: (params.items as unknown[]).map((_, at) => ({ state: at === 0 ? 'unreadable' : 'same' })) }),
       'ask.record': () => fail('unavailable'),
     }, () => ({ active: [apollo], archived: [] })));
-    const one: TimelineTurn = { id: '00000000-0000-4000-8000-000000000001', asked_at: new Date(NOW.getTime() - DAY).toISOString(), text: 'One?',
-      question: 'One?', scope: answer.scope, answer };
+    const one = turn('One?', DAY, answer);
     seed(one);
     const store = await startStore();
     store.pickSuggestion({ question: 'One?', turn: one.id });
@@ -1673,18 +1660,19 @@ describe('refreshing the current facts beside an earlier quote', () => {
   const live = 'Did Maya receive the pilot dates?';
   const question = 'What did I promise Maya, and did she get them?';
   const checked = () => { checks = items => ok({ items: items.map(() => ({ state: 'same' })) }); };
-  function mixed(original = question, saved = live) {
-    const first = turn(promise, DAY, status(), { scope: inApollo, authored: true });
+  function mixed() {
+    const first = turn(promise, DAY, status(), { scope: inApollo });
     const answer = answerOf(live, [ticket('THERM-482', '20482')], [['Maya was waiting on Tuesday.', [0]]], { scope: inApollo });
-    return [first, turn(original, HOUR, answer, { scope: inApollo, question: saved, authored: true, follows: first.id, recalled: [{ turn: first.id }] })] as const;
+    return [first, turn(question, HOUR, answer, { scope: inApollo, question: live, follows: first.id, recalled: [{ turn: first.id }] })] as const;
   }
-  it.each(['current', 'older'] as const)('rechecks the live question, compares the earlier fact, and preserves the local quote (%s saved format)', async version => {
+  it('rechecks the live question, compares the earlier fact, and preserves the local quote', async () => {
     checked();
-    const [first, prior] = mixed(question, version === 'current' ? live : question);
+    const [first, prior] = mixed();
     seed(first, prior);
     const store = await startStore(); await reopen(store);
     expect(askedSuggestions([prior], inApollo)[0]?.question).toBe(question);
     expect(store.askAgainOffered(prior)).toBe(true);
+    for (const unlike of [{ question }, { typed: live }, { subject_citations: [ticket('THERM-482', '20482').cited!.citation] }]) expect(store.askAgainOffered({ ...prior, ...unlike })).toBe(false);
     store.askAgain(prior.id); await flush();
     const request = calls('ask.run')[0]!;
     expect(request).toMatchObject({ question: live, previous: { purpose: 'ask_again', question: live, statements: [{ text: 'Maya was waiting on Tuesday.' }] } });
@@ -1707,15 +1695,17 @@ describe('refreshing the current facts beside an earlier quote', () => {
     store.askAgain(prior.id); await flush();
     expect(calls('ask.run').map(request => request.question)).toEqual(mode === 'own words' ? [live] : []);
   });
-  it('omits a refresh when the live wording cannot be verified or the chosen source is required', async () => {
+  it('omits a refresh when the live wording cannot be verified', async () => {
     const [first, prior] = mixed();
     seed(first, prior);
     const store = await startStore(); await reopen(store);
     expect(store.askAgainOffered(prior)).toBe(false);
     store.askAgain(prior.id); await flush();
     expect(calls('ask.run')).toEqual([]);
-    const selected = { ...prior, subject_citations: [ticket('THERM-482', '20482').cited!.citation] };
-    expect(store.askAgainOffered(selected)).toBe(false);
+    expect(store.getState().toast).toBeNull();
+    // Words the person typed need no check; the same words in a turn they did not type do.
+    const typed = { ...prior, typed: `What did I promise Maya? ${live}` };
+    expect([typed, { ...typed, authored: false }].map(each => store.askAgainOffered(each))).toEqual([true, false]);
   });
   it('stops a checked replay if access changes before the new request', async () => {
     checked();
@@ -1726,6 +1716,7 @@ describe('refreshing the current facts beside an earlier quote', () => {
     checks = items => ok({ items: items.map(() => ({ state: 'unreadable' })) });
     store.askAgain(prior.id); await flush();
     expect(calls('ask.run')).toHaveLength(0);
+    expect(store.getState().toast).toBe('The live question could not be verified.');
     expect(store.askAgainOffered(prior)).toBe(false);
     expect(kept()).toHaveLength(2);
   });

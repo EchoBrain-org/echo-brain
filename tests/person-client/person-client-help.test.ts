@@ -64,7 +64,7 @@ describe("Person client help", () => {
 
   it("documents the organization directory as a single command with no project", async () => {
     const text = await help(["directory", "--help"]);
-    expect(text).toContain("usage: echo-brain person directory [--query <text>] [--limit <1-10>] [--cursor <opaque-base64url>]");
+    expect(text).toContain("usage: echo-brain person directory [--query <text>]\n");
     expect(text).toContain("no project is needed");
     expect(text).not.toContain("--project-id");
   });

@@ -216,7 +216,6 @@ export function citedRecordV1(
     all_day: meeting.time?.all_day === true,
     ...(approved_by === undefined ? {} : { approved_by }),
     participants: Object.freeze([...new Set(meeting.participants.flatMap(({ display_name = "" }) => personCitedRecordTextV1(display_name) ?? []))]),
-    participants_more: false,
     decisions: section(decisions), actions: section(actions), rationales: section(rationales),
   });
 }

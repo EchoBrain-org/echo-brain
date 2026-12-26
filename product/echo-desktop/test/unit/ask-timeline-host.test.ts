@@ -41,8 +41,10 @@ const ticketCitation = { kind: 'ticket', tool_id: 'jira', external_scope_id: 'cl
 const cited = { citation: ticketCitation, kind: 'ticket', label: 'THERM-482 · Sensor drift', visibility: 'only_me' } as const;
 
 function turn(daysAgo = 0, extra: Partial<TimelineTurn> = {}): TimelineTurn {
+  const id = randomUUID();
   return {
-    id: randomUUID(), asked_at: new Date(NOW - daysAgo * DAY).toISOString(), text: 'what is open?', question: 'What is open on THERM?', scope: { kind: 'global' },
+    id, asked_at: new Date(NOW - daysAgo * DAY).toISOString(), text: 'what is open?', question: 'What is open on THERM?', scope: { kind: 'global' },
+    authored: true, typed: 'what is open?', follows: null, thread: id, carried: [],
     answer: {
       scope: { kind: 'global' }, outcome: 'answered',
       sources: [{ kind: 'ticket', tool_id: 'jira', label: 'THERM-482 · Sensor drift', permalink: ticketCitation.permalink, private: true, cited }],
@@ -69,17 +71,18 @@ describe('the timeline file (C5)', () => {
     expect(path).toBe(join(folder(), `${createHash('sha256').update(`${ARI.authority} ${ARI.membership_id}`).digest('hex')}.json`));
     expect(mode(folder())).toBe(0o700);
     expect(mode(path)).toBe(0o600);
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ schema_version: 1, kind: 'echo-desktop-ask-timeline-v1', turns: [first] });
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ schema_version: 2, kind: 'echo-desktop-ask-timeline-v2', turns: [first] });
     expect(readdirSync(folder())).toEqual([path.split('/').at(-1)]);
     expect(readTimeline(person, MINA)).toEqual([]);
     expect(readTimeline(person, ARI)).toEqual([first]);
   });
 
   it('binds a recall response to the messages this request actually sent and saves only local references', () => {
-    const prior = turn(1, { clarification: 'One.\nTwo.', clarification_breaks: [4] });
+    const prior = turn(1, { clarification: ['One.', 'Two.\nAnd three.'] });
     const result = (recalled: number[]) => askLine({ schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: prior.scope,
       question: 'What did I ask?', outcome: recalled.length ? 'answered' : 'not_found', parts: [], citations: [], recalled });
-    const view = (indexes: number[], messages?: string[]) => answerView(result(indexes), prior.scope, undefined, true, false, false, messages);
+    const view = (indexes: number[], messages?: string[]) => answerView(result(indexes), prior.scope, undefined,
+      { purpose: 'follow_up', question: prior.text, asked_at: prior.asked_at, statements: [], citations: [], ...(messages === undefined ? {} : { messages }) });
     expect(view([], []).recalled).toEqual([]);
     expect(view([0], ['My question']).recalled).toEqual([0]);
     expect(() => view([], undefined)).toThrow();
@@ -88,40 +91,23 @@ describe('the timeline file (C5)', () => {
     putTimeline(person, ARI, prior);
     putTimeline(person, ARI, stored);
     expect(readTimeline(person, ARI)).toEqual([prior, stored]);
-    expect(timelineTurn({ ...prior, clarification_breaks: [3] })).toBeNull();
+    for (const clarification of ['One.', [], [' '], ['One.', 7], null]) expect(timelineTurn({ ...prior, clarification })).toBeNull();
     for (const ref of [{ turn: 'missing id' }, { turn: prior.id, text: 'generated text' }, { turn: prior.id, clarification: false }]) {
       expect(timelineTurn({ ...stored, recalled: [ref] })).toBeNull();
     }
   });
 
-  it('keeps quote-only replies opaque to earlier readers while mixed replies keep their live parts', () => {
+  it('keeps a quote-only reply, a miss, a mixed reply and an answer on a selected subject as the page wrote them, through other writes', () => {
     const mixed = turn(1, { recalled: [{ turn: randomUUID() }] });
-    const quote = { ...turn(), recalled: mixed.recalled, answer: { scope: mixed.scope, outcome: 'answered' as const, sources: [], parts: [] } };
-    const miss = { ...quote, id: randomUUID(), recalled: [], answer: { ...quote.answer, outcome: 'not_found' as const } };
-    const protectedQuote = { ...quote, id: randomUUID(), subject_citations: [ticketCitation] };
-    for (const entry of [quote, miss, protectedQuote, mixed]) putTimeline(person, ARI, entry);
-    const rows = JSON.parse(readFileSync(timelinePath(person, ARI), 'utf8')).turns;
-    for (const row of rows.slice(0, 3)) {
-      expect(row.answer).not.toHaveProperty('reply'); // The previous desktop would unwrap a subject-protected reply.
-      expect(timelineEntry(row)).toBeNull();
-    }
-    expect(rows[3]).toEqual(mixed);
-    expect(readTimeline(person, ARI)).toEqual([quote, miss, protectedQuote, mixed]);
-  });
-
-  it('keeps a selected answer unreadable to the ordinary v1 row parser while preserving it through other writes', () => {
-    const first = turn(1);
-    const protectedTurn = { ...first, subject_citations: [ticketCitation], unreadable: [first.answer.sources.length] };
-    putTimeline(person, ARI, protectedTurn);
-    const path = timelinePath(person, ARI);
-    const disk = () => JSON.parse(readFileSync(path, 'utf8')).turns[0];
-    const envelope = disk();
-    expect(envelope.answer).toEqual({ subject_citations: [ticketCitation], reply: first.answer });
-    expect(timelineEntry(envelope)).toBeNull();
-    expect(readTimeline(person, ARI)).toEqual([protectedTurn]);
-    putTimeline(person, ARI, turn());
-    expect(disk()).toEqual(envelope);
-    expect(readTimeline(person, ARI)[0]).toEqual(protectedTurn);
+    const quote = turn(0, { recalled: mixed.recalled, answer: { scope: mixed.scope, outcome: 'answered', sources: [], parts: [] } });
+    const miss = turn(0, { recalled: [], answer: { ...quote.answer, outcome: 'not_found' } });
+    const selected = turn(1, { subject_citations: [ticketCitation], unreadable: [1] });
+    const entries = [quote, miss, mixed, selected];
+    for (const entry of entries) putTimeline(person, ARI, entry);
+    expect(readTimeline(person, ARI)).toEqual(entries);
+    const later = turn();
+    putTimeline(person, ARI, later);
+    expect(readTimeline(person, ARI)).toEqual([...entries, later]);
   });
 
   it('persists the selected source revision’s coordinates without its optional display label', () => {
@@ -133,7 +119,7 @@ describe('the timeline file (C5)', () => {
     expect(readTimeline(person, ARI)[0]).toMatchObject({ subject_citations: [coordinates] });
   });
 
-  it('keeps where each cited source is filed as the answer said it (ADR-0058), beside a turn kept before it said so', () => {
+  it('keeps where each cited source is filed as the answer said it (ADR-0058)', () => {
     const scope = { kind: 'global' } as const;
     const filedIn = ['prj_11111111-1111-4111-8111-111111111111', 'prj_22222222-2222-4222-8222-222222222222'];
     const recordCitation = { kind: 'approved_record', atom_id: sha('7'), record_sha256: sha('8'), policy_id: 'project-members-readable-person-v1' };
@@ -141,26 +127,29 @@ describe('the timeline file (C5)', () => {
       citations: [{ citation: recordCitation, kind: 'decision', label: 'Weekly sync', visibility: 'projects', ref: `meeting:${sha('8')}`, projects: filedIn }],
       parts: [{ question: 'What did we decide?', status: 'answered', statements: [{ text: 'Ship on Tuesday.', citation_indexes: [0], private: false }], blocks: [{ kind: 'answer', statements: [0] }] }] }), scope);
     expect(answer.sources[0]!.cited).toMatchObject({ projects: filedIn });
-    const before = turn(2);
     const filed = turn(1, { answer });
-    putTimeline(person, ARI, before);
     putTimeline(person, ARI, filed);
-    expect(readTimeline(person, ARI)).toEqual([before, filed]);
+    expect(readTimeline(person, ARI)).toEqual([filed]);
   });
 
   it('reopens unfinished questions and fills the original row even when another question finished first', () => {
     const first = turn(3), last = turn(1);
-    const pending = { id: first.id, asked_at: first.asked_at, text: first.text, scope: first.scope, follows: null };
+    const pending = { id: first.id, asked_at: first.asked_at, text: first.text, scope: first.scope, follows: null, authored: true };
     putTimeline(person, ARI, pending);
     putTimeline(person, ARI, last);
+    for (const bad of [{ authored: undefined }, { clarification: 'One.' }, { action: 'again' }, { action: 'other', follows: last.id }, { follows: 'turn-0' }, { follows: undefined },
+      { fixed: false }, { candidate: false }, { needs_clarification: false }, { thread: first.thread }, { question: first.question }]) expect(timelineEntry({ ...pending, ...bad })).toBeNull();
     putTimeline(person, ARI, { ...pending, needs_clarification: true });
     expect(readTimeline(person, ARI)).toEqual([{ ...pending, needs_clarification: true }, last]);
     expect(readTimeline(person, MINA)).toEqual([]);
-    const finished = { ...first, thread: last.id, clarification: 'The March one.' };
+    const finished = { ...first, thread: last.id, clarification: ['The March one.'] };
     putTimeline(person, ARI, finished);
     expect(readTimeline(person, ARI)).toEqual([finished, last]);
     putTimeline(person, ARI, pending);
     expect(readTimeline(person, ARI)).toEqual([finished, last]);
+    const again = { ...pending, id: randomUUID(), follows: last.id, authored: false, action: 'again' as const };
+    putTimeline(person, ARI, again);
+    expect(readTimeline(person, ARI)).toEqual([finished, last, again]);
   });
 
   it('keeps a new turn at the end and one already kept in its place, writing the file whole and leaving no temporary file', () => {
@@ -193,7 +182,7 @@ describe('the timeline file (C5)', () => {
     const marked = { ...first, unreadable: [0] };
     putTimeline(person, ARI, first);
     const path = timelinePath(person, ARI);
-    for (const text of ['not json', '[]', JSON.stringify({ schema_version: 2, kind: 'echo-desktop-ask-timeline-v1', turns: [] })]) {
+    for (const text of ['not json', '[]', JSON.stringify({ schema_version: 3, kind: 'echo-desktop-ask-timeline-v2', turns: [] })]) {
       writeFileSync(path, text, { mode: 0o600 });
       expect(() => putTimeline(person, ARI, marked, true)).toThrow();
       expect(readFileSync(path, 'utf8')).toBe(text);
@@ -213,27 +202,25 @@ describe('the timeline file (C5)', () => {
   it('leaves out a saved label that is not in form and shows its turn: a label that fails is dropped, never the answer it came with (R2)', () => {
     mkdirSync(folder(), { mode: 0o700 });
     const [first, second, third] = [turn(3), turn(2), turn(1)];
-    writeFileSync(timelinePath(person, ARI), JSON.stringify({ schema_version: 1, kind: 'echo-desktop-ask-timeline-v1',
+    writeFileSync(timelinePath(person, ARI), JSON.stringify({ schema_version: 2, kind: 'echo-desktop-ask-timeline-v2',
       turns: [{ ...first, label: 'pilot\nstart' }, { ...second, label: 7 }, { ...third, label: 'pilot: start' }] }), { mode: 0o600 });
     expect(readTimeline(person, ARI)).toEqual([first, second, { ...third, label: 'pilot: start' }]);
   });
 
-  it('keeps, on a put, the thread the file has a turn in: no write moves a turn between threads (R12); one saved before threads takes the thread the put names', () => {
-    const [named, older] = [turn(2), turn(1)];
-    putTimeline(person, ARI, { ...named, thread: named.id });
-    putTimeline(person, ARI, older);
-    putTimeline(person, ARI, { ...named, thread: older.id, unreadable: [0] });
-    expect(readTimeline(person, ARI)[0]).toEqual({ ...named, thread: named.id, unreadable: [0] });
-    putTimeline(person, ARI, { ...older, thread: older.id });
-    expect(readTimeline(person, ARI)[1]).toEqual({ ...older, thread: older.id });
+  it('keeps, on a put, the thread the file has a turn in: no write moves a turn between threads (R12)', () => {
+    const [named, other] = [turn(2), turn(1)];
+    putTimeline(person, ARI, named);
+    putTimeline(person, ARI, other);
+    putTimeline(person, ARI, { ...named, thread: other.id, unreadable: [0] });
+    expect(readTimeline(person, ARI)).toEqual([{ ...named, unreadable: [0] }, other]);
   });
 
   it('fails a put whose folder cannot be synced, and one that cannot take its name leaves the file as it was', () => {
     const [first, second] = [turn(2), turn(1)];
-    putTimeline(person, ARI, { ...first, thread: first.id });
+    putTimeline(person, ARI, first);
     const real = vi.mocked(fsyncSync).getMockImplementation()!;
     vi.mocked(fsyncSync).mockImplementationOnce(real).mockImplementationOnce(() => { throw new Error('EIO'); });
-    expect(() => putTimeline(person, ARI, { ...second, thread: second.id })).toThrow('EIO');
+    expect(() => putTimeline(person, ARI, second)).toThrow('EIO');
     vi.mocked(renameSync).mockImplementationOnce(() => { throw new Error('EIO'); });
     expect(() => putTimeline(person, ARI, turn())).toThrow('EIO');
     expect(readTimeline(person, ARI)).toHaveLength(2);
@@ -284,7 +271,8 @@ describe('the timeline file (C5)', () => {
   it('reads a file that is not a timeline file as empty, and the next put starts a new one', () => {
     mkdirSync(folder(), { mode: 0o700 });
     const path = timelinePath(person, ARI);
-    for (const text of ['not json', '[]', JSON.stringify({ schema_version: 2, kind: 'echo-desktop-ask-timeline-v1', turns: [] })]) {
+    const file = (schema_version: number, version: string) => JSON.stringify({ schema_version, kind: `echo-desktop-ask-timeline-${version}`, turns: [turn()] });
+    for (const text of ['not json', '[]', file(1, 'v1'), file(2, 'v1'), file(3, 'v2')]) {
       writeFileSync(path, text, { mode: 0o600 });
       expect(readTimeline(person, ARI)).toEqual([]);
     }
@@ -296,7 +284,7 @@ describe('the timeline file (C5)', () => {
   it.each<[string, (whole: Buffer) => Buffer]>([
     ['cut off halfway', whole => Buffer.from(whole.subarray(0, whole.length >> 1))],
     ['with one extra top-level key', whole => Buffer.from(JSON.stringify({ ...JSON.parse(whole.toString('utf8')), note: 'mine' }))],
-    ['of schema_version 2, as a newer desktop may write', whole => Buffer.from(JSON.stringify({ ...JSON.parse(whole.toString('utf8')), schema_version: 2 }))],
+    ['of schema_version 3, as a newer desktop may write', whole => Buffer.from(JSON.stringify({ ...JSON.parse(whole.toString('utf8')), schema_version: 3 }))],
     ['left empty', () => Buffer.alloc(0)],
   ])('keeps a file %s beside the new one, owner-only, before a put writes: a question never erases a history it could not read', (_damage, damage) => {
     for (const each of [turn(3), turn(2), turn(1)]) putTimeline(person, ARI, each);
@@ -312,7 +300,7 @@ describe('the timeline file (C5)', () => {
     expect(kept).toBe(join(folder(), `${createHash('sha256').update(`${ARI.authority} ${ARI.membership_id}`).digest('hex')}.unread.json`));
     expect(readFileSync(kept).equals(damaged)).toBe(true);
     expect(mode(kept)).toBe(0o600);
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ schema_version: 1, kind: 'echo-desktop-ask-timeline-v1', turns: [fresh] });
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ schema_version: 2, kind: 'echo-desktop-ask-timeline-v2', turns: [fresh] });
     expect(mode(path)).toBe(0o600);
     expect(readdirSync(folder()).sort()).toEqual([named(path), named(kept)].sort());
     expect(readTimeline(person, ARI)).toEqual([fresh]);
@@ -377,27 +365,12 @@ describe('the timeline file (C5)', () => {
     const [first, second] = [turn(3), turn(2)];
     const unshown = { ...turn(1), answer: { ...turn().answer, parts: 'many' } };
     const nameless = { ...turn(1), id: 'one' };
-    writeFileSync(path, JSON.stringify({ schema_version: 1, kind: 'echo-desktop-ask-timeline-v1', turns: [first, unshown, nameless, second, { ...second, text: 'again' }] }), { mode: 0o600 });
+    writeFileSync(path, JSON.stringify({ schema_version: 2, kind: 'echo-desktop-ask-timeline-v2', turns: [first, unshown, nameless, second, { ...second, text: 'again' }] }), { mode: 0o600 });
     expect(readTimeline(person, ARI)).toEqual([first, second]);
     const fresh = turn();
     putTimeline(person, ARI, fresh);
     expect((JSON.parse(readFileSync(path, 'utf8')) as { turns: unknown[] }).turns).toEqual([first, unshown, nameless, second, fresh]);
     expect(readTimeline(person, ARI)).toEqual([first, second, fresh]);
-  });
-
-  it('drops a turn an older desktop saved, asked in Mine or with a part without blocks (plain, or laid out by layout v1), and keeps the rest of the file', () => {
-    mkdirSync(folder(), { mode: 0o700 });
-    const path = timelinePath(person, ARI);
-    const current = turn(1);
-    const { blocks: _blocks, ...bare } = current.answer.parts[0]!;
-    for (const old of [{ ...turn(2), scope: { kind: 'mine' }, answer: { ...current.answer, scope: { kind: 'mine' } } }, { ...turn(2), answer: { ...current.answer, parts: [bare] } },
-      { ...turn(2), answer: { ...current.answer, parts: [{ ...current.answer.parts[0]!, layout: [{ kind: 'lead', statements: [0] }] }] } }]) {
-      writeFileSync(path, JSON.stringify({ schema_version: 1, kind: 'echo-desktop-ask-timeline-v1', turns: [old, current] }), { mode: 0o600 });
-      expect(readTimeline(person, ARI)).toEqual([current]);
-    }
-    const fresh = turn();
-    putTimeline(person, ARI, fresh);
-    expect((JSON.parse(readFileSync(path, 'utf8')) as { turns: TimelineTurn[] }).turns).toEqual([current, fresh]);
   });
 
   it('never uses a folder that is a link, nor reads one open to others; a put makes it owner-only again', () => {
@@ -473,11 +446,9 @@ describe('the timeline file (C5)', () => {
   });
 
   it('takes only a turn as a put writes it: a page that sends anything else is refused', () => {
-    const good = turn(0, { since: [], again_of: randomUUID(), unreadable: [0], citations_complete: true, typed: 'whats open', follows: randomUUID(), thread: randomUUID() });
+    const good = turn(0, { since: [], again_of: randomUUID(), unreadable: [0], typed: 'whats open', follows: randomUUID(), thread: randomUUID() });
     expect(timelineTurn(good)).toEqual(good);
-    // A turn an older desktop saved has no mark and names no thread (ADR-0056), and is read as it was.
-    const { citations_complete: _mark, thread: _thread, ...older } = good;
-    expect(timelineTurn(older)).toEqual(older);
+    for (const field of ['authored', 'typed', 'follows', 'thread', 'carried'] as const) expect(timelineTurn({ ...good, [field]: undefined })).toBeNull();
     for (const thread of ['thread-1', '', 7, null, { id: good.id }]) expect(timelineTurn({ ...good, thread })).toBeNull();
     const [one, two] = [randomUUID(), randomUUID()];
     for (const carried of [[], [one], [one, two]]) expect(timelineTurn({ ...good, carried })).toEqual({ ...good, carried });
@@ -492,9 +463,10 @@ describe('the timeline file (C5)', () => {
       { ...good, answer: { ...good.answer, parts: [bare] } },
       { ...good, scope: { kind: 'mine' } }, { ...good, answer: { ...good.answer, parts: [{ ...good.answer.parts[0]!, statements: [] }] } },
       { ...good, id: 'turn-1' }, { ...good, asked_at: 'yesterday' }, { ...good, scope: { kind: 'project', project_id: 'Apollo' } },
-      { ...good, again_of: 'turn-0' }, { ...good, citations_complete: false }, { ...good, citations_complete: 1 }, { ...good, typed: 7 }, { ...good, follows: 'turn-0' }, { ...good, follows: 7 },
+      { ...good, again_of: 'turn-0' }, { ...good, authored: 1 }, { ...good, typed: 7 }, { ...good, typed: ' ' }, { ...good, follows: 'turn-0' }, { ...good, follows: 7 },
       // What a check found unreadable: distinct places among the answer's own sources.
       { ...good, unreadable: [0, 0] }, { ...good, unreadable: [good.answer.sources.length] }, { ...good, unreadable: [-1] }, { ...good, unreadable: ['0'] },
+      { ...good, subject_citations: [] }, { ...good, subject_citations: [{ kind: 'ticket' }] },
       { ...good, answer: { ...good.answer, outcome: 'clarify' } }, { ...good, answer: { ...good.answer, sources: [{ kind: 'ticket', label: 'T' }] } },
       { ...good, answer: { ...good.answer, sources: [{ ...good.answer.sources[0], cited: { ...cited, citation: undefined } }] } },
       { ...good, answer: { ...good.answer, sources: [{ ...good.answer.sources[0], cited: { ...cited, citation: { ...ticketCitation, kind: 7 } } }] } },
@@ -543,10 +515,9 @@ describe('the timeline file (C5)', () => {
     const changed = (at: number, fields: Record<string, unknown>) => ({ ...arranged, answer: { ...arranged.answer, parts: [{ ...part,
       blocks: blocks.map((block, place) => place === at ? { ...block, ...fields } : block) }] } });
     expect(timelineTurn(changed(4, { ordered: false }))).not.toBeNull();
-    expect(timelineTurn(changed(0, { kind: 'lead' }))).not.toBeNull();
     expect(timelineTurn(changed(3, { entity: 'meeting' }))).not.toBeNull();
     for (const bad of [
-      changed(0, { kind: 7 }), changed(0, { statements: [10] }), changed(5, { title: 7 }), changed(4, { ordered: 'yes' }),
+      changed(0, { kind: 'lead' }), changed(0, { kind: 7 }), changed(0, { statements: [10] }), changed(5, { title: 7 }), changed(4, { ordered: 'yes' }),
       changed(1, { rows: [{ cells: 'THERM-52', citation_indexes: [4] }] }),
       // An event, a fact and a quote are each one sentence: the page reads them by its place.
       changed(2, { events: [timeline.events[0]] }), changed(2, { events: [timeline.events[0], { text: 'No day.' }] }),
@@ -602,7 +573,7 @@ describe('what the page sends with an Ask and a check', () => {
   it('sends a long natural-language question on two lines whole, as the person typed it', () => {
     const question = 'Can you summarize what the hardware and firmware teams decided about the thermal fix, who owns each follow-up, '
       + "what's still blocked on supplier samples, and what changed since last Tuesday's review?\nAnd which of those are due before Friday's build review?";
-    expect(askArgv(askText(` ${question} `), { kind: 'global' })).toEqual(['ask', `--question=${question}`, '--progress', '--research-clarification', '--labels', '--places']);
+    expect(askArgv(askText(` ${question} `), { kind: 'global' })).toEqual(['ask', `--question=${question}`, '--progress', '--research-clarification']);
   });
 
   it('waits on liveness: an Ask\'s silence outlasts the client\'s own 40 s stall and two session refreshes; a cited passage its 15 s read and 15 s session', () => {
@@ -613,7 +584,7 @@ describe('what the page sends with an Ask and a check', () => {
 
   it('carries the earlier turn as the client takes it, only on an Ask that has one', () => {
     expect(askArgv('Who owns it?', { kind: 'global' })).not.toContainEqual(expect.stringMatching(/^--previous=/u));
-    expect(askArgv('Who owns it?', { kind: 'global' }, previous).at(-3)).toBe(`--previous=${JSON.stringify(previous)}`);
+    expect(askArgv('Who owns it?', { kind: 'global' }, previous).at(-1)).toBe(`--previous=${JSON.stringify(previous)}`);
   });
 
   it('takes an earlier turn only within C3\'s bounds', () => {
@@ -639,9 +610,9 @@ describe('what the page sends with an Ask and a check', () => {
     const thread = { questions: ['When does Apollo launch?', 'did that change?'], asked_at: '2026-10-24T09:00:00.000Z' };
     const earlier = { question: 'When does Apollo launch?', asked_at: '2026-10-20T09:00:00.000Z', statements: [], citations: [] };
     expect(askArgv('Who owns it?', { kind: 'global' }, previous)).not.toContainEqual(expect.stringMatching(/^--threads=/u));
-    expect(askArgv('Who owns it?', { kind: 'global' }, previous, [thread]).slice(-4, -2)).toEqual([`--previous=${JSON.stringify(previous)}`, `--threads=${JSON.stringify([thread])}`]);
-    expect(askArgv('Who owns it?', { kind: 'project', project_id: 'prj_11111111-1111-4111-8111-111111111111' }, undefined, [thread]).at(-3)).toBe(`--threads=${JSON.stringify([thread])}`);
-    expect(askArgv('Who owns it?', { kind: 'global' }, previous, []).at(-3)).toBe('--threads=[]');
+    expect(askArgv('Who owns it?', { kind: 'global' }, previous, [thread]).slice(-2)).toEqual([`--previous=${JSON.stringify(previous)}`, `--threads=${JSON.stringify([thread])}`]);
+    expect(askArgv('Who owns it?', { kind: 'project', project_id: 'prj_11111111-1111-4111-8111-111111111111' }, undefined, [thread]).at(-1)).toBe(`--threads=${JSON.stringify([thread])}`);
+    expect(askArgv('Who owns it?', { kind: 'global' }, previous, []).at(-1)).toBe('--threads=[]');
     const many = Array.from({ length: 300 }, () => ({ ...thread, questions: Array.from({ length: 20 }, (_, at) => `Question ${at}?`) }));
     for (const [threads, sentWith] of [[[thread], undefined], [[thread], { ...previous, earlier: [earlier] }], [many, previous], [[], previous], [[], undefined]] as const) {
       expect(askThreads(threads, 'Who owns it?', sentWith)).toEqual(threads);

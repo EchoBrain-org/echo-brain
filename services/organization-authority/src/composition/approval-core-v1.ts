@@ -1,9 +1,7 @@
 import Database from 'better-sqlite3';
 import { annotateCoreRuntimeV1, coreRuntimeIdentityV1, observeCoreRuntimeSyncV1 } from '@echo-brain/organization-authority-kernel/shared/core-runtime-observation-v1';
 import { canonicalJson, canonicalSha256, type Sha256Digest } from '@echo-brain/federation-protocol';
-import {
-  APPROVAL_DECISION_SNAPSHOT_SURFACE_V1, isApprovalOwnerTextV1, isApprovalSignalIdV1, validateApprovedDecisionSnapshotV2,
-} from '@echo-brain/organization-protocol';
+import { isApprovalOwnerTextV1, isApprovalSignalIdV1, validateApprovedDecisionSnapshotV2 } from '@echo-brain/organization-protocol';
 import { validateProjectIdV1 } from '@echo-brain/organization-api';
 import type { DecisionBrief, DecisionSet, MeetingDocument } from '@echo-brain/organization-processing/core';
 import type { ApprovalWorkflowContextV1, ApprovalWorkflowProcessingV1 } from '@echo-brain/organization-processing/ports/approval-workflow-bundle-v1';
@@ -18,8 +16,6 @@ export {
   approvalDecisionReceiptJsonV1, createApprovalPublisherV1,
   type ApprovalDecisionReceiptV1, type AfterApprovedRecordEventV1, type AfterApprovedRecordHookV1,
 } from './approval-publisher-v1.js';
-
-export const APPROVAL_SNAPSHOT_SURFACE_V1 = APPROVAL_DECISION_SNAPSHOT_SURFACE_V1;
 
 export type ApprovalSurfaceV1 = 'desktop' | 'slack';
 export interface ApprovalActorV1 { readonly organization_id: string; readonly principal_id: string; readonly membership_id: string }
@@ -110,6 +106,7 @@ const SLACK_COMMAND_ID = /^slack:[A-Za-z0-9._:-]+$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const REQUEST_KEYS = ['action', 'approval_id', 'command_id', 'owners', 'routes', 'snapshot_sha256'];
+const STALE = new Error('the proposal changed inside its decision');
 
 function denied(): never { throw new AuthorityOperationError('unauthorized', 'Meeting review is not available'); }
 function invalid(message = 'Invalid meeting review'): never { throw new AuthorityOperationError('invalid_request', message); }
@@ -287,11 +284,8 @@ export async function createApprovalCoreV1(database: Database.Database, context:
       // Built from the stored extraction, so stage and reconcile produce the same bytes.
       const { meeting, decisions } = frozen;
       const brief = withoutProposedOwnersV1(compileDecisionBrief(`brief:${approval_id}`, meeting, decisions));
-      const payload = { brief, source: { adapter_id: meeting.provenance.source.adapter_id, instance_id: meeting.provenance.source.instance_id, external_id: meeting.provenance.external_id },
-        alternatives: [], links: null, reviewed_at: decisions.generated_at, surface: APPROVAL_SNAPSHOT_SURFACE_V1 };
-      const snapshot = { schema_version: 2, kind: 'echo-approved-decision-snapshot-v2', approval_id,
-        staged_content_sha256: canonicalSha256({ meeting, decisions }), final_content_sha256: canonicalSha256(payload),
-        payload_contract_id: 'organization-record-approval-payload-v1', approved_payload: payload };
+      const payload = { brief, source: { adapter_id: meeting.provenance.source.adapter_id, instance_id: meeting.provenance.source.instance_id, external_id: meeting.provenance.external_id } };
+      const snapshot = { schema_version: 2, kind: 'echo-approved-decision-snapshot-v2', approval_id, approved_payload: payload };
       // A snapshot the record codec would refuse never reaches a person.
       validateApprovedDecisionSnapshotV2(snapshot);
       const suggested = [...new Set(options.suggestions(row.source_key, meeting.provenance.external_id))];
@@ -380,20 +374,22 @@ export async function createApprovalCoreV1(database: Database.Database, context:
         const body: ApprovalDecisionBodyV1 = { request: req, surface, actor: first.actor, evidence: first.evidence, transcript_source, decided_at };
         const second = checkAuthorization(surface, organizationId, authorize());
         if (canonicalJson(second) !== canonicalJson(first)) throw new AuthorityOperationError('stale_access_state', 'Approval access changed');
+        const held = database.prepare("SELECT 1 FROM authority_live_approval_outbox_v2 WHERE approval_id=? AND state='staged' AND approved_snapshot_sha256=?")
+          .get(req.approval_id, req.snapshot_sha256);
+        // Thrown, because a return would commit whatever changed the proposal inside this transaction.
+        if (held === undefined) throw STALE;
         database.prepare('INSERT INTO authority_approval_decisions_v1 (approval_id, command_id, surface, action, body_json) VALUES (?,?,?,?,?)')
           .run(req.approval_id, req.command_id, surface, req.action, canonicalJson(body));
         return { kind: 'decided', status: req.action === 'approve' ? 'publishing' : 'rejected', surface };
       }).immediate();
     } catch (error) {
+      if (error === STALE) return { kind: 'stale' };
       if (!(error instanceof Database.SqliteError)) throw error;
       if (error.message.includes('authority_approval_decisions_v1.approval_id')) {
         const answered = answer(surface, req, existing(req.approval_id, req.command_id));
         if (answered !== undefined) return answered;
       }
       if (error.message.includes('authority_approval_decisions_v1.command_id')) invalid('Command id was already used for another meeting review');
-      if (error.message.includes('needs its staged proposal')) return { kind: 'stale' };
-      if (error.message.includes('needs the active reviewer')) denied();
-      if (error.message.includes('approval decision routes are invalid')) invalid();
       if (error.message.includes('audience needs active project membership')) throw new AuthorityOperationError('unauthorized', 'A chosen project is not available');
       throw error;
     }

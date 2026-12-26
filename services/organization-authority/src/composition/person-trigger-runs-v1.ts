@@ -8,7 +8,7 @@ import { AGENTIC_TRIGGER_DEFINITIONS_V1 } from '@echo-brain/organization-authori
 import { impactCardLineV1, impactItemKeyV1, refreshImpactCardV1, storableImpactCardV1, type FreshImpactItemV1, type StoredImpactCardV1 } from '@echo-brain/organization-authority-kernel/answer-composition/renderers/impact-card-storage-v1';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
-import { SqliteTriggerRunsV1, TRIGGER_RUN_ATTEMPTS_MAX_V1, triggerRunStateAtV1, type ApprovalActorV1, type TriggerRunRowV1 } from '../adapters/persistence/sqlite/trigger-runs-v1.js';
+import { SqliteTriggerRunsV1, TRIGGER_RUN_ATTEMPTS_MAX_V1, type ApprovalActorV1, type TriggerRunRowV1 } from '../adapters/persistence/sqlite/trigger-runs-v1.js';
 import type { ImpactItemDraftV1, SqliteImpactItemsV1 } from '../adapters/persistence/sqlite/impact-items-v1.js';
 import type { TicketOwnerAccountsV1 } from '../application/ports/ticket-owner-accounts-v1.js';
 import { matchImpactOwnersV1, type ImpactOwnerCandidateV1, type ImpactOwnerPeopleV1 } from './impact-owner-matching-v1.js';
@@ -42,13 +42,9 @@ interface CreatePersonTriggerRunsV1Options {
   readonly bind_options: BoundOptions;
   readonly live_sources?: BoundOptions['live_sources'];
   readonly research: (input: { readonly desk: Desk; readonly context: AgenticAskAuditRequestContextV1 }) => RunResearch;
-  readonly lease_ms?: number;
   readonly max_running?: number;
-  readonly now?: () => Date;
 }
 
-/** Liveness, not a whole-run clock: every desk read renews it. */
-const LEASE_MS = 600_000;
 const MAX_RUNNING = 4;
 const actorOf = (value: PersonAccessAuthorization): ApprovalActorV1 => ({ organization_id: value.organization_id, principal_id: value.principal_id, membership_id: value.membership_id });
 const sameActor = (left: ApprovalActorV1, right: ApprovalActorV1) => left.organization_id === right.organization_id && left.principal_id === right.principal_id && left.membership_id === right.membership_id;
@@ -98,11 +94,8 @@ type PersonTriggerRunsApplicationV1 = Pick<PersonTriggerRunsHttpApplicationV1, '
 const IDLE: PersonRunsResultsV1['next'] = Object.freeze({ state: 'idle' });
 
 export function createPersonTriggerRunsV1(options: CreatePersonTriggerRunsV1Options): PersonTriggerRunsApplicationV1 {
-  const lease = options.lease_ms ?? LEASE_MS;
   const maxRunning = options.max_running ?? MAX_RUNNING;
-  const now = options.now ?? (() => new Date());
   const controllers = new Set<AbortController>();
-  let closing = false;
   const compatible = taskLiveSourcesV1(options.live_sources);
   const context = (authorization: PersonAccessAuthorization): AgenticAskAuditRequestContextV1 => ({
     authority_id: options.bind_options.authority_id, organization_id: authorization.organization_id, state_lineage_id: options.bind_options.state_lineage_id,
@@ -172,39 +165,32 @@ export function createPersonTriggerRunsV1(options: CreatePersonTriggerRunsV1Opti
     return { result: value, ...(drafts.length === 0 ? {} : { writes: (transaction: Database.Database) => options.items.insertForRun(transaction, row, drafts) }) };
   };
   const authenticates = (token: string) => { try { options.sessions.authenticateAccess({ access_token: token }); return true; } catch { return false; } };
-  const launch = (row: TriggerRunRowV1, token: string, authorization: PersonAccessAuthorization, lease_token: string) => {
+  const launch = (row: TriggerRunRowV1, token: string, authorization: PersonAccessAuthorization) => {
     const controller = new AbortController(); controllers.add(controller);
-    const renewing = (desk: Desk): Desk => new Proxy(desk, { get(target, key, receiver) {
-      const value: unknown = Reflect.get(target, key, receiver);
-      return typeof value !== 'function' ? value : (...args: unknown[]) => {
-        if (!options.runs.renew(row.run_id, lease_token, lease)) controller.abort();
-        return (value as (...values: unknown[]) => unknown).apply(target, args);
-      };
-    } });
     const attemptId = randomUUID();
     void observePersonResearchV1({ trigger: row.trigger, run_id: row.run_id, event_id: row.event_ref, attempt_id: attemptId, detached: true }, async () => {
       try {
         const requestContext = { ...context(authorization), request_id: `${row.run_id}_${attemptId}` };
         const research = async (scope: DeskScope, exclude?: PersonEvidenceDeskExclusionsV1): Promise<RunResearch> => {
-          const desk = renewing(await options.bindDesk(options.bind_options, compatible, { access_token: token, scope, signal: controller.signal, ...(exclude === undefined ? {} : { exclude }) }, requestContext));
+          const desk = await options.bindDesk(options.bind_options, compatible, { access_token: token, scope, signal: controller.signal, ...(exclude === undefined ? {} : { exclude }) }, requestContext);
           return options.research({ desk, context: requestContext });
         };
         const output = await checkImpact(row, token, research, controller.signal);
         const digest = canonicalSha256(output.result);
-        const persisted = options.runs.finish(row.run_id, lease_token, { json: canonicalJson(output.result), sha256: digest }, output.writes);
-        observeCoreRuntimeDiagnosticV1({ kind: 'lifecycle', stage: 'persistence', event: persisted ? 'succeeded' : 'skipped', data: { run_id: row.run_id, output_sha256: digest } });
-        annotateCoreRuntimeV1({ result: persisted ? currentCoreRuntimeDetailV1()?.result ?? 'completed' : 'competing_action', output_id: coreRuntimeIdentityV1('research-output', digest) });
-        if (!persisted) throw new AuthorityOperationError('conflict', 'The research attempt no longer owns its run');
+        options.runs.finish(row.run_id, { json: canonicalJson(output.result), sha256: digest }, output.writes);
+        observeCoreRuntimeDiagnosticV1({ kind: 'lifecycle', stage: 'persistence', event: 'succeeded', data: { run_id: row.run_id, output_sha256: digest } });
+        annotateCoreRuntimeV1({ result: currentCoreRuntimeDetailV1()?.result ?? 'completed', output_id: coreRuntimeIdentityV1('research-output', digest) });
       } catch (error) {
-        if (closing && controller.signal.aborted) throw error;
+        // Aborted only by `close`: the run stays running, and the next start-up queues it again.
+        if (controller.signal.aborted) throw error;
         // A new start checks access before any model call, bounding paid attempts when authentication keeps failing.
         const rotated = error instanceof AuthorityOperationError && error.code === 'unauthorized' && !authenticates(token)
           && options.people.isActiveMember(row.actor.organization_id, row.actor.membership_id);
-        if (error instanceof PersonRecordSearchIndexLagV1 || rotated) options.runs.release(row.run_id, lease_token, { counted: false });
-        else if (error instanceof AuthorityOperationError && (error.code === 'unauthorized' || error.code === 'stale_access_state' || error.code === 'not_found')) options.runs.fail(row.run_id, lease_token, 'no_access');
-        else if (controller.signal.aborted || error instanceof AgenticAskStalledErrorV1) options.runs.release(row.run_id, lease_token, { counted: true, exhausted: 'timed_out' });
-        else if (unavailable(error)) options.runs.release(row.run_id, lease_token, { counted: true, exhausted: 'unavailable' });
-        else options.runs.fail(row.run_id, lease_token, 'research_failed');
+        if (error instanceof PersonRecordSearchIndexLagV1 || rotated) options.runs.release(row.run_id, { counted: false });
+        else if (error instanceof AuthorityOperationError && (error.code === 'unauthorized' || error.code === 'stale_access_state' || error.code === 'not_found')) options.runs.fail(row.run_id, 'no_access');
+        else if (error instanceof AgenticAskStalledErrorV1) options.runs.release(row.run_id, { counted: true, exhausted: 'timed_out' });
+        else if (unavailable(error)) options.runs.release(row.run_id, { counted: true, exhausted: 'unavailable' });
+        else options.runs.fail(row.run_id, 'research_failed');
         throw error;
       } finally { controllers.delete(controller); }
     }).catch(() => undefined); // The durable run owns the terminal result.
@@ -213,20 +199,19 @@ export function createPersonTriggerRunsV1(options: CreatePersonTriggerRunsV1Opti
   const startRow = (authorization: PersonAccessAuthorization, token: string, run_id: string): PersonRunsResultsV1['start'] => {
     const actor = actorOf(authorization);
     const queued = options.runs.read(actor, run_id);
-    if (queued !== undefined && triggerRunStateAtV1(queued, now().toISOString()) === 'pending' && options.records.recordIndexLags?.() === true) {
+    if (queued?.state === 'pending' && options.records.recordIndexLags?.() === true) {
       return Object.freeze({ state: 'pending' as const });
     }
-    const claim = options.runs.claim(actor, run_id, lease, () => controllers.size < maxRunning);
-    if (claim.kind !== 'claimed') { if (claim.kind === 'not_found') throw new AuthorityOperationError('not_found', 'run is not available'); return Object.freeze({ state: claim.kind }); }
+    const claim = options.runs.claim(actor, run_id, () => controllers.size < maxRunning);
+    if (claim !== 'claimed') { if (claim === 'not_found') throw new AuthorityOperationError('not_found', 'run is not available'); return Object.freeze({ state: claim }); }
     const row = options.runs.read(actor, run_id); if (row === undefined) throw new AuthorityOperationError('not_found', 'run is not available');
-    launch(row, token, authorization, claim.lease_token); return Object.freeze({ state: 'running' as const });
+    launch(row, token, authorization); return Object.freeze({ state: 'running' as const });
   };
   return Object.freeze({
     async list(input: Parameters<PersonTriggerRunsHttpApplicationV1['list']>[0]) {
       input.signal?.throwIfAborted(); const actor = actorOf(options.sessions.authenticateAccess({ access_token: input.access_token }));
       const rows = options.runs.list(actor);
-      const at = now().toISOString();
-      return Object.freeze({ runs: Object.freeze(rows.map(row => Object.freeze({ run_id: row.run_id, trigger: row.trigger, event_ref: row.event_ref, state: triggerRunStateAtV1(row, at), error_code: row.error_code, created_at: row.created_at, updated_at: row.updated_at }))) });
+      return Object.freeze({ runs: Object.freeze(rows.map(row => Object.freeze({ run_id: row.run_id, trigger: row.trigger, event_ref: row.event_ref, state: row.state, error_code: row.error_code, created_at: row.created_at, updated_at: row.updated_at }))) });
     },
     async start(input: Parameters<PersonTriggerRunsHttpApplicationV1['start']>[0]) {
       input.signal?.throwIfAborted(); const authorization = options.sessions.authenticateAccess({ access_token: input.access_token });
@@ -272,6 +257,6 @@ export function createPersonTriggerRunsV1(options: CreatePersonTriggerRunsV1Opti
         return Object.freeze({ card: refreshed.card, checked_at: row.updated_at, hidden: refreshed.hidden });
       });
     },
-    close() { closing = true; for (const controller of controllers) controller.abort(); },
+    close() { for (const controller of controllers) controller.abort(); },
   });
 }

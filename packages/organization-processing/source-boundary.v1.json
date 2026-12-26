@@ -25,8 +25,7 @@
       ],
       "allowed_workspace_packages": [
         "@echo-brain/organization-authority-kernel",
-        "@echo-brain/federation-protocol",
-        "@echo-brain/organization-control-plane"
+        "@echo-brain/federation-protocol"
       ],
       "allowed_external_packages": [
         "better-sqlite3"
@@ -54,9 +53,7 @@
       "allowed_imports": [
         "packages/organization-processing/src/core/**"
       ],
-      "allowed_workspace_packages": [
-        "@echo-brain/organization-authority-kernel"
-      ],
+      "allowed_workspace_packages": [],
       "allowed_external_packages": [],
       "allowed_node_builtins": [
         "crypto"

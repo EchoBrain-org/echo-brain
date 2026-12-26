@@ -6,10 +6,10 @@ import { OrganizationRecordAppenderV4 } from '@echo-brain/organization-record/or
 import {
   buildReadableSearchGenerationV1,
   RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2,
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_LEXICAL_BASELINE,
   readableSearchPlaneBaselineSha256,
   warmReadableSearchActiveGenerationV1,
   type BuildReadableSearchGenerationV1Input,
@@ -74,7 +74,7 @@ function atom(input: { readonly record_sha256: Sha256Digest; readonly envelope_s
 }
 
 function generation(state_directory: string, atoms: readonly ReadableSearchAtomV1[]): BuildReadableSearchGenerationV1Input {
-  const plane = (role: string, baseline: Parameters<typeof readableSearchPlaneBaselineSha256>[0], database_schema_version: 1 | 2 | 3) => {
+  const plane = (role: string, baseline: Parameters<typeof readableSearchPlaneBaselineSha256>[0], database_schema_version: 1 | 2 | 4) => {
     const schema_sha256 = readableSearchPlaneBaselineSha256(baseline);
     const manifest_json = canonicalJson({ schema_version: 1, kind: 'echo-state-lineage-database-manifest-v1', role, ...COORDINATES, database_schema_version, schema_sha256, created_at: '2026-09-27T00:00:00.000Z', creating_artifact_revision: 'test' });
     return { database_schema_version, schema_sha256, manifest_json, manifest_sha256: sha256Digest(manifest_json) };
@@ -82,8 +82,8 @@ function generation(state_directory: string, atoms: readonly ReadableSearchAtomV
   return {
     state_directory,
     lineage: { ...COORDINATES, planes: {
-      facts: plane('retrieval-facts', READABLE_SEARCH_FACTS_BASELINE_V3, READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3),
-      content: plane('retrieval-content', READABLE_SEARCH_CONTENT_BASELINE_V2, 2), lexical: plane('retrieval-lexical', READABLE_SEARCH_LEXICAL_BASELINE_V2, 2),
+      facts: plane('retrieval-facts', READABLE_SEARCH_FACTS_BASELINE, READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION),
+      content: plane('retrieval-content', READABLE_SEARCH_CONTENT_BASELINE, 2), lexical: plane('retrieval-lexical', READABLE_SEARCH_LEXICAL_BASELINE, 2),
     } },
     exact_head: { ...COORDINATES, position: 1, record_sha256: atoms[0]!.record_sha256 },
     retrieval_contract_sha256: RETRIEVAL_CONTRACT, restricted_reviewer_policy_contract_sha256: sha256Digest('restricted-policy'),
@@ -687,8 +687,8 @@ describe('Person evidence desk: scopes and dates (ADR-0024)', () => {
   it('says where each record is filed: the asker\'s own projects, never another, and none on one only its approver reads (ADR-0058)', async () => {
     const w = await meetingWorld();
     closers.push(w.close);
-    const filed = async (token: 'emp_a' | 'owner', reads = true) => {
-      const desk = createPersonEvidenceDeskV1({ access_token: token, scope: { kind: 'project', project_id: SHARED }, reach: 'everything', ...(reads ? { places: true as const } : {}), originals: emptyOriginals(), records: w.route() });
+    const filed = async (token: 'emp_a' | 'owner') => {
+      const desk = createPersonEvidenceDeskV1({ access_token: token, scope: { kind: 'project', project_id: SHARED }, reach: 'everything', originals: emptyOriginals(), records: w.route() });
       const items = [...(await desk.list({ source: 'meeting' })).items, ...(await desk.search({ query: 'Decision' })).items];
       const r3 = items.find((item) => item.citation.kind === 'approved_record' && item.citation.record_sha256 === w.digest('r3'))!;
       items.push(...(await desk.openCitation({ citation: r3.citation as PersonAnswerCitationV3 })).items);
@@ -709,7 +709,6 @@ describe('Person evidence desk: scopes and dates (ADR-0024)', () => {
     expect(owner.has(`${w.digest('r2')} approver_only`)).toBe(true);
     expect(owner.get(`${w.digest('r2')} approver_only`)).toBeUndefined();
     expect(owner.get(`${w.digest('r3')} projects`)).toEqual([SHARED]);
-    expect([...(await filed('emp_a', false)).values()].every((projects) => projects === undefined)).toBe(true);
   });
 });
 

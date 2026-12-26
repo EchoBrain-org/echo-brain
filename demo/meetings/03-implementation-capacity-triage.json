@@ -2,8 +2,6 @@
   "schema_version": 1,
   "id": "synthetic-demo-northstar-implementation-capacity-2026-08-28",
   "title": "Implementation capacity triage",
-  "description": "Working session to align the Echo implementation plan, customer language, and readiness gates.",
-  "lifecycle": "completed",
   "provenance": {
     "source": {
       "kind": "meeting-source",
@@ -32,29 +30,6 @@
     "timezone": "America/Los_Angeles",
     "all_day": false
   },
-  "capture": {
-    "state": "complete",
-    "components": [
-      { "kind": "metadata", "state": "available" },
-      { "kind": "participants", "state": "available" },
-      {
-        "kind": "summary",
-        "state": "available",
-        "metadata": { "provider": "synthetic-source-ai" }
-      },
-      {
-        "kind": "transcript",
-        "state": "available",
-        "metadata": { "turn_count": 14 }
-      },
-      {
-        "kind": "artifacts",
-        "state": "empty",
-        "reason": "No attachments were shared for this working session."
-      }
-    ],
-    "warnings": []
-  },
   "participants": [
     {
       "id": "zhen",
@@ -63,12 +38,7 @@
         { "kind": "email", "value": "owner@example.test" },
         { "kind": "source", "value": "demo-user-zhen" }
       ],
-      "roles": ["organizer", "host", "attendee", "speaker"],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": { "name": "ECHO", "domain": "echo.example.test" },
-      "is_external": false,
-      "metadata": { "title": "Program Lead" }
+      "roles": ["organizer", "host", "attendee", "speaker"]
     },
     {
       "id": "vera-kim",
@@ -77,12 +47,7 @@
         { "kind": "email", "value": "vera.kim@echo.example.test" },
         { "kind": "source", "value": "demo-user-vera-kim" }
       ],
-      "roles": ["attendee", "speaker"],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": { "name": "ECHO", "domain": "echo.example.test" },
-      "is_external": false,
-      "metadata": { "title": "VP Customer Success" }
+      "roles": ["attendee", "speaker"]
     },
     {
       "id": "imani-cole",
@@ -91,12 +56,7 @@
         { "kind": "email", "value": "imani.cole@echo.example.test" },
         { "kind": "source", "value": "demo-user-imani-cole" }
       ],
-      "roles": ["attendee", "speaker"],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": { "name": "ECHO", "domain": "echo.example.test" },
-      "is_external": false,
-      "metadata": { "title": "Implementation Lead" }
+      "roles": ["attendee", "speaker"]
     },
     {
       "id": "colin-ellis",
@@ -105,12 +65,7 @@
         { "kind": "email", "value": "colin.ellis@echo.example.test" },
         { "kind": "source", "value": "demo-user-colin-ellis" }
       ],
-      "roles": ["attendee", "speaker"],
-      "response_status": "accepted",
-      "attendance": "attended",
-      "organization": { "name": "ECHO", "domain": "echo.example.test" },
-      "is_external": false,
-      "metadata": { "title": "Account Executive" }
+      "roles": ["attendee", "speaker"]
     }
   ],
   "content": [
@@ -334,64 +289,5 @@
       "origin": "imported",
       "source_external_id": "demo-northstar-rollout-03-turn-14"
     }
-  ],
-  "artifacts": [],
-  "context": {
-    "owner_participant_id": "zhen",
-    "calendar": {
-      "event_id": "synthetic-calendar-event-northstar-implementation-capacity-2026-08-28",
-      "organizer_participant_id": "zhen"
-    },
-    "location": {
-      "kind": "virtual",
-      "name": "Video conference",
-      "join_reference": "synthetic-video-room-northstar-implementation-capacity"
-    },
-    "scopes": [
-      { "kind": "customer", "value": "Echo", "origin": "source" },
-      { "kind": "project", "value": "Echo rollout", "origin": "adapter_config" },
-      { "kind": "team", "value": "Customer Success", "origin": "source" }
-    ],
-    "labels": ["synthetic", "customer-demo", "northstar", "implementation"],
-    "language": "en",
-    "meeting_type": "working_session",
-    "metadata": {
-      "synthetic": true
-    }
-  },
-  "governance": {
-    "sensitivity": "internal",
-    "consent": [
-      {
-        "purpose": "recording",
-        "status": "granted",
-        "recorded_at": "2026-08-28T16:00:00.000Z",
-        "source_reference": "synthetic-meeting-consent"
-      },
-      {
-        "purpose": "transcription",
-        "status": "granted",
-        "recorded_at": "2026-08-28T16:00:00.000Z",
-        "source_reference": "synthetic-meeting-consent"
-      },
-      {
-        "purpose": "analysis",
-        "status": "granted",
-        "recorded_at": "2026-08-28T16:00:00.000Z",
-        "source_reference": "synthetic-meeting-consent"
-      },
-      {
-        "purpose": "distribution",
-        "status": "granted",
-        "recorded_at": "2026-08-28T16:00:00.000Z",
-        "source_reference": "synthetic-meeting-consent"
-      }
-    ],
-    "retention_until": "2027-08-28T16:34:00.000Z",
-    "redaction_state": "none",
-    "metadata": {
-      "synthetic": true,
-      "not_a_real_meeting": true
-    }
-  }
+  ]
 }

@@ -2,7 +2,7 @@ import { validateDocumentReviewRequestV1, validateDocumentReviewResultV1 } from 
 import {
   PERSON_UPDATE_REQUEST_MAX_BYTES_V1, validatePersonChangesV1, validatePersonDocumentIdV1, validatePersonItemRefV1, validatePersonMeetingRequestV2,
   validatePersonMeetingResultV2, validatePersonRunsRequestV1, validatePersonRunsResultV1, validatePersonUpdateRequestId, validatePersonUploadContextId, validateProjectIdV1,
-  validatePersonReviewRequestV1,
+  validatePersonReviewRequestV1, validatePersonToolChoicesRequestV1, validatePersonToolProjectSetV1,
 } from '@echo-brain/organization-api';
 // The only process that reads the session or holds a token: what it posts back is a token-free view model or a failure code.
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -15,14 +15,14 @@ import {
 } from '../shared/protocol.js';
 import { sameFolder } from '../shared/folders.js';
 import { askText } from '../shared/query.js';
-import { askArgv, askCheckArgv, askCheckRequest, askContext, askLabels, askProgressLines, askRecordArgv, askSourceArgv, silence } from './ask.js';
+import { askArgv, askCheckArgv, askCheckRequest, askContext, askProgressLines, askRecordArgv, askSourceArgv, silence } from './ask.js';
 import { jsonLines, lastJson, runCli, type CliRun, type PersonCli } from './cli.js';
 import { lost, pinRefusal, refreshStops } from './session.js';
 import { deleteOtherTimelines, deleteTimeline, putTimeline, readTimeline, timelineEntry } from './timeline.js';
 import {
   abandonView, answerView, askCheckView, changeView, createdView, directoryView, employeesView, evidenceView, failureView, homeView, invitationView, listView,
-  membersView, noteTitle, openItemsView, openItemView, openView, projectJiraMappingView, projectConfluenceMappingView, confluenceSpacesView, projectGranolaMappingView, granolaFoldersView, projectPageView, projectView,
-  projectActivityView, receiptView, recordRead, recordView, reviewsView, revokedView, savedOriginalView, statusView, toolAttemptStatusView, toolAttemptView, toolsView, TOOL_ATTEMPT_ID, TOOL_ID, unwrap, ViewError, writeStatusView,
+  membersView, noteTitle, openItemsView, openItemView, openView, projectListView, projectToolView, projectView,
+  projectActivityView, receiptView, recordRead, recordView, reviewsView, revokedView, savedOriginalView, statusView, toolAttemptStatusView, toolAttemptView, toolChoicesView, toolsView, TOOL_ATTEMPT_ID, TOOL_ID, unwrap, ViewError, writeStatusView,
 } from './views.js';
 
 interface ParentPort {
@@ -93,7 +93,6 @@ const LOCAL: ReadonlySet<HostMethodName> = new Set<HostMethodName>(['app.status'
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const MEMBERSHIP_ID = new RegExp(`^mem_${UUID}$`);
 const ASK_CANCEL_ID = new RegExp(`^${UUID}$`);
-const CURSOR = /^[A-Za-z0-9_-]{1,1024}$/;
 /** A list's or an opened item's cursor, as person list and open write one. */
 const REF_CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
 const inFlight = new Set<string>();
@@ -114,6 +113,8 @@ function employeeText(value: unknown, maximum = Number.POSITIVE_INFINITY): value
 function valid(validate: (value: unknown) => unknown, value: unknown): boolean {
   try { validate(value); return true; } catch { return false; }
 }
+
+function toolId(value: unknown): value is string { return typeof value === 'string' && TOOL_ID.test(value); }
 
 /** Values the page supplied go in `--name=value` form: a leading '-' stays text. */
 function option(name: string, value: string): string { return `--${name}=${value}`; }
@@ -324,14 +325,6 @@ function cursorOk(cursor: unknown): cursor is string | undefined {
   return cursor === undefined || (typeof cursor === 'string' && REF_CURSOR.test(cursor));
 }
 
-function page(cursor: string | undefined): string[] {
-  return cursor === undefined ? ['--limit=10'] : ['--limit=10', option('cursor', cursor)];
-}
-
-function pageable(projectId: unknown, cursor: unknown): boolean {
-  return valid(validateProjectIdV1, projectId) && (cursor === undefined || (typeof cursor === 'string' && CURSOR.test(cursor)));
-}
-
 function changeArgs(change: ProjectChange | undefined, requestId: string): string[] | null {
   if (!change || typeof change !== 'object' || !valid(validateProjectIdV1, change.project_id)) return null;
   const common = [option('project-id', change.project_id), option('request-id', requestId)];
@@ -383,10 +376,10 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       return login([option('invitation', invitation)], 'invitation_failed');
     }
     case 'projects.list': {
-      const { expect, cursor, status } = params as Params<'projects.list'>;
+      const { expect, status } = params as Params<'projects.list'>;
       if (status !== undefined && status !== 'active' && status !== 'archived') return code('invalid_request');
-      return forAccount(method, expect, ['projects', 'list-v2', '--limit=10', ...(status ? [option('status', status)] : []), ...(cursor ? [option('cursor', cursor)] : [])],
-        stdout => projectPageView(lastJson(stdout)));
+      return forAccount(method, expect, ['projects', 'list-v2', ...(status ? [option('status', status)] : [])],
+        stdout => projectListView(lastJson(stdout)));
     }
     case 'changes.read': {
       const { expect } = params as Params<'changes.read'>;
@@ -425,53 +418,22 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       return forAccount(method, expect, ['documents', 'download-v2', option('document-id', document_id), option('out', out)],
         stdout => savedOriginalView(lastJson(stdout), document_id));
     }
-    case 'projects.jiraRead': {
-      const { expect, project_id } = params as Params<'projects.jiraRead'>;
-      if (!valid(validateProjectIdV1, project_id)) return code('invalid_request');
-      return forAccount(method, expect, ['tools', 'project', '--tool=jira', option('echo-project', project_id)], stdout => projectJiraMappingView(lastJson(stdout), project_id));
+    case 'projects.toolRead': {
+      const { expect, project_id, tool_id } = params as Params<'projects.toolRead'>;
+      if (!valid(validateProjectIdV1, project_id) || !toolId(tool_id)) return code('invalid_request');
+      return forAccount(method, expect, ['tools', 'project', option('tool', tool_id), option('echo-project', project_id)], stdout => projectToolView(lastJson(stdout), project_id));
     }
-    case 'projects.jiraSet': {
-      const { expect, project_id, request_id, expected_revision, jira_project } = params as Params<'projects.jiraSet'>;
-      if (!valid(validateProjectIdV1, project_id) || !valid(validatePersonUpdateRequestId, request_id) ||
-          (expected_revision !== null && !valid(validatePersonUpdateRequestId, expected_revision)) ||
-          (jira_project !== null && (typeof jira_project !== 'string' || !/^(?:[A-Z][A-Z0-9_]{0,63}|[1-9][0-9]{0,19})$/.test(jira_project)))) return code('invalid_request', true);
-      return forAccount(method, expect, ['tools', 'project', '--tool=jira', option('echo-project', project_id),
-        option('mapping-request', request_id), option('mapping-revision', expected_revision ?? 'none'), ...(jira_project === null ? ['--clear'] : [option('jira-project', jira_project)])],
-        stdout => projectJiraMappingView(lastJson(stdout), project_id), request_id);
+    case 'projects.toolSet': {
+      const { expect, tool_id, ...set } = params as Params<'projects.toolSet'>;
+      if (!toolId(tool_id) || !valid(validatePersonToolProjectSetV1, { schema_version: 1, ...set })) return code('invalid_request', true);
+      const { project_id, expected_revision, containers } = set;
+      return forAccount(method, expect, ['tools', 'project', option('tool', tool_id), option('echo-project', project_id), option('mapping-revision', expected_revision ?? 'none'),
+        containers === null ? '--clear' : option('containers', containers.join(','))], stdout => projectToolView(lastJson(stdout), project_id));
     }
-    case 'projects.confluenceRead': {
-      const { expect, project_id } = params as Params<'projects.confluenceRead'>;
-      if (!valid(validateProjectIdV1, project_id)) return code('invalid_request');
-      return forAccount(method, expect, ['tools', 'project', '--tool=confluence', option('echo-project', project_id)], stdout => projectConfluenceMappingView(lastJson(stdout), project_id));
-    }
-    case 'projects.confluenceSet': {
-      const { expect, project_id, request_id, expected_revision, space_ids } = params as Params<'projects.confluenceSet'>;
-      if (!valid(validateProjectIdV1, project_id) || !valid(validatePersonUpdateRequestId, request_id) ||
-          (expected_revision !== null && !valid(validatePersonUpdateRequestId, expected_revision)) ||
-          (space_ids !== null && (!Array.isArray(space_ids) || space_ids.length < 1 || !space_ids.every(id => typeof id === 'string' && /^[1-9][0-9]{0,19}$/.test(id)) || new Set(space_ids).size !== space_ids.length))) return code('invalid_request', true);
-      return forAccount(method, expect, ['tools', 'project', '--tool=confluence', option('echo-project', project_id), option('mapping-request', request_id), option('mapping-revision', expected_revision ?? 'none'), ...(space_ids === null ? ['--clear'] : [option('space-ids', space_ids.join(','))])], stdout => projectConfluenceMappingView(lastJson(stdout), project_id), request_id);
-    }
-    case 'projects.confluenceSpaces': {
-      const { expect, cursor } = params as Params<'projects.confluenceSpaces'>;
-      if (cursor !== undefined && (typeof cursor !== 'string' || !/^[A-Za-z0-9_-]{1,4096}$/.test(cursor))) return code('invalid_request');
-      return forAccount(method, expect, ['tools', 'project', '--tool=confluence', '--spaces', ...(cursor === undefined ? [] : [option('space-cursor', cursor)])], stdout => confluenceSpacesView(lastJson(stdout)));
-    }
-    case 'projects.granolaRead': {
-      const { expect, project_id } = params as Params<'projects.granolaRead'>;
-      if (!valid(validateProjectIdV1, project_id)) return code('invalid_request');
-      return forAccount(method, expect, ['tools', 'project', '--tool=granola', option('echo-project', project_id)], stdout => projectGranolaMappingView(lastJson(stdout), project_id));
-    }
-    case 'projects.granolaSet': {
-      const { expect, project_id, request_id, expected_revision, folder_ids } = params as Params<'projects.granolaSet'>;
-      if (!valid(validateProjectIdV1, project_id) || !valid(validatePersonUpdateRequestId, request_id) ||
-          (expected_revision !== null && !valid(validatePersonUpdateRequestId, expected_revision)) ||
-          (folder_ids !== null && (!Array.isArray(folder_ids) || folder_ids.length < 1 || !folder_ids.every(id => typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) || new Set(folder_ids).size !== folder_ids.length))) return code('invalid_request', true);
-      return forAccount(method, expect, ['tools', 'project', '--tool=granola', option('echo-project', project_id), option('mapping-request', request_id), option('mapping-revision', expected_revision ?? 'none'), ...(folder_ids === null ? ['--clear'] : [option('folder-ids', folder_ids.join(','))])], stdout => projectGranolaMappingView(lastJson(stdout), project_id), request_id);
-    }
-    case 'projects.granolaFolders': {
-      const { expect, cursor } = params as Params<'projects.granolaFolders'>;
-      if (cursor !== undefined && (typeof cursor !== 'string' || !/^[A-Za-z0-9_-]{1,4096}$/.test(cursor))) return code('invalid_request');
-      return forAccount(method, expect, ['tools', 'project', '--tool=granola', '--folders', ...(cursor === undefined ? [] : [option('folder-cursor', cursor)])], stdout => granolaFoldersView(lastJson(stdout)));
+    case 'projects.toolChoices': {
+      const { expect, tool_id, ...choices } = params as Params<'projects.toolChoices'>;
+      if (!toolId(tool_id) || !valid(validatePersonToolChoicesRequestV1, { schema_version: 1, ...choices })) return code('invalid_request');
+      return forAccount(method, expect, ['tools', 'project', option('tool', tool_id), '--choices', ...(choices.cursor === undefined ? [] : [option('choices-cursor', choices.cursor)])], stdout => toolChoicesView(lastJson(stdout)));
     }
     case 'projects.read': {
       const { expect, project_id } = params as Params<'projects.read'>;
@@ -479,18 +441,16 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       return forAccount(method, expect, ['projects', 'read-v2', option('project-id', project_id)], stdout => projectView(lastJson(stdout), project_id));
     }
     case 'projects.members': {
-      const { expect, project_id, cursor } = params as Params<'projects.members'>;
-      if (!pageable(project_id, cursor)) return code('invalid_request');
-      return forAccount(method, expect, ['projects', 'members', option('project-id', project_id), ...page(cursor)],
+      const { expect, project_id } = params as Params<'projects.members'>;
+      if (!valid(validateProjectIdV1, project_id)) return code('invalid_request');
+      return forAccount(method, expect, ['projects', 'members', option('project-id', project_id)],
         stdout => membersView(lastJson(stdout), project_id));
     }
     case 'people.directory': {
-      const { expect, query, cursor } = params as Params<'people.directory'>;
-      if ((query !== undefined && typeof query !== 'string') || (cursor !== undefined && (typeof cursor !== 'string' || !CURSOR.test(cursor)))) {
-        return code('invalid_request');
-      }
+      const { expect, query } = params as Params<'people.directory'>;
+      if (query !== undefined && typeof query !== 'string') return code('invalid_request');
       const name = query === undefined ? '' : askText(query);
-      return forAccount(method, expect, ['directory', ...(name === '' ? [] : [option('query', name)]), ...page(cursor)],
+      return forAccount(method, expect, ['directory', ...(name === '' ? [] : [option('query', name)])],
         stdout => directoryView(lastJson(stdout)));
     }
     case 'projects.change': {
@@ -580,8 +540,8 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
           () => { if (__ECHO_TEST_HOOK__) console.error('[client] ask progress line refused'); })
         : undefined;
       const progress = (line: string) => { alive(); steps?.(line); };
-      return forAccount(method, expect, askArgv(text, scope, previous, threads, subjects, meeting), stdout => answerView(lastJson(stdout), scope, threads?.length, previous !== undefined, askLabels(previous), previous?.purpose !== 'ask_again',
-        previous?.purpose === 'follow_up' ? previous.messages : undefined), undefined, abortSignal, undefined, progress);
+      return forAccount(method, expect, askArgv(text, scope, previous, threads, subjects, meeting), stdout => answerView(lastJson(stdout), scope, threads?.length, previous),
+        undefined, abortSignal, undefined, progress);
     }
     case 'timeline.read': {
       const { expect } = params as Params<'timeline.read'>;
@@ -670,19 +630,19 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
     }
     case 'tools.connect': {
       const { expect, tool_id: tool } = params as Params<'tools.connect'>;
-      if (typeof tool !== 'string' || !TOOL_ID.test(tool)) return code('invalid_request');
+      if (!toolId(tool)) return code('invalid_request');
       return forAccount(method, expect, ['tools', 'connect', option('tool', tool), '--no-wait'], stdout => toolAttemptView(lastJson(stdout)));
     }
     case 'tools.status':
     case 'tools.cancel': {
       const { expect, tool_id: tool, attempt_id: attempt } = params as Params<'tools.status'>;
-      if (typeof tool !== 'string' || !TOOL_ID.test(tool) || typeof attempt !== 'string' || !TOOL_ATTEMPT_ID.test(attempt)) return code('invalid_request');
+      if (!toolId(tool) || typeof attempt !== 'string' || !TOOL_ATTEMPT_ID.test(attempt)) return code('invalid_request');
       const verb = method === 'tools.status' ? 'status' : 'cancel';
       return forAccount(method, expect, ['tools', verb, option('tool', tool), option('attempt-id', attempt)], stdout => toolAttemptStatusView(lastJson(stdout)));
     }
     case 'tools.disconnect': {
       const { expect, tool_id: tool } = params as Params<'tools.disconnect'>;
-      if (typeof tool !== 'string' || !TOOL_ID.test(tool)) return code('invalid_request', true);
+      if (!toolId(tool)) return code('invalid_request', true);
       return forAccount(method, expect, ['tools', 'disconnect', option('tool', tool)], () => null);
     }
     case 'account.signOut': {

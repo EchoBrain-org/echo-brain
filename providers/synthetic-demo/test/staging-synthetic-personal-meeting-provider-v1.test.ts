@@ -28,7 +28,7 @@ function fixtures(ids: readonly string[]): string {
     schema_version: 1, id, title: `Fixture ${id}`,
     provenance: { source: { kind: "meeting-source", adapter_id: "fixture", instance_id: "fixture", version: "1.0.0" },
       external_id: id, canonical_revision: `${id}-r1`, observed_at: "2026-10-01T00:00:00.000Z", normalizer_version: "fixture-v1" },
-    capture: { state: "complete", components: [] }, participants: [], content: [{ id: "note", kind: "note", text: "A fixture note." }], artifacts: [],
+    participants: [], content: [{ id: "note", kind: "note", text: "A fixture note." }],
   })));
   return directory;
 }

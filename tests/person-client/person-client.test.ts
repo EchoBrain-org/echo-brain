@@ -39,7 +39,7 @@ function listedRecord(record_sha256: string) {
     approval_id: "apr_fixture", record_sha256, audience_project_ids: [fixtureId("prj", 1)], association_project_ids: [fixtureId("prj", 1)],
     cited: {
       schema_version: 1, kind: "echo-person-cited-record-v1", record_sha256, policy_id: "project-members-readable-person-v1",
-      all_day: false, participants: [], participants_more: false, decisions: { items: [] }, actions: { items: [] }, rationales: { items: [] },
+      all_day: false, participants: [], decisions: { items: [] }, actions: { items: [] }, rationales: { items: [] },
     },
   };
 }
@@ -2012,13 +2012,13 @@ describe('Person updates CLI', () => {
           expect(JSON.parse(String(init.body))).toEqual({ schema_version: 3, kind: 'echo-person-update-submit-v3', request_id: requestId, title: 'Release', text: 'We agreed to ship.\n', association_project_ids: [], audience: { kind: 'only_me' } });
           return json(receipt, 202);
         }
-        return json({ schema_version: 3, kind: 'echo-person-update-status-v3', request_id: requestId, context_id: contextId, received_at: NOW, association_project_ids: [], audience: { kind: 'only_me' }, status: 'stored', metadata: 'pending' });
+        return json({ schema_version: 3, kind: 'echo-person-update-saved-v3', request_id: requestId, context_id: contextId, received_at: NOW, status: 'stored' });
       };
       const deps = { home_directory: home, now: () => NOW, fetch: network, stdout: { write: (value: string) => { output += value; } }, stderr: { write: (value: string) => { errors += value; } } };
       expect(await runPersonClientCli(['updates', 'submit-v3', '--request-id', requestId, '--title', 'Release', '--file', file], deps)).toBe(0);
       expect(JSON.parse(output)).toEqual(receipt); output = '';
       expect(await runPersonClientCli(['updates', 'status-v3', '--request-id', requestId], deps)).toBe(0);
-      expect(JSON.parse(output)).toMatchObject({ status: 'stored', metadata: 'pending' });
+      expect(JSON.parse(output)).toMatchObject({ context_id: contextId, status: 'stored' });
       expect(calls).toEqual(['POST /v2/session/refresh', 'POST /v3/person/updates', `GET /v3/person/updates/${requestId}`]);
       expect(errors).toBe('');
     });

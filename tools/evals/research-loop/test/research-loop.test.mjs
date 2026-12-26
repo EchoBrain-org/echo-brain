@@ -433,7 +433,7 @@ test("meeting bindings read every record of each approved meeting the THERM list
         atom_id: api.personRecordAtomIdV1(recordSha256, `${kind}-${index}`), text: `${entry.id} ${kind} ${index}.`, quotes: [] })) }]));
       return api.validatePersonRecordListV2({ schema_version: 2, kind: "echo-clean-person-record-list-v2", records: [{ approval_id: "apr_1", record_sha256: recordSha256,
         audience_project_ids: [projectId], association_project_ids: [projectId], cited: { schema_version: 1, kind: "echo-person-cited-record-v1", record_sha256: recordSha256,
-          policy_id: "project-members-readable-person-v1", title: titleOf(entry.meeting), all_day: false, participants: [], participants_more: false, ...sections } }] });
+          policy_id: "project-members-readable-person-v1", title: titleOf(entry.meeting), all_day: false, participants: [], ...sections } }] });
     },
   };
   const cite = (id, kind, index) => ({ kind: "approved_record", atom_id: api.personRecordAtomIdV1(digest(id), `${kind}-${index}`), record_sha256: digest(id), policy_id: "project-members-readable-person-v1" });

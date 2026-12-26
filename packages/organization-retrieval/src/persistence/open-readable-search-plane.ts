@@ -2,10 +2,6 @@ import { chmodSync, existsSync, lstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import Database from "better-sqlite3";
 
-/**
- * Opens one readable-search plane without reading or changing its schema.
- * New-lineage callers use this pure opener after their empty-state guard.
- */
 export function openReadableSearchPlane(path: string): Database.Database {
   const directory = dirname(path);
   if (!existsSync(directory))

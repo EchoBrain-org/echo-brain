@@ -5,14 +5,6 @@ type AdapterCursor = string;
 
 const MEETING_CONTEXT_SCHEMA_VERSION = 1 as const;
 
-type MeetingLifecycle =
-  | 'scheduled'
-  | 'active'
-  | 'completed'
-  | 'cancelled'
-  | 'deleted'
-  | 'unknown';
-
 export interface MeetingTime {
   scheduled_start_at?: string;
   scheduled_end_at?: string;
@@ -20,47 +12,6 @@ export interface MeetingTime {
   actual_end_at?: string;
   timezone?: string;
   all_day?: boolean;
-}
-
-type MeetingCaptureStateValue =
-  | 'complete'
-  | 'partial'
-  | 'processing'
-  | 'unavailable'
-  | 'deleted';
-
-type MeetingCaptureComponentKind =
-  | 'metadata'
-  | 'participants'
-  | 'agenda'
-  | 'summary'
-  | 'notes'
-  | 'transcript'
-  | 'chat'
-  | 'recording'
-  | 'attachments'
-  | 'artifacts'
-  | 'other';
-
-type MeetingCaptureComponentState =
-  | 'available'
-  | 'empty'
-  | 'pending'
-  | 'not_provided'
-  | 'forbidden'
-  | 'failed';
-
-interface MeetingCaptureComponent {
-  kind: MeetingCaptureComponentKind;
-  state: MeetingCaptureComponentState;
-  reason?: string;
-  metadata?: Readonly<JsonObject>;
-}
-
-interface MeetingCaptureState {
-  state: MeetingCaptureStateValue;
-  components: readonly MeetingCaptureComponent[];
-  warnings?: readonly string[];
 }
 
 type MeetingParticipantIdentityKind = 'source' | 'email' | 'phone' | 'other';
@@ -84,14 +35,6 @@ export interface MeetingParticipant {
   display_name?: string;
   identities?: readonly MeetingParticipantIdentity[];
   roles?: readonly MeetingParticipantRole[];
-  response_status?: 'accepted' | 'declined' | 'tentative' | 'unknown';
-  attendance?: 'attended' | 'no_show' | 'unknown';
-  organization?: {
-    name?: string;
-    domain?: string;
-  };
-  is_external?: boolean;
-  metadata?: Readonly<JsonObject>;
 }
 
 type MeetingContentKind =
@@ -124,42 +67,6 @@ export interface MeetingContentBlock {
   metadata?: Readonly<JsonObject>;
 }
 
-interface MeetingContext {
-  /** Separate from the calendar organizer: an ad-hoc meeting may have an owner without a calendar event. */
-  owner_participant_id?: string;
-  calendar?: {
-    event_id?: string;
-    organizer_participant_id?: string;
-  };
-  location?: {
-    kind?: 'virtual' | 'physical' | 'hybrid';
-    name?: string;
-    join_reference?: string;
-  };
-  scopes?: readonly {
-    kind: 'domain' | 'team' | 'project' | 'customer' | 'topic';
-    value: string;
-    origin: 'source' | 'adapter_config';
-  }[];
-  labels?: readonly string[];
-  language?: string;
-  meeting_type?: string;
-  metadata?: Readonly<JsonObject>;
-}
-
-interface MeetingGovernance {
-  sensitivity?: 'public' | 'internal' | 'confidential' | 'restricted';
-  consent?: readonly {
-    purpose: 'recording' | 'transcription' | 'analysis' | 'distribution';
-    status: 'granted' | 'denied' | 'unknown' | 'not_required';
-    recorded_at?: string;
-    source_reference?: string;
-  }[];
-  retention_until?: string;
-  redaction_state?: 'none' | 'partial' | 'full';
-  metadata?: Readonly<JsonObject>;
-}
-
 export interface MeetingProvenance {
   source: AdapterIdentity & { kind: 'meeting-source' };
   external_id: string;
@@ -178,18 +85,10 @@ export interface MeetingDocument {
   schema_version: typeof MEETING_CONTEXT_SCHEMA_VERSION;
   id: string;
   provenance: MeetingProvenance;
-  capture: MeetingCaptureState;
   participants: readonly MeetingParticipant[];
   content: readonly MeetingContentBlock[];
-  /** Always empty; it stays because stored bytes and hashes include it. */
-  artifacts: readonly never[];
   title?: string;
-  description?: string;
-  lifecycle?: MeetingLifecycle;
   time?: MeetingTime;
-  context?: MeetingContext;
-  governance?: MeetingGovernance;
-  extensions?: Readonly<JsonObject>;
 }
 
 export interface MeetingPullRequest {

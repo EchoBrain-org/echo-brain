@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +7,8 @@ import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
 import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
-import { createJiraPersonConnectionV1, createJiraProjectMappingStoreV1 } from '../src/jira-person-connection-v1.js';
+import { PersonProjectMappingStoreV1 } from '@echo-brain/provider-runtime/person-project-mapping-v1';
+import { createJiraPersonConnectionV1 } from '../src/jira-person-connection-v1.js';
 import type { PersonLiveEvidenceReleaseV1 } from '@echo-brain/organization-authority-kernel/shared/person-live-evidence-v1';
 import { readJiraAssigneeAccountsV1 } from '../src/jira-payload-v1.js';
 import { JIRA_PERSON_PROVIDER_V1 } from '../src/jira-validation-v1.js';
@@ -20,7 +20,7 @@ const person = { organization_id: 'org_00000000-0000-4000-8000-000000000001', pr
 function fixture(previousKeys: readonly string[] = []) {
   let now = Date.UTC(2026, 9, 1, 0, 0, 0);
   const database = new Database(':memory:'); const store = new PersonConnectionStoreV1(database, JIRA_PERSON_PROVIDER_V1, () => now);
-  const mappings = createJiraProjectMappingStoreV1(database);
+  const mappings = new PersonProjectMappingStoreV1(database, JIRA_PERSON_PROVIDER_V1);
   let projectRole: 'lead' | 'member' | null = 'lead'; let projectTenure = 1;
   let active = true; let account = 'synthetic-account'; let resourceCloud = cloud; let resourceSite = site; let scopes = ['read:jira-work', 'read:jira-user']; let moved = false;
   let pendingTags: Readonly<Record<string, string>> = {}; let refresh = 0; let connectionIndex = 0; let denied = false; let hook: ((url: string, init: RequestInit) => Promise<void> | void) | undefined;
@@ -46,7 +46,7 @@ function fixture(previousKeys: readonly string[] = []) {
     if (parsed.pathname === '/oauth/token/accessible-resources') body = [{ id: resourceCloud, url: resourceSite, scopes }];
     else if (parsed.pathname.endsWith('/myself')) body = { accountId: account, active: true, accountType: 'atlassian' };
     else if (parsed.pathname.endsWith('/project/ECHO') || parsed.pathname.endsWith('/project/10000') || previousKeys.some(key => parsed.pathname.endsWith(`/project/${key}`))) body = { id: '10000', key: 'ECHO', name: 'Echo Platform', self: `${site}/rest/api/3/project/10000`, ...(parsed.searchParams.get('expand') === 'projectKeys' ? { projectKeys: [...previousKeys, 'ECHO'] } : {}) };
-    else if (parsed.pathname.endsWith('/project/OTHER') || parsed.pathname.endsWith('/project/99999')) body = { id: '99999', key: 'OTHER', name: 'Other', self: `${site}/rest/api/3/project/99999` };
+    else if (['OTHER', '99999', 'GHOST'].some(key => parsed.pathname.endsWith(`/project/${key}`))) body = { id: '99999', key: 'OTHER', name: 'Other', self: `${site}/rest/api/3/project/99999` };
     else if (parsed.pathname.endsWith('/project/search')) body = { isLast: true, values: [{ id: '10000', key: 'ECHO', name: 'Echo Platform', self: `${site}/rest/api/3/project/10000` }, { id: '99999', key: 'OTHER', name: 'Other', self: `${site}/rest/api/3/project/99999` }] };
     else if (parsed.pathname.endsWith('/search/jql')) body = { issues: [{ id: '10001' }], isLast: true };
     else if (parsed.pathname.endsWith('/issue/10001') || parsed.pathname.endsWith('/issue/bulkfetch')) {
@@ -412,7 +412,7 @@ describe('Nango-backed personal Jira connection', () => {
 
 describe('ECHO project to Jira project setting', () => {
   const read = (f: ReturnType<typeof fixture>, token = f.token) => f.service.projectRead({ access_token: token, request: { schema_version: 1, project_id: echoProject } });
-  const command = (revision: string | null = null, target: string | null = 'ECHO') => ({ schema_version: 1, project_id: echoProject, expected_revision: revision, request_id: randomUUID(), jira_project: target });
+  const command = (revision: string | null = null, target: string | null = 'ECHO') => ({ schema_version: 1, project_id: echoProject, expected_revision: revision, containers: target === null ? null : [target] });
   it('maps by stable Jira ID, bounds Ask, and shares configuration without sharing a lead’s account', async () => {
     const f = fixture(); try {
       expect(read(f)).toMatchObject({ revision: null, mapping: null });
@@ -420,7 +420,7 @@ describe('ECHO project to Jira project setting', () => {
       expect(f.transport).not.toHaveBeenCalled();
       await f.connected();
       const saved = await f.service.projectSet({ access_token: f.token, request: command() });
-      expect(saved).toMatchObject({ project_id: echoProject, mapping: { cloud_id: cloud, project_id: '10000', project_key: 'ECHO' } });
+      expect(saved).toMatchObject({ project_id: echoProject, mapping: { scope_id: cloud, containers: [{ id: '10000', key: 'ECHO' }] } });
       const source = await f.service.source({ access_token: f.token, project_id: echoProject, audit: f.audit });
       await source!.list({});
       expect(JSON.parse(f.transport.mock.calls.find(([url]) => String(url).endsWith('/search/jql'))![1]!.body as string).jql).toBe('project = 10000 ORDER BY created DESC, id DESC');
@@ -473,8 +473,9 @@ describe('ECHO project to Jira project setting', () => {
       expect(() => read(f)).toThrow(AuthorityOperationError);
       await expect(f.service.source({ access_token: f.token, project_id: echoProject, audit: f.audit })).rejects.toMatchObject({ code: 'unauthorized' });
       f.setProjectRole('lead');
-      await expect(f.service.projectSet({ access_token: f.token, request: { ...command(), cloud_id: cloud } })).rejects.toMatchObject({ code: 'invalid_request' });
+      await expect(f.service.projectSet({ access_token: f.token, request: { ...command(), scope_id: cloud } })).rejects.toMatchObject({ code: 'invalid_request' });
       await expect(f.service.projectSet({ access_token: f.token, request: command(null, 'ECHO OR project=OTHER') })).rejects.toMatchObject({ code: 'invalid_request' });
+      for (const containers of [['echo'], ['ECHO', 'OTHER']]) await expect(f.service.projectSet({ access_token: f.token, request: { ...command(), containers } })).rejects.toMatchObject({ code: 'invalid_request' });
       await expect(f.service.projectSet({ access_token: f.token, request: command() })).rejects.toMatchObject({ code: 'unauthorized' });
       expect(f.transport).not.toHaveBeenCalled(); expect(f.nango.connection).not.toHaveBeenCalled();
     } finally { f.database.close(); }
@@ -483,7 +484,7 @@ describe('ECHO project to Jira project setting', () => {
     const f = fixture(); try {
       await f.connected();
       const saved = await f.service.projectSet({ access_token: f.token, request: command(null, 'OTHER') });
-      expect(saved.mapping).toEqual({ cloud_id: cloud, project_id: '99999', project_key: 'OTHER' });
+      expect(saved.mapping).toEqual({ scope_id: cloud, containers: [{ id: '99999', key: 'OTHER' }] });
       expect(read(f)).toEqual(saved);
       f.moveIssue();
       const scoped = await f.service.source({ access_token: f.token, project_id: echoProject, audit: f.audit });
@@ -498,12 +499,19 @@ describe('ECHO project to Jira project setting', () => {
     const f = fixture(['KAN']); try {
       await f.connected();
       const saved = await f.service.projectSet({ access_token: f.token, request: command(null, selection) });
-      expect(saved.mapping).toEqual({ cloud_id: cloud, project_id: '10000', project_key: 'ECHO' });
+      expect(saved.mapping).toEqual({ scope_id: cloud, containers: [{ id: '10000', key: 'ECHO' }] });
       const source = await f.service.source({ access_token: f.token, project_id: echoProject, audit: f.audit });
       await expect(source!.list({})).resolves.toMatchObject({ items: [{ label: 'ECHO-1: Synthetic launch' }] });
       const changed = await f.service.projectSet({ access_token: f.token, request: command(saved.revision, 'OTHER') });
       expect(read(f).mapping).toEqual(changed.mapping);
-      expect(changed.mapping?.project_id).toBe('99999');
+      expect(changed.mapping?.containers[0]?.id).toBe('99999');
+    } finally { f.database.close(); }
+  });
+  it('refuses a key Jira answers with another project for', async () => {
+    const f = fixture(); try {
+      await f.connected();
+      await expect(f.service.projectSet({ access_token: f.token, request: command(null, 'GHOST') })).rejects.toMatchObject({ code: 'invalid_output' });
+      expect(read(f).mapping).toBeNull();
     } finally { f.database.close(); }
   });
   it('removes a mapping after Disconnect without Jira access', async () => {
@@ -523,7 +531,7 @@ describe('ECHO project to Jira project setting', () => {
         f.setHook(undefined);
         if (change === 'lead') f.setProjectRole('member');
         if (change === 'connection') f.store.revoke(person);
-        if (change === 'mapping') f.mappings.set(person.organization_id, echoProject, null, canonicalSha256('other-command'), null);
+        if (change === 'mapping') f.mappings.set(person.organization_id, echoProject, null, null);
       });
       await expect(f.service.projectSet({ access_token: f.token, request: command() })).rejects.toBeInstanceOf(AuthorityOperationError);
       expect(read(f).mapping).toBeNull();
@@ -538,7 +546,7 @@ describe('ECHO project to Jira project setting', () => {
         if (!url.endsWith('/search/jql')) return;
         f.setHook(undefined);
         if (change === 'membership') f.setProjectRole(null);
-        else f.mappings.set(person.organization_id, echoProject, saved.revision, canonicalSha256('changed'), saved.mapping);
+        else f.mappings.set(person.organization_id, echoProject, saved.revision, saved.mapping);
       });
       await expect(source!.search({ query: 'launch' })).rejects.toBeInstanceOf(AuthorityOperationError);
       expect(f.audit.record).not.toHaveBeenCalled();

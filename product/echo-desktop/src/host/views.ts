@@ -1,14 +1,14 @@
 // Each view copies only the fields the renderer needs, so nothing else the client prints can reach it.
 import type {
-  Account, Answer, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskScope, AskStep, Audience, ConnectedTools,
-  CreatedProject, DocumentSummary, Employees, Extraction, Failure, InvitationSaved, ItemRef, ListItem, ListPage, ListScope, MemberPage, Opened,
-  ProjectActivity, ProjectChange, ProjectConfluenceMapping, ConfluenceSpacesPage, ProjectGranolaMapping, GranolaFoldersPage, ProjectJiraMapping, ProjectPage, ProjectSummary, Receipt, RecordPolicy, RecordRead,
-  RecordSection, SourceEvidence, SourceRef, ToolAttempt, ToolAttemptStatus, Visibility, WriteStatus, HomeView, OpenItemView, OpenItemsView,
+  Account, Answer, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskPrevious, AskScope, AskStep, Audience, ConnectedTools,
+  CreatedProject, DocumentSummary, Employees, Extraction, Failure, InvitationSaved, ItemRef, ListItem, ListPage, ListScope, Member, Opened,
+  ProjectActivity, ProjectChange, ProjectSummary, ProjectToolMapping, Receipt, RecordPolicy, RecordRead,
+  RecordSection, SourceEvidence, SourceRef, ToolAttempt, ToolAttemptStatus, ToolChoicesPage, Visibility, WriteStatus, HomeView, OpenItemView, OpenItemsView,
 } from '../shared/protocol.js';
 import {
   validateEmployeeRosterV1, validateOrganizationDirectoryV1, validateOrganizationPersonToolsV4, validatePersonAskCheckV1, validatePersonAskProgressLineV3, validatePersonAskProgressResultLineV3,
   validatePersonDocumentAssociationReceiptV1, validatePersonListResponseV1, validatePersonOpenResponseV1, validatePersonProjectActivityV1, validatePersonSourceEvidenceV1,
-  validateProjectCreateReceiptV1, validateProjectListV2, PERSON_ANSWER_BLOCK_KINDS_V2,
+  validatePersonToolChoicesPageV1, validatePersonToolProjectMappingV1, validateProjectCreateReceiptV1, validateProjectListV2,
   validateProjectMembersV1, validateProjectMutationReceiptV1, validateProjectSettingsReceiptV1, validateProjectSummaryV2, validatePersonCitedRecordV1, validatePersonReviewResultV1,
   personAnswerRecallFitsV1, personAnswerThreadsProblemV1,
   type PersonAnswerCitationV8, type PersonDocumentMediaTypeV1, type PersonListRowV1, type PersonListVisibilityV1, type PersonOpenDocumentV1, type PersonOpenImportedMeetingV1,
@@ -74,9 +74,8 @@ function projectSummary({ project_id, name, role, created_at, status }: ProjectS
   return { project_id, name, role, created_at, status };
 }
 
-export function projectPageView(raw: unknown): ProjectPage {
-  const page = validated(validateProjectListV2, raw);
-  return { items: page.items.map(projectSummary), next_cursor: page.next_cursor };
+export function projectListView(raw: unknown): readonly ProjectSummary[] {
+  return validated(validateProjectListV2, raw).items.map(projectSummary);
 }
 
 export function projectView(raw: unknown, projectId: string): ProjectSummary {
@@ -149,15 +148,14 @@ export function savedOriginalView(raw: unknown, documentId: string): null {
   return null;
 }
 
-export function membersView(raw: unknown, projectId: string): MemberPage {
-  const page = validated(validateProjectMembersV1, raw);
-  if (page.project_id !== projectId) throw new ViewError();
-  return { items: page.items.map(({ membership_id, display_name, role }) => ({ membership_id, display_name, role })), next_cursor: page.next_cursor };
+export function membersView(raw: unknown, projectId: string): readonly Member[] {
+  const roster = validated(validateProjectMembersV1, raw);
+  if (roster.project_id !== projectId) throw new ViewError();
+  return roster.items.map(({ membership_id, display_name, role }) => ({ membership_id, display_name, role }));
 }
 
-export function directoryView(raw: unknown): MemberPage {
-  const page = validated(validateOrganizationDirectoryV1, raw);
-  return { items: page.items.map(({ membership_id, display_name }) => ({ membership_id, display_name })), next_cursor: page.next_cursor };
+export function directoryView(raw: unknown): readonly Member[] {
+  return validated(validateOrganizationDirectoryV1, raw).items.map(({ membership_id, display_name }) => ({ membership_id, display_name }));
 }
 
 type ProjectSetting = Extract<ProjectChange, { readonly kind: 'rename' | 'archive' | 'unarchive' | 'leave' }>;
@@ -223,7 +221,6 @@ function sourceRef({ source_id, revision_id, source_sha256, representation_sha25
 }
 
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
-const REVISION = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const POLICIES: ReadonlySet<string> = new Set<RecordPolicy>(['restricted-reviewer-person-v2', 'project-members-readable-person-v1']);
 
 export function recordRead(value: unknown): RecordRead | null {
@@ -234,45 +231,19 @@ export function recordRead(value: unknown): RecordRead | null {
     ? { record_sha256: record.record_sha256, policy_id: record.policy_id as RecordPolicy } : null;
 }
 
-export function answerView(raw: unknown, scope: AskScope, threads?: number, continued = false, labels = false, researchClarification = false, messages?: readonly string[]): Answer {
-  let line: ReturnType<typeof validatePersonAskProgressResultLineV3>;
-  try {
-    line = validatePersonAskProgressResultLineV3(raw);
-  } catch {
-    // An Authority newer than this desktop may arrange a part in a block this contract does not know.
-    line = validated(validatePersonAskProgressResultLineV3, withKnownBlocks(raw));
-  }
-  const { result, receipt } = line;
-  const { direct, parts, outcome } = result;
+export function answerView(raw: unknown, scope: AskScope, threads?: number, previous?: AskPrevious): Answer {
+  const { result, receipt } = validated(validatePersonAskProgressResultLineV3, raw);
+  const { parts, outcome } = result;
   const sources = result.citations.map(citedSource);
   const { thread, merge, label } = result;
-  if (personAnswerThreadsProblemV1(result, threads, continued, labels, researchClarification) !== null
-      || !personAnswerRecallFitsV1(result.recalled, messages)) throw new ViewError();
-  return { scope, sources, ...(direct === undefined ? {} : { direct }), parts, outcome, receipt: { looked_through: receipt.looked_through },
+  if (personAnswerThreadsProblemV1(result, threads, previous?.purpose, true) !== null
+      || !personAnswerRecallFitsV1(result.recalled, previous?.messages)) throw new ViewError();
+  return { scope, sources, parts, outcome, receipt: { looked_through: receipt.looked_through },
     ...(result.question === undefined ? {} : { question: result.question }),
     ...(result.since === undefined ? {} : { since: result.since.statements }),
     ...(result.choices === undefined ? {} : { choices: result.choices }), ...(result.recalled === undefined ? {} : { recalled: result.recalled }),
     ...(result.follow_ups === undefined ? {} : { follow_ups: result.follow_ups }),
     ...(thread === undefined ? {} : { thread }), ...(merge === undefined ? {} : { merge }), ...(label === undefined ? {} : { label }) };
-}
-
-const BLOCK_KINDS: ReadonlySet<unknown> = new Set(PERSON_ANSWER_BLOCK_KINDS_V2);
-
-function withKnownBlocks(raw: unknown): unknown {
-  const line = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw as Json : {};
-  const result = line.result !== null && typeof line.result === 'object' && !Array.isArray(line.result) ? line.result as Json : undefined;
-  if (result === undefined || !Array.isArray(result.parts)) return raw;
-  const known = (block: Json) => BLOCK_KINDS.has(block.kind);
-  const parts = result.parts.map(part => {
-    if (part === null || typeof part !== 'object' || !Array.isArray((part as Json).blocks)) return part;
-    const blocks = ((part as Json).blocks as unknown[]).map(block => {
-      if (block === null || typeof block !== 'object' || known(block as Json)) return block;
-      const { statements, title } = block as Json;
-      return { kind: 'text', statements, ...(typeof title === 'string' ? { title } : {}) };
-    });
-    return { ...(part as Json), blocks };
-  });
-  return { ...line, result: { ...result, parts } };
 }
 
 const PRIVATE_VISIBILITY: ReadonlySet<string> = new Set(['only_me', 'approver_only']);
@@ -383,7 +354,7 @@ export function recordView(raw: unknown, asked: RecordRead): ApprovedRecord {
     ...(record.timezone === undefined ? {} : { timezone: record.timezone }),
     all_day: record.all_day,
     ...(record.approved_by === undefined ? {} : { approved_by: shown(record.approved_by) }),
-    participants: record.participants.map(shown), participants_more: record.participants_more,
+    participants: record.participants.map(shown),
     visibility: RECORD_VISIBILITY[record.policy_id],
     decisions: section(record.decisions), actions: section(record.actions), rationales: section(record.rationales),
   };
@@ -446,15 +417,13 @@ export function abandonView(raw: unknown, requestId: string): null {
   return null;
 }
 
-/** The saved-only status is sent once you leave a project the note names. */
-const NOTE_STATUS: ReadonlySet<unknown> = new Set(['echo-person-update-status-v3', 'echo-person-update-saved-v3']);
 function receivedNoteAt(value: Json): { received_at?: string } {
   return typeof value.received_at === 'string' && !Number.isNaN(Date.parse(value.received_at)) ? { received_at: value.received_at } : {};
 }
 
 export function writeStatusView(raw: unknown, kind: 'note' | 'document'): WriteStatus {
   const value = object(kind === 'document' ? unwrap(raw) : raw);
-  if (kind === 'note') return NOTE_STATUS.has(value.kind) && value.status === 'stored' ? { state: 'saved', ...receivedNoteAt(value) } : { state: 'unknown' };
+  if (kind === 'note') return value.kind === 'echo-person-update-saved-v3' && value.status === 'stored' ? { state: 'saved', ...receivedNoteAt(value) } : { state: 'unknown' };
   return value.state === 'saved' ? { state: 'saved', ...extraction(value) } : { state: 'unknown' };
 }
 
@@ -489,37 +458,13 @@ export function noteTitle(body: string): string {
   return line.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '').trim();
 }
 
-export function projectJiraMappingView(raw: unknown, projectId: string): ProjectJiraMapping {
-  const value = object(unwrap(raw));
-  if (value.schema_version !== 1 || value.project_id !== projectId || (value.revision !== null && !REVISION.test(text(value.revision)))) throw new ViewError();
-  const selected = value.mapping === null ? null : object(value.mapping);
-  if (selected !== null && (value.revision === null || !/^[1-9][0-9]{0,19}$/.test(text(selected.project_id)) || !/^[A-Z][A-Z0-9_]{0,63}$/.test(text(selected.project_key)))) throw new ViewError();
-  return { project_id: projectId, revision: value.revision as string | null,
-    mapping: selected === null ? null : { project_id: text(selected.project_id), project_key: text(selected.project_key) } };
+export function projectToolView(raw: unknown, projectId: string): ProjectToolMapping {
+  const { project_id, revision, mapping } = validated(validatePersonToolProjectMappingV1, unwrap(raw));
+  if (project_id !== projectId) throw new ViewError();
+  return { revision, containers: mapping?.containers ?? [] };
 }
 
-export function projectConfluenceMappingView(raw: unknown, projectId: string): ProjectConfluenceMapping {
-  const value = object(unwrap(raw));
-  if (value.schema_version !== 1 || value.project_id !== projectId || (value.revision !== null && !REVISION.test(text(value.revision)))) throw new ViewError();
-  const mapping = value.mapping === null ? null : object(value.mapping);
-  if (mapping !== null && (value.revision === null || !Array.isArray(mapping.space_ids) || mapping.space_ids.length < 1 || !mapping.space_ids.every(id => typeof id === 'string' && /^[1-9][0-9]{0,19}$/.test(id)))) throw new ViewError();
-  return { project_id: projectId, revision: value.revision as string | null, mapping: mapping === null ? null : { space_ids: [...(mapping.space_ids as string[])] } };
-}
-export function confluenceSpacesView(raw: unknown): ConfluenceSpacesPage {
-  const value = object(unwrap(raw)); if (value.schema_version !== 1 || !Array.isArray(value.items) || (value.next_cursor !== null && (typeof value.next_cursor !== 'string' || !/^[A-Za-z0-9_-]{1,4096}$/.test(value.next_cursor)))) throw new ViewError();
-  const items = value.items.map(raw => { const item = object(raw); if (!/^[1-9][0-9]{0,19}$/.test(text(item.id))) throw new ViewError(); return { id: item.id as string, key: text(item.key), name: text(item.name) }; });
-  if (new Set(items.map(item => item.id)).size !== items.length) throw new ViewError(); return { items, next_cursor: value.next_cursor as string | null };
-}
-
-export function projectGranolaMappingView(raw: unknown, projectId: string): ProjectGranolaMapping {
-  const value = object(unwrap(raw));
-  if (value.schema_version !== 1 || value.project_id !== projectId || (value.revision !== null && !REVISION.test(text(value.revision)))) throw new ViewError();
-  const mapping = value.mapping === null ? null : object(value.mapping);
-  if (mapping !== null && (value.revision === null || !Array.isArray(mapping.folder_ids) || mapping.folder_ids.length < 1 || !mapping.folder_ids.every(id => typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)))) throw new ViewError();
-  return { project_id: projectId, revision: value.revision as string | null, mapping: mapping === null ? null : { folder_ids: [...(mapping.folder_ids as string[])] } };
-}
-export function granolaFoldersView(raw: unknown): GranolaFoldersPage {
-  const value = object(unwrap(raw)); if (value.schema_version !== 1 || !Array.isArray(value.items) || (value.next_cursor !== null && (typeof value.next_cursor !== 'string' || !/^[A-Za-z0-9_-]{1,4096}$/.test(value.next_cursor)))) throw new ViewError();
-  const items = value.items.map(raw => { const item = object(raw); if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(text(item.id))) throw new ViewError(); return { id: item.id as string, key: text(item.key), name: text(item.name) }; });
-  if (new Set(items.map(item => item.id)).size !== items.length) throw new ViewError(); return { items, next_cursor: value.next_cursor as string | null };
+export function toolChoicesView(raw: unknown): ToolChoicesPage {
+  const { items, next_cursor } = validated(validatePersonToolChoicesPageV1, unwrap(raw));
+  return { items, next_cursor };
 }

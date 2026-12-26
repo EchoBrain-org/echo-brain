@@ -5,7 +5,6 @@ import {
   personAnswerCitationKeyV8,
   validatePersonAnswerCitationV6,
   validatePersonAnswerCitationV8,
-  validatePersonAnswerRequestV3,
   validatePersonAnswerResponseV8,
   validatePersonEvidenceOpenRequestV1,
 } from '../src/index.js';
@@ -200,13 +199,6 @@ describe('citations of every kind', () => {
     }
     for (const value of others) expect(() => validatePersonAnswerCitationV8({ ...value!, projects: [projectId] })).toThrow('applies only to a record or a passage');
     expect(() => validatePersonAnswerCitationV6(filed)).toThrow('unexpected shape');
-  });
-
-  it('are asked for by a client that reads where sources are filed (`places`), so an older client never meets the key', () => {
-    const ask = { schema_version: 3, question: 'Who owns the rollout?' } as const;
-    expect(validatePersonAnswerRequestV3({ ...ask, places: true })).toEqual({ ...ask, places: true });
-    expect(validatePersonAnswerRequestV3(ask)).not.toHaveProperty('places');
-    for (const places of [false, 'true', 1, null]) expect(() => validatePersonAnswerRequestV3({ ...ask, places })).toThrow('Ask request places must be true');
   });
 
   it('refuse an approved record under any policy but the two in use, such as an organization-wide one', () => {

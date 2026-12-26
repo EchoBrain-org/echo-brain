@@ -8,8 +8,6 @@ import { MeetingSourceBridgeV1, pullAndAdmitSourceBatchV1, type MeetingDocument 
 import { SqlitePersonDocumentRepositoryV1 } from "../src/adapters/persistence/sqlite/document-v1.js";
 import { SqlitePersonOriginalContextRetrievalV1 } from "../src/adapters/persistence/sqlite/person-original-context-retrieval-v1.js";
 import { SqlitePersonTextSourceInboxV1 } from "../src/adapters/persistence/sqlite/person-text-source-v1.js";
-import { SqlitePersonOriginalItemsV1 } from "../src/adapters/persistence/sqlite/person-original-items-v1.js";
-import { SqlitePersonProjectActivityV1 } from "../src/adapters/persistence/sqlite/person-project-activity-v1.js";
 import { SqliteSourceAdmissionStoreV1 } from "../src/adapters/persistence/sqlite/source-admission-v1.js";
 import { SqliteProjectContextRepositoryV1 } from "../src/adapters/persistence/sqlite/project-context-v1.js";
 import { createProjectContextApplicationV1 } from "../src/application/project-context-application-v1.js";
@@ -17,7 +15,7 @@ import { createPersonDocumentApplicationV1 } from "../src/application/document-v
 import { PersonDocumentProcessingV1 } from "../src/composition/person-document-processing-v1.js";
 import { createPersonSourceEvidenceRouteV1 } from "../src/composition/person-source-evidence-route.js";
 import type { OriginalContextCitationV1 } from "../src/application/ports/person-original-context-retrieval-v1.js";
-import { MEMBER, OWNER, PROJECT_ALPHA, PROJECT_BETA, PROJECT_CONTEXT_NOW, authorization, insertStoredDocumentV1, projectContextDatabase, seedProject, seedProjectMember } from "./fixtures/project-context-sqlite.js";
+import { MEMBER, OWNER, PROJECT_ALPHA, PROJECT_BETA, PROJECT_CONTEXT_NOW, authorization, projectContextDatabase, seedProject, seedProjectMember } from "./fixtures/project-context-sqlite.js";
 
 const databases: Database.Database[] = [];
 afterEach(() => { for (const database of databases.splice(0)) database.close(); });
@@ -427,27 +425,6 @@ describe("adversarial original-context retrieval", () => {
     expect(filed("filednotemarker")).toEqual([undefined]);
   });
 
-  it("retrieves documents stored as V1 under their stored audiences after the V1 upload was retired (ADR-0048)", () => {
-    const f = fixture();
-    for (const [marker, audience, project_id] of [
-      ["legacyteammarker", { kind: "team" }, null],
-      ["legacyprojectmarker", { kind: "project", project_id: PROJECT_ALPHA }, PROJECT_ALPHA],
-      ["legacyprivatemarker", { kind: "only_me" }, null],
-    ] as const) {
-      const bytes = Buffer.from(marker);
-      insertStoredDocumentV1(f.database, OWNER, { filename: `${marker}.md`, title: marker, audience, project_id }, bytes);
-      const claim = f.repository.claimExtraction()!;
-      expect(f.repository.completeExtraction(claim, { status: "ready", sourceSha256: claim.source_sha256, extractorVersion: "fixture-1", chunks: [{ anchor_kind: "paragraph", anchor_start: 1, text: marker }], message: null })).toBe(true);
-    }
-    const search = (marker: string, project?: typeof PROJECT_ALPHA, access_token = "member") => f.retrieval.deskSearch({ access_token, scope: project ? { kind: "project", project_id: project } : { kind: "global" }, query: marker });
-    expect(texts(search("legacyteammarker"))).toEqual([expect.stringContaining("legacyteammarker")]);
-    const project = search("legacyprojectmarker", PROJECT_ALPHA);
-    expect(texts(project)).toEqual([expect.stringContaining("legacyprojectmarker")]);
-    expect(f.retrieval.read({ access_token: "member", scope: { kind: "project", project_id: PROJECT_ALPHA }, citation: citationOf(project.release.released_atoms[0]!) }).atom.text).toContain("legacyprojectmarker");
-    expect(texts(search("legacyprivatemarker"))).toEqual([]);
-    expect(texts(search("legacyprivatemarker", undefined, "owner"))).toEqual([expect.stringContaining("legacyprivatemarker")]);
-  });
-
   it("records repeated identical releases without colliding on a content-free audit identity", () => {
     const f = fixture();
     f.upload("Repeated audit", "repeated-audit-marker");
@@ -459,26 +436,6 @@ describe("adversarial original-context retrieval", () => {
     expect(() => fixedSession.deskSearch(input)).not.toThrow();
   });
 
-  it("leaves an admitted retired V2 note out of the list, open, Ask retrieval and project activity, and keeps the other notes (ADR-0048)", async () => {
-    const f = fixture();
-    const kept = await f.admitTeamNote("Kept note", "keptv3marker stays readable", [PROJECT_ALPHA]);
-    const retired = await f.admitTeamNote("Retired note", "retiredv2marker was stored as V2", [PROJECT_ALPHA]);
-    // The row as a V2 submit would have stored it, after its source was admitted: one association, kept in project_id.
-    f.database.exec("DROP TRIGGER authority_person_updates_v2_immutable");
-    f.database.prepare("UPDATE authority_person_updates_v2 SET request_version=2, project_id=? WHERE context_id=?").run(PROJECT_ALPHA, retired);
-    const items = new SqlitePersonOriginalItemsV1(f.database, { authenticateAccess: () => authorization(MEMBER) }, OWNER.organization_id);
-    const listed = items.collect({ access_token: "member", scope: { kind: "project", project_id: PROJECT_ALPHA }, limit: 26, notes: { after: null } });
-    expect(listed.notes.map(row => row.id)).toEqual([kept]);
-    expect(items.open({ access_token: "member", ref: { kind: "note", id: kept } })).toMatchObject({ kind: "note", text: "keptv3marker stays readable" });
-    expect(() => items.open({ access_token: "member", ref: { kind: "note", id: retired } })).toThrow(expect.objectContaining({ code: "not_found" }));
-    expect(texts(f.retrieval.deskSearch({ access_token: "member", scope: { kind: "global" }, query: "keptv3marker" })).join(" ")).toContain("keptv3marker");
-    expect(f.retrieval.deskSearch({ access_token: "member", scope: { kind: "global" }, query: "retiredv2marker" }).items).toEqual([]);
-    const activity = new SqlitePersonProjectActivityV1(f.database);
-    const latest = (contextId: string) => f.database.prepare("SELECT associated_at FROM authority_project_context_associations_v1 WHERE context_id=?").pluck().get(contextId) as string;
-    expect(f.database.transaction(() => activity.originals(authorization(MEMBER), [PROJECT_ALPHA]))().get(PROJECT_ALPHA)).toBe(latest(kept));
-    expect(latest(retired) > latest(kept)).toBe(true);
-  });
-
   it("uses actual V8 source admission for notes and excludes a raw meeting source, its transcript included", async () => {
     const f = fixture();
     await f.admitTeamNote("Legacy handoff", "legacycontextmarker is retained through the common Person source adapter");
@@ -488,7 +445,7 @@ describe("adversarial original-context retrieval", () => {
     const meeting = {
       schema_version: 1 as const, id: "meeting-adversarial-1",
       provenance: { source: { kind: "meeting-source" as const, adapter_id: "meeting", instance_id: "fixture", version: "1" }, external_id: "meeting-adversarial-1", canonical_revision: "revision-1", observed_at: PROJECT_CONTEXT_NOW, normalizer_version: "1" },
-      capture: { state: "complete" as const, components: [] }, participants: [], artifacts: [],
+      participants: [],
       content: [
         { id: "note-1", kind: "note" as const, text: "rawmeetingsecretmarker must never enter Ask originals" },
         { id: "transcript-1", kind: "transcript" as const, text: "rawtranscriptsecretmarker: nor may a transcript (ADR-0046)" },
@@ -536,7 +493,7 @@ describe("adversarial original-context retrieval", () => {
       .toThrow(expect.objectContaining({ code: "unauthorized" }));
   });
 
-  it("keeps a desk release on both checks when writes that change none of the caller's access move the org-wide revision", () => {
+  it("keeps a desk release on both checks through writes that change none of the caller's access", () => {
     const f = fixture();
     f.upload("Alpha plan", "orgwide-revision-marker", { audience: { kind: "project", project_id: PROJECT_ALPHA }, project_id: PROJECT_ALPHA });
     const projects = createProjectContextApplicationV1({ authenticate: token => authorization(token === "member" ? MEMBER : OWNER), repository: new SqliteProjectContextRepositoryV1(f.database, () => PROJECT_CONTEXT_NOW) });
@@ -545,10 +502,8 @@ describe("adversarial original-context retrieval", () => {
     expect(releases.map(release => release.items.length)).toEqual([1, 1]);
     const audit = JSON.parse((f.database.prepare("SELECT body_json FROM authority_person_upload_read_audit_v1 WHERE row_sha256=?").get(releases[0]!.receipt) as { body_json: string }).body_json) as Record<string, unknown>;
     expect(audit).toMatchObject({ schema_version: 2, grants_sha256: releases[0]!.release.grants_sha256 });
-    expect(audit).not.toHaveProperty("authorization_revision");
     const note = (token: string) => projects.submitUploadV3(token, { schema_version: 3, kind: "echo-person-update-submit-v3", request_id: randomUUID(), title: "Mid-answer note", text: "saved while the Ask runs", association_project_ids: [], audience: { kind: "team" } });
     const rename = (principalId: string, name: string) => f.database.prepare("UPDATE authority_principals SET display_name=? WHERE principal_id=?").run(name, principalId);
-    const revision = () => f.database.prepare("SELECT revision FROM authority_project_authorization_state_v1").pluck().get() as number;
     const writes: Record<string, () => unknown> = {
       "another person saves a note": () => note("owner"),
       "another person renames themself": () => rename(OWNER.principal_id, "Owner Renamed"),
@@ -557,9 +512,7 @@ describe("adversarial original-context retrieval", () => {
       "the caller renames themself": () => rename(MEMBER.principal_id, "Member Renamed"),
     };
     for (const [write, run] of Object.entries(writes)) {
-      const before = revision();
       run();
-      expect(revision(), write).toBeGreaterThan(before);
       for (const release of releases) {
         expect(() => f.retrieval.revalidateDeskRelease({ access_token: "member", release, items_checked: true }), write).not.toThrow();
         expect(() => f.retrieval.revalidateDeskRelease({ access_token: "member", release }), write).not.toThrow();
@@ -693,7 +646,7 @@ describe("adversarial original-context retrieval", () => {
     expect(proof.atom.anchor_sha256).toBe(atom.anchor_sha256);
   });
 
-  it.each(["retained note", "canonical source content", "revision manifest"])(
+  it.each(["retained note", "canonical source content", "retained note and its source content", "revision manifest"])(
     "does not certify corrupted %s under unchanged immutable digests",
     async carrier => {
       const f = fixture();
@@ -705,14 +658,16 @@ describe("adversarial original-context retrieval", () => {
 
       // Simulate retained-state corruption, not an allowed user mutation.
       // Immutability guards themselves are covered by source-custody tests.
-      if (carrier === "retained note") {
+      if (carrier.startsWith("retained note")) {
         f.database.exec("DROP TRIGGER authority_person_updates_v2_immutable");
         f.database.prepare("UPDATE authority_person_updates_v2 SET text=?").run("integrity-proof-marker now contains forged evidence");
-      } else if (carrier === "canonical source content") {
+      }
+      if (carrier.endsWith("source content")) {
         f.database.exec("DROP TRIGGER authority_source_contents_v1_update_denied");
         f.database.prepare("UPDATE authority_source_contents_v1 SET content_json=json_set(content_json,'$.text',?)")
           .run("integrity-proof-marker now contains forged evidence");
-      } else {
+      }
+      if (carrier === "revision manifest") {
         f.database.exec("DROP TRIGGER authority_source_revisions_v1_update_denied");
         f.database.prepare("UPDATE authority_source_revisions_v1 SET manifest_json=json_set(manifest_json,'$.content_sha256',?)")
           .run("0".repeat(64));

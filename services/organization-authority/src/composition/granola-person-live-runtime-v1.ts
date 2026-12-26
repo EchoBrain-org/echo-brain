@@ -1,7 +1,6 @@
 import type Database from 'better-sqlite3';
 import { join } from 'node:path';
-import { createGranolaPersonConnectionV1, createGranolaProjectMappingStoreV1 } from '@echo-brain/provider-granola/granola-person-connection-v1';
-import { createGranolaPersonConnectionHttpApplicationV1 } from '@echo-brain/provider-granola/granola-person-connection-http-application-v1';
+import { createGranolaPersonConnectionV1 } from '@echo-brain/provider-granola/granola-person-connection-v1';
 import type { PersonLiveConnectorDefinitionV1 } from '../application/ports/person-context-live-runtime-v1.js';
 import type { PersonPageCheckV1 } from '../application/ports/person-source-check-v1.js';
 import { GRANOLA_PERSON_PROVIDER_V1 } from '@echo-brain/provider-granola/granola-mcp-v1';
@@ -9,6 +8,8 @@ import { GRANOLA_MEETING_NORMALIZER_VERSION_V1 } from '@echo-brain/provider-gran
 import { GranolaWatchSourceV1, GRANOLA_PERSONAL_CHECKPOINT_CODEC_V1, GRANOLA_WATCH_CURSOR_POLICY_V1 } from '@echo-brain/provider-granola/granola-watch-source-v1';
 import { PersonConnectionStoreV1 } from '@echo-brain/provider-runtime/person-connection-store-v1';
 import { createPersonConnectionHttpApplicationV1 } from '@echo-brain/provider-runtime/person-connection-http-application-v1';
+import { createPersonToolHttpApplicationV1 } from '@echo-brain/provider-runtime/person-tool-http-application-v1';
+import { PersonProjectMappingStoreV1 } from '@echo-brain/provider-runtime/person-project-mapping-v1';
 import { createNangoPersonConnectionV1, type NangoPersonConnectionV1 } from '@echo-brain/provider-runtime/nango-person-connection-v1';
 import { meetingIntakePersonV1, type PersonMeetingProviderV1 } from './person-meeting-runtime-v1.js';
 import { personToolAuthenticationV1 } from './person-tool-authentication-v1.js';
@@ -62,11 +63,10 @@ export function openGranolaPersonMeetingProviderV1(options: {
       scopes: ['global', 'project'],
       open(authentication, authorize_project) {
         const live = createGranolaPersonConnectionV1({ ...connectionOptions, authenticate: personToolAuthenticationV1(authentication),
-          project_mappings: createGranolaProjectMappingStoreV1(connections), authorize_project });
-        const http = createGranolaPersonConnectionHttpApplicationV1(live);
+          project_mappings: new PersonProjectMappingStoreV1(connections, GRANOLA_PERSON_PROVIDER_V1), authorize_project });
+        const http = createPersonToolHttpApplicationV1(live, GRANOLA_PERSON_PROVIDER_V1);
         const checks: PersonPageCheckV1 = { kind: 'page', tool_id: 'granola', external_scope_id: token => live.scopeId(token), versions: input => live.pageVersions(input) };
-        return { application: live, checks, connection_http: { ...http,
-          routes: http.routes.filter(route => route.route_id.startsWith('granola-project-') || route.route_id === 'granola-folders-list') }, close() {} };
+        return { application: live, checks, connection_http: { ...http, routes: http.routes.filter(route => route.route_id.startsWith('granola-project-')) }, close() {} };
       },
     };
     return { provider, live_connector, close() { opened.close(); } };

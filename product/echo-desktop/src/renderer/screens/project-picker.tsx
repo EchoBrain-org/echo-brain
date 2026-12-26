@@ -2,13 +2,11 @@ import { useState } from 'preact/hooks';
 import type { ProjectSummary } from '../../shared/protocol.js';
 
 /** `partly`: projects only some of what it sets have, part-ticked. */
-export function ProjectPicker({ projects, ticked, partly = [], onTick, onMore, more, disabled = false }: {
+export function ProjectPicker({ projects, ticked, partly = [], onTick, disabled = false }: {
   projects: readonly ProjectSummary[];
   ticked: readonly string[];
   partly?: readonly string[];
   onTick(id: string): void;
-  onMore(): void;
-  more: boolean;
   disabled?: boolean;
 }) {
   const [find, setFind] = useState('');
@@ -38,7 +36,6 @@ export function ProjectPicker({ projects, ticked, partly = [], onTick, onMore, m
         </label>;
       })}
       {shown.length === 0 && <div class="project-note" data-testid="projects-none">{query ? 'No project matches.' : 'No projects yet.'}</div>}
-      {more && <button type="button" class="link-button" data-testid="projects-more" disabled={disabled} onClick={onMore}>More projects</button>}
     </div>
   </>;
 }

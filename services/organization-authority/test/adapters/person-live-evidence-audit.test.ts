@@ -39,7 +39,8 @@ describe('live release audit in existing Authority immutable storage', () => {
     const db = openAuthorityDatabase(':memory:'); applyAuthorityBaseline(db);
     try {
       const audit = new SqlitePersonAgenticAskAuditV1(db, () => '2026-10-01T00:00:00.000Z').forLiveRequest({ ...context, secret: 'never-context-extra' } as typeof context);
-      const receipt = await audit.record({ ...release, text: 'never-body', cursor: 'never-cursor', reference: 'never-nango-ref' } as PersonLiveEvidenceReleaseV1);
+      const receipt = await audit.record({ ...release, text: 'never-body', cursor: 'never-cursor', reference: 'never-nango-ref',
+        binding: { ...release.binding, connection_id: 'never-connection' }, coordinates: [{ ...release.coordinates[0]!, handle: 'never-handle' } as { object_id: string }] } as PersonLiveEvidenceReleaseV1);
       const row = db.prepare('SELECT * FROM authority_person_read_decision_audit_v2 WHERE row_sha256=?').get(receipt) as { body_json: string };
       const body = JSON.parse(row.body_json);
       expect(canonicalSha256(body)).toBe(receipt);
@@ -51,7 +52,9 @@ describe('live release audit in existing Authority immutable storage', () => {
   it('refuses another Person and propagates persistence failure before issuing a receipt', async () => {
     const db = openAuthorityDatabase(':memory:'); applyAuthorityBaseline(db);
     const audit = new SqlitePersonAgenticAskAuditV1(db).forLiveRequest(context);
-    await expect(audit.record({ ...release, binding: { ...release.binding, principal_id: 'someone-else' } })).rejects.toThrow('binding');
+    for (const field of ['organization_id', 'principal_id', 'membership_id'] as const) {
+      await expect(audit.record({ ...release, binding: { ...release.binding, [field]: 'someone-else' } }), field).rejects.toThrow('binding');
+    }
     expect(db.prepare('SELECT * FROM authority_person_read_decision_audit_v2').all()).toEqual([]);
     db.close(); await expect(audit.record(release)).rejects.toThrow();
   });

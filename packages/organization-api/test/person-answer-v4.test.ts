@@ -57,7 +57,6 @@ describe('Agentic Ask V1 public contracts', () => {
       scope: { kind: 'project', project_id },
       outcome: 'partial',
       citations: [{ citation, kind: 'decision', label: 'Launch decision', visibility: 'team' }],
-      direct: { text: 'The pilot is approved.', citation_indexes: [0], private: false },
       parts: [{
         question: 'What changed?', status: 'answered',
         statements: [{ text: 'The pilot is approved.', citation_indexes: [0], private: false }],
@@ -68,7 +67,7 @@ describe('Agentic Ask V1 public contracts', () => {
       }],
     });
     expect(response.parts[1]?.records).toHaveLength(1);
-    expect(response.direct?.citation_indexes).toEqual([0]);
+    expect(response.parts[0]?.statements[0]?.citation_indexes).toEqual([0]);
   });
 
   it('rejects uncited statements and citation indexes outside the released packet', () => {
@@ -113,9 +112,9 @@ describe('Agentic Ask V1 public contracts', () => {
     expect(() => validatePersonAnswerResponseV8(base)).toThrow();
     base.parts[0]!.statements[0]!.private = true;
     expect(validatePersonAnswerResponseV8(base).parts[0]?.statements[0]?.private).toBe(true);
-    expect(() => validatePersonAnswerResponseV8({
-      ...base, outcome: 'not_found', direct: { text: 'A direct answer.', citation_indexes: [0], private: true },
-    })).toThrow('No-evidence outcome is inconsistent');
+    for (const parts of [base.parts, [{ question: 'What changed?', status: 'not_found', statements: [] }]]) {
+      expect(() => validatePersonAnswerResponseV8({ ...base, outcome: 'not_found', parts })).toThrow('No-evidence outcome is inconsistent');
+    }
   });
 
   it('requires one to five consistent parts', () => {

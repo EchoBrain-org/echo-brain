@@ -46,7 +46,7 @@ beforeEach(() => {
   rpc.mockImplementation(rpcFor(held, {
     'tools.meetings': params => (params.request as { operation: string }).operation === 'capture_status'
       ? ok({ meetings: [{ context_id: 'ctx_' + 'c'.repeat(64), extracted: true, items: meetingItems.map(id => ({ id, state: 'draft' })) }] }) : fail('invalid_request'),
-    'people.directory': () => ok({ items: [sam], next_cursor: null }),
+    'people.directory': () => ok([sam]),
     'clipboard.writeText': () => ok(null),
     'open.ref': () => ok({ kind: 'note', content: { context_id: 'ctx_' + 'c'.repeat(64), title: 'Private meeting', text: 'Recap', received_at: '2026-11-18T12:00:00Z', audience: 'only-me', project_ids: [] } }),
     runs: params => {

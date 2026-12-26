@@ -1,4 +1,3 @@
-import { PROJECT_PAGE_MAX_ITEMS } from '@echo-brain/organization-api';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { EvidenceDeskRevalidationModeV1 } from '@echo-brain/organization-authority-kernel/shared/evidence-desk-v1';
 import { PERSON_QUERY_FUNCTION_WORDS_V1 } from '../adapters/persistence/sqlite/person-original-context-retrieval-v1.js';
@@ -23,17 +22,6 @@ export function evidenceTermsV1(text: string): readonly string[] {
 
 export function evidenceWordsV1(values: readonly (string | null | undefined)[]): ReadonlySet<string> {
   return new Set(values.flatMap(value => (value ?? '').normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []));
-}
-
-export function everyProjectPageV1<T>(read: (paging: { readonly limit: number; readonly cursor?: string }) => { readonly items: readonly T[]; readonly next_cursor: string | null }, signal?: AbortSignal): T[] {
-  const all: T[] = [];
-  for (let cursor: string | undefined; ;) {
-    signal?.throwIfAborted();
-    const page = read({ limit: PROJECT_PAGE_MAX_ITEMS, ...(cursor === undefined ? {} : { cursor }) });
-    all.push(...page.items);
-    if (page.next_cursor === null) return all;
-    cursor = page.next_cursor;
-  }
 }
 
 export function newestFirstV1<T extends { readonly created_at: string }>(idOf: (value: T) => string): (left: T, right: T) => number {

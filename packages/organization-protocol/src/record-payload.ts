@@ -15,7 +15,6 @@ import { organizationProtocolValidationFailure } from "./validation-error.js";
 export const MAX_ORGANIZATION_RECORD_DOCUMENT_BYTES = 1_000_000_000;
 
 const MAX_RECORD_METADATA_DEPTH = 32;
-const SURFACE_PATTERN = /^[a-z][a-z0-9-]*$/;
 
 const PARTICIPANT_IDENTITY_KINDS = [
   "source",
@@ -377,21 +376,6 @@ export function assertOrganizationRecordApprovalPayload(
     brief: (brief, briefLabel) => assertOrganizationRecordDecisionBrief(brief, briefLabel),
     source: (source, sourceLabel) => {
       fields(source, sourceLabel, { adapter_id: text, instance_id: text, external_id: text }, true);
-    },
-    // Nothing validates these fields' content and the log is immutable, so only empty values are accepted.
-    alternatives: (alternatives, alternativesLabel) => {
-      if (!Array.isArray(alternatives) || alternatives.length > 0) {
-        organizationProtocolValidationFailure(`${alternativesLabel} must be an empty array in schema version 1`);
-      }
-    },
-    links: (links, linksLabel) => {
-      if (links !== null) organizationProtocolValidationFailure(`${linksLabel} must be null in schema version 1`);
-    },
-    reviewed_at: (reviewedAt, reviewedAtLabel) => assertTimestamp(reviewedAt, reviewedAtLabel),
-    surface: (surface, surfaceLabel) => {
-      if (typeof surface !== "string" || !SURFACE_PATTERN.test(surface)) {
-        organizationProtocolValidationFailure(`${surfaceLabel} must be a canonical surface name`);
-      }
     },
   }, true);
 }

@@ -507,8 +507,8 @@ type DeskPresentationV1 = Pick<CreatePersonRecordSearchRouteV1Options, "authorit
 type RecordEnvelopeV4 = ReturnType<typeof validateOrganizationRecordEnvelopeV4>;
 
 function approvedEnvelope(record: Database.Database, codecs: RecordInputCodecRegistryV4, position: number, recordSha256: Sha256Digest, envelopeSha256?: Sha256Digest) {
-  const row = record.prepare("SELECT canonical_envelope, envelope_sha256, receipt_issued_at, approval_id FROM organization_record_log WHERE position = ? AND record_sha256 = ? AND event_kind = 'approved'").get(position, recordSha256) as
-    | { readonly canonical_envelope: string; readonly envelope_sha256: Sha256Digest; readonly receipt_issued_at: string; readonly approval_id: string }
+  const row = record.prepare("SELECT canonical_envelope, envelope_sha256, approved_at, approval_id FROM organization_record_log WHERE position = ? AND record_sha256 = ? AND event_kind = 'approved'").get(position, recordSha256) as
+    | { readonly canonical_envelope: string; readonly envelope_sha256: Sha256Digest; readonly approved_at: string; readonly approval_id: string }
     | undefined;
   if (row === undefined || sha256Digest(row.canonical_envelope) !== row.envelope_sha256 || (envelopeSha256 !== undefined && row.envelope_sha256 !== envelopeSha256)) metadataUnavailable();
   let parsed: JsonObject;
@@ -791,7 +791,7 @@ export function createPersonRecordSearchRouteV1(
 
   function approvedRecord(position: number, recordSha256: Sha256Digest, envelopeSha256?: Sha256Digest): ApprovedRecordV1 {
     const { row, parsed, envelope, event, brief } = approvedEnvelope(options.record, options.record_input_codecs, position, recordSha256, envelopeSha256);
-    return { envelope: parsed, brief, reference: envelope.body.human_act_resolution_ref, policy_id: event.policy_id, added_at: receiptTime(row.receipt_issued_at), approved_at: approvalTime(envelope) };
+    return { envelope: parsed, brief, reference: envelope.body.human_act_resolution_ref, policy_id: event.policy_id, added_at: receiptTime(row.approved_at), approved_at: approvalTime(envelope) };
   }
 
   /** `rewarm` only during a verified index lag, when this process may have dropped a still-valid generation. */
@@ -848,13 +848,13 @@ export function createPersonRecordSearchRouteV1(
       if (cached === undefined) missing.push(record); else result.set(record.record_sha256, cached);
     }
     if (missing.length === 0) return result;
-    const rows = options.record.prepare("SELECT position, record_sha256, envelope_sha256, receipt_issued_at FROM organization_record_log WHERE event_kind = 'approved' AND position IN (SELECT CAST(value AS INTEGER) FROM json_each(?))")
-      .all(JSON.stringify(missing.map((record) => record.record_position))) as readonly { readonly position: number; readonly record_sha256: Sha256Digest; readonly envelope_sha256: Sha256Digest; readonly receipt_issued_at: string }[];
+    const rows = options.record.prepare("SELECT position, record_sha256, envelope_sha256, approved_at FROM organization_record_log WHERE event_kind = 'approved' AND position IN (SELECT CAST(value AS INTEGER) FROM json_each(?))")
+      .all(JSON.stringify(missing.map((record) => record.record_position))) as readonly { readonly position: number; readonly record_sha256: Sha256Digest; readonly envelope_sha256: Sha256Digest; readonly approved_at: string }[];
     const byPosition = new Map(rows.map((row) => [row.position, row]));
     for (const record of missing) {
       const row = byPosition.get(record.record_position);
       if (row === undefined || row.record_sha256 !== record.record_sha256 || row.envelope_sha256 !== record.envelope_sha256) metadataUnavailable();
-      const added_at = receiptTime(row.receipt_issued_at);
+      const added_at = receiptTime(row.approved_at);
       metadata.merge(record.record_sha256, record.envelope_sha256, { added_at });
       result.set(record.record_sha256, added_at);
     }
@@ -1271,7 +1271,7 @@ export function createPersonRecordSearchRouteV1(
       const authorization = person(input.access_token);
       const held = new Set(input.projects.project_ids);
       const filedIn = filedPages(authorization);
-      const receipt = options.record.prepare("SELECT receipt_issued_at FROM organization_record_log WHERE position = ? AND record_sha256 = ? AND event_kind = 'approved'").pluck();
+      const receipt = options.record.prepare("SELECT approved_at FROM organization_record_log WHERE position = ? AND record_sha256 = ? AND event_kind = 'approved'").pluck();
       const result = new Map<string, PersonProjectRecordsV1>();
       for (const projectId of new Set(input.project_ids)) {
         if (!held.has(projectId)) continue;

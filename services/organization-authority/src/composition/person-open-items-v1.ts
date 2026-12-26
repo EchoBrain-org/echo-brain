@@ -23,7 +23,7 @@ import { AuthorityOperationError, type AuthorityErrorCode } from '@echo-brain/or
 import type { ImpactItemRowV1, ImpactItemStateV1, SqliteImpactItemsV1 } from '../adapters/persistence/sqlite/impact-items-v1.js';
 import type { SqliteOpenItemPeopleV1 } from '../adapters/persistence/sqlite/open-item-people-v1.js';
 import type { AgenticAskAuditRequestContextV1 } from '../adapters/persistence/sqlite/person-agentic-ask-audit-v1.js';
-import { triggerRunStateAtV1, type SqliteTriggerRunsV1, type TriggerRunRowV1 } from '../adapters/persistence/sqlite/trigger-runs-v1.js';
+import type { SqliteTriggerRunsV1, TriggerRunRowV1 } from '../adapters/persistence/sqlite/trigger-runs-v1.js';
 import type { PersonTriggerRunsHttpApplicationV1 } from '../presentation/person-trigger-runs-http-application.js';
 import { openItemAccessV1, openItemDecisionAccessV1, openItemSendAccessV1, type OpenItemAccessV1, type OpenItemFactsV1 } from './open-items-policy-v1.js';
 import type { bindPersonLiveEvidenceDeskV1, CreatePersonLiveAnswerRouteOptionsV1 } from './person-live-answer-route-v1.js';
@@ -44,7 +44,6 @@ interface CreatePersonOpenItemsV1Options extends OpenItemSourcesV1 {
   readonly people: SqliteOpenItemPeopleV1;
   readonly bindDesk: typeof bindPersonLiveEvidenceDeskV1;
   readonly bind_options: CreatePersonLiveAnswerRouteOptionsV1;
-  readonly now?: () => Date;
 }
 export interface OpenItemSourcesV1 {
   readonly runs: Pick<SqliteTriggerRunsV1, 'readUnfenced'>;
@@ -341,7 +340,6 @@ export function taskLiveSourcesV1(sources: CreatePersonLiveAnswerRouteOptionsV1[
 
 export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options): PersonOpenItemsApplicationV1 {
   const compatible = taskLiveSourcesV1(options.live_sources);
-  const now = options.now ?? (() => new Date());
   const viewerOf = (access_token: string, signal?: AbortSignal): Viewer => {
     signal?.throwIfAborted();
     return openItemViewerV1(access_token, options.sessions.authenticateAccess({ access_token }));
@@ -386,7 +384,7 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
   };
 
   /** `live: false` opens nothing and binds no desk: every row is `not_read`. */
-  const present = async (viewer: Viewer, context: Context, shown: readonly Assessed[], view: { readonly signal?: AbortSignal | undefined; readonly live?: boolean; readonly meeting_sources?: true | undefined } = {}): Promise<readonly PersonOpenItemV1[]> => {
+  const present = async (viewer: Viewer, context: Context, shown: readonly Assessed[], view: { readonly signal?: AbortSignal | undefined; readonly live?: boolean } = {}): Promise<readonly PersonOpenItemV1[]> => {
     const reads = view.live !== false ? await openLive(viewer, shown.map(entry => entry.row), view.signal) : new Map<Sha256Digest, LiveRead>();
     const decisionPart = openItemDecisionPartsV1(options, context);
     const unshowable = () => report('open', 'invalid_output');
@@ -400,7 +398,7 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
       const reach: PersonOpenItemReachV1 = read === undefined ? 'not_read' : read.reach !== 'opened' ? read.reach
         : !access.see_outside ? 'no_access' : current === undefined ? 'unavailable' : 'opened';
       const decision = decisionPart(entry);
-      const meetingOrigin = view.meeting_sources && row.run_id === null ? options.meetingOrigin?.(row.item_id) : undefined;
+      const meetingOrigin = row.run_id === null ? options.meetingOrigin?.(row.item_id) : undefined;
       return checkedItem({
         ...(meetingOrigin === undefined ? {} : { meeting_origin: viewer.membership === row.approver.membership_id ? meetingOrigin : null }),
         item_id: row.item_id, run_id: row.run_id, kind: openItemKindV1(row.pointer),
@@ -490,7 +488,7 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
         .slice(0, PERSON_HOME_ROWS_V1);
       const draftIds = new Set(drafts.map(row => row.item_id));
       const drafted = context.assessed.filter(entry => draftIds.has(entry.row.item_id) && entry.access.send);
-      const presented = await present(viewer, context, [...shown, ...drafted], { signal: input.signal, meeting_sources: input.meeting_sources, live: !rowsOnly });
+      const presented = await present(viewer, context, [...shown, ...drafted], { signal: input.signal, live: !rowsOnly });
       return checked('home', {
         // No live read, so a background check costs no Jira or Confluence call.
         send: send.slice(0, PERSON_HOME_ROWS_V1), items: presented.slice(0, shown.length),
@@ -560,17 +558,16 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
         .filter(record => openItemDecisionAccessV1({ reads_decision: listed.has(record) || context.decisions.has(record) }).see_decision);
       const latestRun = new Map<Sha256Digest, TriggerRunRowV1>();
       for (const run of options.runs.impactRunsFor(stageRecords)) latestRun.set(run.record_sha256, run);
-      const at = now().toISOString();
       const stages: PersonImpactStageV1[] = stageRecords.flatMap(record => {
         const run = latestRun.get(record);
         return run === undefined ? [] : [{
-          record_sha256: record, run_id: run.run_id, state: triggerRunStateAtV1(run, at), error_code: run.state === 'failed' ? run.error_code ?? 'research_failed' : null, mine: runFor(run, viewer),
+          record_sha256: record, run_id: run.run_id, state: run.state, error_code: run.state === 'failed' ? run.error_code ?? 'research_failed' : null, mine: runFor(run, viewer),
         }];
       });
 
       const countsOnly = request.read === 'counts';
       return checked('items', {
-        items: countsOnly ? [] : await present(viewer, context, page, { signal: input.signal, meeting_sources: input.meeting_sources, live: request.read === undefined }),
+        items: countsOnly ? [] : await present(viewer, context, page, { signal: input.signal, live: request.read === undefined }),
         next_cursor: !countsOnly && following.length > page.length ? cursorOf(page.at(-1)!.row) : null,
         summary, stages,
       });
@@ -583,7 +580,7 @@ export function createPersonOpenItemsV1(options: CreatePersonOpenItemsV1Options)
       const context = assess(viewer, [row]);
       const entry = context.assessed[0];
       if (entry === undefined || !entry.access.see_row) throw notFound();
-      return checked('item', { item: (await present(viewer, context, [entry], { signal: input.signal, meeting_sources: input.meeting_sources, live: input.request.read !== 'rows' }))[0] });
+      return checked('item', { item: (await present(viewer, context, [entry], { signal: input.signal, live: input.request.read !== 'rows' }))[0] });
     },
 
     async send(input: Parameters<PersonOpenItemsApplicationV1['send']>[0]) {

@@ -43,9 +43,9 @@ flowchart LR
   the previous turn ([ADR-0047](../decisions/ADR-0047-ask-timeline.md)). An Ask may also carry
   the list of the asker's other threads, which may be empty and asks for the question to be
   placed among them, and a follow-up the older turns of its thread
-  ([ADR-0056](../decisions/ADR-0056-ask-threads.md)). A client that reads labels says so
-  (`labels: true`), and the answer may then name the conversation's label: one line in the
-  asker's own words ([ADR-0057](../decisions/ADR-0057-ask-memory.md)).
+  ([ADR-0056](../decisions/ADR-0056-ask-threads.md)). The answer to a follow-up, never to
+  an Ask again, may name the conversation's label: one line in the asker's own words
+  ([ADR-0057](../decisions/ADR-0057-ask-memory.md)).
 - **Scopes:** asked from Home, or from one project's page. Either way Ask
   reads everything the asker can read in ECHO; a project page is where the
   question starts, not a fence: research is told the project is the likely
@@ -125,6 +125,8 @@ may read, so a follow-up cannot carry private text to the record's readers.
   and the passage. Opening it checks current access and returns that passage. It
   never substitutes a newer revision.
 - A document's citation label is its original filename, cut to 200 characters.
+- A cited record, note or document says which of the asker's projects it is
+  filed in (`projects`), and names only projects they belong to.
 - `POST /v2/person/ask/source` and `person ask-source` return one cited passage,
   not the file. `--project` limits the read to material filed in that project.
 

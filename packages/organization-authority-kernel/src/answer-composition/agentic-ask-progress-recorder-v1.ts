@@ -2,16 +2,14 @@ import { canonicalJson, canonicalSha256, type Sha256Digest } from "@echo-brain/f
 import {
   validatePersonAnswerCitationV8,
   validatePersonAskProgressStepEventV3,
-  validatePersonAskReceiptV3,
   type PersonAskProgressItemV3,
   type PersonAskProgressSourceV3,
   type PersonAskProgressStageV1,
   type PersonAskProgressStepEventV3,
-  type PersonAskReceiptRowV3,
   type PersonAskReceiptV3,
 } from "@echo-brain/organization-api";
 import type { EvidenceDeskItemV2 } from "../shared/evidence-desk-v2.js";
-import type { AgenticAskProgressRequestV1, AgenticAskProgressSinkV3 } from "./agentic-ask-progress-v1.js";
+import type { AgenticAskProgressSinkV3 } from "./agentic-ask-progress-v1.js";
 import { FOLLOW_UP_EVIDENCE_KIND_V1 } from "../shared/follow-up-evidence-v1.js";
 import { WORKSPACE_SOURCE_IDS_V1, type WorkspaceSourceIdV1 } from "../shared/workspace-evidence-v1.js";
 import { citationOfAgenticEvidenceItemV8 } from "./agentic-evidence-bundle-v1.js";
@@ -33,7 +31,7 @@ interface AgenticAskProgressRecorderV1 {
   stage(stage: "writing" | "checking_access"): void;
   named_citation_digests(): readonly Sha256Digest[];
   /** Built only after the release step passed. */
-  receipt(elapsed_ms: number): PersonAskReceiptV3;
+  receipt(): PersonAskReceiptV3;
   settle(): void;
 }
 
@@ -61,27 +59,8 @@ function progressSource(source: AgenticAskProgressCatalogSourceV1): PersonAskPro
   return toolId === undefined ? undefined : Object.freeze({ kind: kind === "ticket" ? "tickets" : "pages", tool_id: toolId });
 }
 
-export function createAgenticAskProgressRequestV1(now: () => number = () => performance.now()): AgenticAskProgressRequestV1 {
-  const startedAt = now();
-  return Object.freeze({ named: new Set<string>(), elapsed: () => now() - startedAt });
-}
-
-/** Must match how the receipt's validator compares items. */
+/** Must match how the read event's validator compares items. */
 function itemKey(item: EvidenceDeskItemV2): string { return canonicalJson(item.citation); }
-
-function merged(rows: readonly PersonAskReceiptRowV3[]): PersonAskReceiptRowV3[] {
-  const out: PersonAskReceiptRowV3[] = [];
-  for (const row of rows) {
-    const last = out.at(-1);
-    if (last === undefined || last.type !== row.type) { out.push(row); continue; }
-    if (last.type === "searched" && row.type === "searched") {
-      const sources = new Map(last.sources.map(source => [canonicalJson(source), source]));
-      for (const source of row.sources) sources.set(canonicalJson(source), source);
-      out[out.length - 1] = { type: "searched", sources: [...sources.values()], found: last.found + row.found };
-    } else if (last.type === "read" && row.type === "read") out[out.length - 1] = { type: "read", items: [...last.items, ...row.items] };
-  }
-  return out;
-}
 
 interface AgenticAskProgressRecorderOptionsV1 {
   readonly sources: readonly AgenticAskProgressCatalogSourceV1[];
@@ -99,16 +78,15 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
   const shownKeys = new Set<string>();
   const named: PersonAskProgressItemV3[] = [];
   const namedKeys = options.named ?? new Set<string>();
-  const rows: PersonAskReceiptRowV3[] = [];
   let batch: { readonly sources: Map<string, PersonAskProgressSourceV3>; found: number } | undefined;
 
   const live = () => !settled && !signal.aborted;
-  const send = (event: PersonAskProgressStepEventV3): PersonAskProgressStepEventV3 | undefined => {
-    if (!live()) return undefined;
+  const send = (event: PersonAskProgressStepEventV3): boolean => {
+    if (!live()) return false;
     let valid: PersonAskProgressStepEventV3;
-    try { valid = validatePersonAskProgressStepEventV3(event); } catch { return undefined; }
+    try { valid = validatePersonAskProgressStepEventV3(event); } catch { return false; }
     try { sink(valid); } catch { /* A sink can never change research. */ }
-    return valid;
+    return true;
   };
   const stage = (value: PersonAskProgressStageV1, pending?: number) => {
     const counted = pending === undefined || pending < 1 ? undefined : pending;
@@ -141,8 +119,7 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
       const done = batch;
       batch = undefined;
       if (done === undefined || done.sources.size === 0) return;
-      const sent = send({ type: "searched", sources: [...done.sources.values()], found: done.found });
-      if (sent !== undefined && sent.type === "searched") rows.push(sent);
+      send({ type: "searched", sources: [...done.sources.values()], found: done.found });
     },
     before_check(items: readonly EvidenceDeskItemV2[]) {
       if (items.length === 0) return;
@@ -162,10 +139,8 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
         try { fresh.push({ key, item: validatePersonAnswerCitationV8(citationOfAgenticEvidenceItemV8(item)) }); } catch { continue; }
       }
       if (fresh.length === 0) return;
-      const sent = send({ type: "read", items: fresh.map(value => value.item) });
-      if (sent === undefined || sent.type !== "read") return;
+      if (!send({ type: "read", items: fresh.map(value => value.item) })) return;
       for (const value of fresh) { namedKeys.add(value.key); named.push(value.item); }
-      rows.push(sent);
     },
   });
 
@@ -173,25 +148,7 @@ export function createAgenticAskProgressRecorderV1(options: AgenticAskProgressRe
     research,
     stage: (value: "writing" | "checking_access") => stage(value),
     named_citation_digests: () => Object.freeze(named.map(item => canonicalSha256(item.citation))),
-    receipt(elapsedMs: number): PersonAskReceiptV3 {
-      const elapsed = Math.max(0, Math.round(elapsedMs));
-      const lookedThrough = shownKeys.size;
-      // The validator enforces the receipt's transport byte bound.
-      for (let keep = named.length; ; keep -= 1) {
-        let left = keep;
-        const kept = rows.flatMap((row): PersonAskReceiptRowV3[] => {
-          if (row.type === "searched") return [row];
-          const items = row.items.slice(0, Math.max(0, left));
-          left -= items.length;
-          return items.length === 0 ? [] : [{ type: "read", items }];
-        });
-        try {
-          return validatePersonAskReceiptV3({ looked_through: lookedThrough, elapsed_ms: elapsed, rows: merged(kept) });
-        } catch (error) {
-          if (keep === 0) throw error;
-        }
-      }
-    },
+    receipt: () => Object.freeze({ looked_through: shownKeys.size }),
     settle() { settled = true; batch = undefined; },
   });
 }

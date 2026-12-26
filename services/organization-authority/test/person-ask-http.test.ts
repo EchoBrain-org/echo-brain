@@ -231,16 +231,13 @@ describe("Ask scope, and citation refs (ADR-0024)", () => {
     expect(f.originals.revalidateDeskRelease).toHaveBeenCalled();
   });
 
-  it('carries where a cited note is filed in the asker\'s projects onto its citation, only for a client that reads it (ADR-0058)', async () => {
+  it('carries where a cited note is filed in the asker\'s projects onto its citation (ADR-0058)', async () => {
     const project_id = 'prj_00000000-0000-4000-8000-000000000001' as const;
-    for (const places of [true, false]) {
-      const f = askFixture();
-      f.notes[0] = Object.freeze({ ...f.note, visibility: 'project', projects: [project_id] });
-      const origin = await serveAuthority({ person_answer_v7: f.route });
-      const validated = await streamedAnswer(await send(origin, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: 'What did I decide?', project_id, ...(places ? { places: true } : {}) }));
-      // An older client, which never asks, is never sent the key its validator refuses.
-      expect(validated.citations).toEqual([{ citation: f.cited, kind: 'note', label: 'My launch note', visibility: 'project', ref: f.note.ref, ...(places ? { projects: [project_id] } : {}) }]);
-    }
+    const f = askFixture();
+    f.notes[0] = Object.freeze({ ...f.note, visibility: 'project', projects: [project_id] });
+    const origin = await serveAuthority({ person_answer_v7: f.route });
+    const validated = await streamedAnswer(await send(origin, PERSON_ANSWER_PATH_V7, { schema_version: 3, question: 'What did I decide?', project_id }));
+    expect(validated.citations).toEqual([{ citation: f.cited, kind: 'note', label: 'My launch note', visibility: 'project', ref: f.note.ref, projects: [project_id] }]);
   });
 
   it('propagates a selected writer failure after native research', async () => {

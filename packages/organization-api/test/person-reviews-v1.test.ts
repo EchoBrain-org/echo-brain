@@ -40,8 +40,8 @@ describe('person-owned review contract', () => {
     for (const invalid of [{ ...decision, command_id: 'bad command' }, { ...decision, action: 'approve' }, { ...decision, owners: [{ signal_id: 'act-1', owner: 'Someone' }] }, { ...decision, snapshot_sha256: 'bad' }]) {
       expect(() => validatePersonReviewRequestV1(invalid)).toThrow();
     }
-    expect(validatePersonReviewResultV1('reviews', { reviews: [] })).toEqual({ reviews: [] });
-    expect(() => validatePersonReviewResultV1('reviews', { reviews: [], tool_id: 'hidden' })).toThrow();
+    expect(validatePersonReviewResultV1('reviews', { reviews: [], next_cursor: null })).toEqual({ reviews: [], next_cursor: null });
+    expect(() => validatePersonReviewResultV1('reviews', { reviews: [], next_cursor: null, tool_id: 'hidden' })).toThrow();
     expect(validatePersonReviewResultV1('review', { status: 'approved', decided_on: 'slack' })).toEqual({ status: 'approved', decided_on: 'slack' });
     expect(() => validatePersonReviewResultV1('review', { status: 'pending', decided_on: 'desktop' })).toThrow();
     expect(() => validatePersonReviewResultV1('review', { status: 'approved', decided_on: 'email' })).toThrow();
@@ -108,7 +108,7 @@ describe('person-owned review contract', () => {
     const kept = [{ approval_id: `apr_${'e'.repeat(64)}`, project_ids: [projectA], private: true }, ...records];
     const decided = opened({ review: { ...review, status: 'approved', records: kept }, records: kept, items: [{ ...item, private: true }, { ...action, owner_editable: false }] });
     expect(validatePersonReviewResultV1('review_open', decided)).toEqual(decided);
-    expect(validatePersonReviewResultV1('reviews', { reviews: [{ ...review, status: 'approved', records: kept }] }).reviews[0]!.records).toEqual(kept);
+    expect(validatePersonReviewResultV1('reviews', { reviews: [{ ...review, status: 'approved', records: kept }], next_cursor: null }).reviews[0]!.records).toEqual(kept);
   });
 
   it.each([
@@ -161,13 +161,13 @@ describe('person-owned review contract', () => {
   });
 
   it('requires the review row fields, the whole-day flag and records included', () => {
-    expect(() => validatePersonReviewResultV1('reviews', { reviews: [{ approval_id: approval, title: 'Pilot planning', project_ids: [], status: 'pending', decided_on: null }] })).toThrow();
+    expect(() => validatePersonReviewResultV1('reviews', { reviews: [{ approval_id: approval, title: 'Pilot planning', project_ids: [], status: 'pending', decided_on: null }], next_cursor: null })).toThrow();
     expect(() => validatePersonReviewResultV1('reviews', { reviews: [{ approval_id: approval, title: 'Pilot planning', project_ids: [], status: 'pending', decided_on: null,
-      first_line: 'Launch the pilot next week.', action_count: 2, meeting_at: '2026-10-06T16:00:00.000Z', all_day: false }] })).toThrow();
+      first_line: 'Launch the pilot next week.', action_count: 2, meeting_at: '2026-10-06T16:00:00.000Z', all_day: false }], next_cursor: null })).toThrow();
     expect(() => validatePersonReviewResultV1('reviews', { reviews: [{ approval_id: approval, title: 'Pilot planning', project_ids: [], status: 'pending', decided_on: null,
-      first_line: 'Launch the pilot next week.', action_count: 2, meeting_at: '2026-10-06T16:00:00.000Z', records: [] }] })).toThrow();
+      first_line: 'Launch the pilot next week.', action_count: 2, meeting_at: '2026-10-06T16:00:00.000Z', records: [] }], next_cursor: null })).toThrow();
     expect(validatePersonReviewResultV1('reviews', { reviews: [{ approval_id: approval, title: 'Pilot planning', project_ids: [], status: 'pending', decided_on: null,
-      first_line: 'Launch the pilot next week.', action_count: 2, meeting_at: '2026-10-06T16:00:00.000Z', all_day: false, records: [] }] }).reviews[0]!.action_count).toBe(2);
+      first_line: 'Launch the pilot next week.', action_count: 2, meeting_at: '2026-10-06T16:00:00.000Z', all_day: false, records: [] }], next_cursor: null }).reviews[0]!.action_count).toBe(2);
   });
 
   it.each([
@@ -183,18 +183,17 @@ describe('person-owned review contract', () => {
     ['no whole-day flag', { all_day: null }],
     ['a whole day without its time', { all_day: true, meeting_at: null }],
   ])('rejects a review row with %s, in reviews and review_open', (_name, value) => {
-    expect(() => validatePersonReviewResultV1('reviews', { reviews: [{ ...review, ...value }] })).toThrow();
+    expect(() => validatePersonReviewResultV1('reviews', { reviews: [{ ...review, ...value }], next_cursor: null })).toThrow();
     expect(() => validatePersonReviewResultV1('review_open', opened({ review: { ...review, ...value } }))).toThrow();
   });
 
   it('accepts a review row without a decision line or meeting time, a whole day, the bounds themselves, and more than 40 actions', () => {
     expect(validatePersonReviewResultV1('reviews', { reviews: [{ ...review, first_line: null, action_count: 0, meeting_at: null },
       { ...review, first_line: 'L'.repeat(10_000), title: 'T'.repeat(10_000), action_count: 41 }, { ...review, action_count: Number.MAX_SAFE_INTEGER },
-      { ...review, meeting_at: '2026-10-21T12:00:00.000Z', all_day: true }] }).reviews).toHaveLength(4);
+      { ...review, meeting_at: '2026-10-21T12:00:00.000Z', all_day: true }], next_cursor: null }).reviews).toHaveLength(4);
     expect(() => validatePersonReviewResultV1('review_open', opened({ review: { ...review, first_line: null, action_count: 0, meeting_at: null } }))).not.toThrow();
   });
 
-  // The list pages at its transport bound (ADR-0055: a list that outgrows its response pages, it never fails).
   it('takes a reviews request with and without a cursor, and a cursor on no other operation', () => {
     const paged = { schema_version: 1, operation: 'reviews', cursor: 'AbC_d-9' };
     expect(validatePersonReviewRequestV1(paged)).toEqual(paged);
@@ -208,12 +207,12 @@ describe('person-owned review contract', () => {
     expect(() => validatePersonReviewRequestV1({ ...decision, cursor: 'AbC' })).toThrow();
   });
 
-  it('takes a reviews page with next_cursor, and the last page without the key and never with null', () => {
+  it('takes a reviews page with next_cursor, null on the last, and never without it', () => {
     const page = { reviews: [review], next_cursor: 'AbC_d-9' };
     expect(validatePersonReviewResultV1('reviews', page)).toEqual(page);
-    // A desktop from before the list paged takes exactly `reviews`: a list that ends on its first page has no other key.
-    expect(Object.keys(validatePersonReviewResultV1('reviews', { reviews: [review] }))).toEqual(['reviews']);
-    for (const next_cursor of [null, '', 5, 'c'.repeat(513), 'two\nlines']) expect(() => validatePersonReviewResultV1('reviews', { reviews: [review], next_cursor })).toThrow();
+    expect(validatePersonReviewResultV1('reviews', { ...page, next_cursor: null })).toEqual({ ...page, next_cursor: null });
+    expect(() => validatePersonReviewResultV1('reviews', { reviews: [review] })).toThrow();
+    for (const next_cursor of ['', 5, 'c'.repeat(513), 'two\nlines']) expect(() => validatePersonReviewResultV1('reviews', { reviews: [review], next_cursor })).toThrow();
     expect(() => validatePersonReviewResultV1('reviews', { ...page, tool_id: 'hidden' })).toThrow();
     // Only the list pages.
     expect(() => validatePersonReviewResultV1('review', { status: 'approved', decided_on: 'slack', next_cursor: 'AbC' })).toThrow();
@@ -223,10 +222,10 @@ describe('person-owned review contract', () => {
   it('holds one reviews page to the transport bound, and the list a client joined from every page to none', () => {
     const rows = Array.from({ length: 30 }, (_, index) => ({ ...review, approval_id: `apr_${String(index).padStart(64, '0')}`, title: 'T'.repeat(40_000) }));
     expect(jsonBytes({ reviews: rows })).toBeGreaterThan(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1);
-    expect(() => validatePersonReviewResultV1('reviews', { reviews: rows })).toThrow('exceeds its bound');
-    expect(validatePersonReviewResultV1('reviews', { reviews: rows }, true).reviews).toHaveLength(30);
+    expect(() => validatePersonReviewResultV1('reviews', { reviews: rows, next_cursor: null })).toThrow('exceeds its bound');
+    expect(validatePersonReviewResultV1('reviews', { reviews: rows, next_cursor: null }, true).reviews).toHaveLength(30);
     // Joined, every row is still checked.
-    expect(() => validatePersonReviewResultV1('reviews', { reviews: [...rows, { ...review, title: '' }] }, true)).toThrow('Invalid meeting review title');
+    expect(() => validatePersonReviewResultV1('reviews', { reviews: [...rows, { ...review, title: '' }], next_cursor: null }, true)).toThrow('Invalid meeting review title');
     // Only the list is joined: an opened review is always one response.
     expect(() => validatePersonReviewResultV1('review_open', largestReviewV1(PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1 + 1), true)).toThrow('exceeds its bound');
   });
@@ -234,7 +233,7 @@ describe('person-owned review contract', () => {
   it('reads every page of the list in one session, sending each next_cursor back, and joins them with each proposal once', async () => {
     const row = (digit: string, status = 'pending') => ({ ...review, approval_id: `apr_${digit.repeat(64)}`, status });
     // b was pending on the first page and rejected before the second was read, so it is on both.
-    const pages = [{ reviews: [row('a'), row('b')], next_cursor: 'cursor-1' }, { reviews: [row('c'), row('b', 'rejected')], next_cursor: 'cursor-2' }, { reviews: [row('d', 'rejected')] }];
+    const pages = [{ reviews: [row('a'), row('b')], next_cursor: 'cursor-1' }, { reviews: [row('c'), row('b', 'rejected')], next_cursor: 'cursor-2' }, { reviews: [row('d', 'rejected')], next_cursor: null }];
     const json = vi.fn(async (input: { body: unknown; validate_response: (value: unknown) => unknown }) => input.validate_response(pages[json.mock.calls.length - 1]));
     const withToolSession = vi.fn((operation: (session: never) => Promise<unknown>) => operation({ transport: { json } } as never));
     const listed = await personReviewCommandV1({ withToolSession } as never, { schema_version: 1, operation: 'reviews' });
@@ -242,11 +241,11 @@ describe('person-owned review contract', () => {
       { schema_version: 1, operation: 'reviews', cursor: 'cursor-1' }, { schema_version: 1, operation: 'reviews', cursor: 'cursor-2' }]);
     expect(withToolSession).toHaveBeenCalledOnce();
     // b is kept as it was last read, where the list has it now; no cursor is left to follow.
-    expect(listed).toEqual({ reviews: [row('a'), row('c'), row('b', 'rejected'), row('d', 'rejected')] });
+    expect(listed).toEqual({ reviews: [row('a'), row('c'), row('b', 'rejected'), row('d', 'rejected')], next_cursor: null });
   });
 
   it('refuses a list whose page is not a reviews page, with no part of the list answered', async () => {
-    const pages: unknown[] = [{ reviews: [review], next_cursor: 'cursor-1' }, { reviews: [{ ...review, title: '' }] }];
+    const pages: unknown[] = [{ reviews: [review], next_cursor: 'cursor-1' }, { reviews: [{ ...review, title: '' }], next_cursor: null }];
     const json = vi.fn(async (input: { validate_response: (value: unknown) => unknown }) => input.validate_response(pages[json.mock.calls.length - 1]));
     await expect(personReviewCommandV1({ withToolSession: operation => operation({ transport: { json } } as never) }, { schema_version: 1, operation: 'reviews' }))
       .rejects.toThrow('Invalid meeting review title');

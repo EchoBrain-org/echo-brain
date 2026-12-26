@@ -7,7 +7,7 @@ import {
   PERSON_DIRECTORY_PATH_V1, PERSON_PROJECTS_PATH_V1, PERSON_PROJECTS_PATH_V2, PERSON_PROJECT_RENAME_PATH_V1, PERSON_PROJECT_ARCHIVE_PATH_V1, PERSON_PROJECT_LEAVE_PATH_V1, PERSON_UPDATES_PATH_V3, PROJECT_CONTEXT_RESPONSE_MAX_BYTES, PERSON_DOCUMENT_TRANSFER_DEADLINE_MS,
   validateProjectCreateV1, validateProjectCreateReceiptV1,
   validateProjectRenameV1, validateProjectArchiveV1, validateProjectLeaveV1, validateProjectSettingsReceiptV1,
-  validateProjectListV2, validateProjectPageRequestV2, validateProjectSummaryV2,
+  validateProjectListV2, validateProjectListRequestV2, validateProjectSummaryV2,
   validateProjectIdV1,
   validateProjectContextBrowseV1, validateProjectMembersV1,
   validateProjectDirectorySearchV1, validateProjectDirectoryV1,
@@ -15,8 +15,8 @@ import {
   validateProjectMemberAddV1, validateProjectMemberSetV1, validateProjectMemberRemoveV1, validateProjectMutationReceiptV1,
   validateProjectContextAssociateV1, validateProjectContextDissociateV1,
   validatePersonUpdateRequestId,
-  validatePersonUpdateSubmitV3, validatePersonUpdateReceiptV3, validatePersonUpdateStatusResultV3,
-  type ProjectPageRequestV2,
+  validatePersonUpdateSubmitV3, validatePersonUpdateReceiptV3, validatePersonUpdateSavedV3,
+  type ProjectListRequestV2,
 } from '@echo-brain/organization-api';
 import type { ProjectContextApplicationV1 } from '../application/ports/project-context-v1.js';
 import type { PersonDocumentApplicationV1 } from '../application/ports/document-v1.js';
@@ -509,14 +509,14 @@ function askOptions(request: IncomingMessage): { readonly time_context?: PersonA
 function personCancellablePost<Application, Request>(
   application: Application,
   validate: (value: unknown) => Request,
-  read: (application: Application, input: { readonly access_token: string; readonly request: Request; readonly signal: AbortSignal }, raw: IncomingMessage) => Promise<unknown>,
+  read: (application: Application, input: { readonly access_token: string; readonly request: Request; readonly signal: AbortSignal }) => Promise<unknown>,
 ): PersonPostHandler {
   return async (request, response) => {
     const access_token = accessToken(request.headers.authorization);
     const disconnect = disconnectSignal(request, response);
     try {
       const requestBody = await personBody(request, validate);
-      json(response, 200, await read(application, { access_token, request: requestBody, signal: disconnect.signal }, request));
+      json(response, 200, await read(application, { access_token, request: requestBody, signal: disconnect.signal }));
     } finally { disconnect.dispose(); }
   };
 }
@@ -664,18 +664,13 @@ async function projectBody(request: IncomingMessage, maximum = MAX_ORGANIZATION_
   } catch { throw new AuthorityOperationError('invalid_request', 'request failed'); }
 }
 
-function projectPage(url: URL): ProjectPageRequestV2 {
-  const page: Record<string, unknown> = {};
+function projectList(url: URL): ProjectListRequestV2 {
+  const request: Record<string, unknown> = {};
   for (const [key, value] of url.searchParams) {
-    if ((key !== 'limit' && key !== 'cursor' && key !== 'status') || Object.hasOwn(page, key)) {
-      throw new AuthorityOperationError('invalid_request', 'request failed');
-    }
-    if (key === 'limit' && !/^(?:[1-9]|10)$/.test(value)) {
-      throw new AuthorityOperationError('invalid_request', 'request failed');
-    }
-    page[key] = key === 'limit' ? Number(value) : value;
+    if (key !== 'status' || Object.hasOwn(request, key)) throw new AuthorityOperationError('invalid_request', 'request failed');
+    request[key] = value;
   }
-  return projectInput(validateProjectPageRequestV2, page);
+  return projectInput(validateProjectListRequestV2, request);
 }
 
 function projectResponse(response: ServerResponse, status: number, value: unknown, validate: (value: unknown) => unknown): void {
@@ -744,15 +739,15 @@ async function projectRoute(
     throw new AuthorityOperationError('invalid_request', 'request failed');
   }
   if (list) {
-    const page = projectPage(url);
-    return response => projectResponse(response, 200, application.listProjectsV2(token, page), validateProjectListV2);
+    const input = projectList(url);
+    return response => projectResponse(response, 200, application.listProjectsV2(token, input), validateProjectListV2);
   }
   if (readProject) {
     const project = projectInput(validateProjectIdV1, projectPath[0]);
     return response => projectResponse(response, 200, application.readProjectV2(token, project), validateProjectSummaryV2);
   }
   const id = projectInput(validatePersonUpdateRequestId, uploadPath[0]);
-  return response => projectResponse(response, 200, application.uploadStatusV3(token, id), validatePersonUpdateStatusResultV3);
+  return response => projectResponse(response, 200, application.uploadStatusV3(token, id), validatePersonUpdateSavedV3);
 }
 
 export function createOrganizationAuthorityHttpServer(
@@ -772,8 +767,8 @@ export function createOrganizationAuthorityHttpServer(
       [PERSON_RESEARCH_EVAL_START_PATH_V1, personCancellablePost(options.person_research_eval, validatePersonResearchEvalStartRequestV1, (application, input) => application.start(input))],
       [PERSON_RESEARCH_EVAL_READ_PATH_V1, personCancellablePost(options.person_research_eval, validatePersonResearchEvalReadRequestV1, (application, input) => application.read(input))],
     ] as const),
-    [PERSON_RUNS_PATH_V1, personCancellablePost(options.person_trigger_runs, validatePersonRunsRequestV1, (application, input, raw) => {
-      const common = { access_token: input.access_token, ...(raw.headers['x-echo-meeting-sources'] === '1' ? { meeting_sources: true as const } : {}), ...(input.signal === undefined ? {} : { signal: input.signal }) };
+    [PERSON_RUNS_PATH_V1, personCancellablePost(options.person_trigger_runs, validatePersonRunsRequestV1, (application, input) => {
+      const common = { access_token: input.access_token, signal: input.signal };
       const request = input.request;
       switch (request.operation) {
         case 'list': return application.list(common);

@@ -4,6 +4,7 @@ import type {
   PersonAnswerFactV2, PersonAnswerGapDetailsV1, PersonAnswerPreviousV1, PersonAnswerResearchSubjectV1, PersonAnswerTableRowV1, PersonAnswerThreadPlacementV1, PersonAnswerThreadV1,
   PersonAskCheckCitationKindV1, PersonAskCheckItemV1, PersonAskCheckRequestItemV1, PersonAskCheckStateV1, PersonChangesAreaV1, PersonChangesV1, PersonMeetingRequestV2,
   PersonMeetingResultsV2, PersonReviewRequestV1, PersonReviewResultsV1, PersonOpenItemCurrentV1, PersonOpenItemV1, PersonProjectActivityItemV1, PersonRunsRequestV1, PersonRunsResultsV1,
+  PersonToolChoicesPageV1, PersonToolMappedContainerV1,
 } from '@echo-brain/organization-api';
 
 export interface Account {
@@ -34,11 +35,6 @@ export interface ProjectSummary {
   readonly created_at: string;
   /** Archived projects remain readable, but do not accept new material. */
   readonly status: 'active' | 'archived';
-}
-
-export interface ProjectPage {
-  readonly items: readonly ProjectSummary[];
-  readonly next_cursor: string | null;
 }
 
 export type Visibility = 'only-me' | 'team' | 'project';
@@ -98,11 +94,6 @@ export interface Member {
   readonly display_name: string;
   /** Absent for a directory entry. */
   readonly role?: 'lead' | 'member';
-}
-
-export interface MemberPage {
-  readonly items: readonly Member[];
-  readonly next_cursor: string | null;
 }
 
 /** Resending a change under the same request id never applies it twice. */
@@ -251,7 +242,6 @@ export type AskResearchSubject = PersonAnswerResearchSubjectV1;
 export interface Answer {
   readonly scope: AskScope;
   readonly sources: readonly AnswerSource[];
-  readonly direct?: AnswerStatement;
   /** Empty when Ask asks which one (`clarify`), or when the reply only recalls earlier messages. */
   readonly parts: readonly AnswerPart[];
   readonly outcome: 'answered' | 'partial' | 'not_found' | 'clarify';
@@ -276,14 +266,13 @@ export interface Answer {
 export type TimelineAnswer = Omit<Answer, 'receipt' | 'question' | 'since' | 'choices' | 'thread' | 'merge' | 'label' | 'recalled'>;
 
 interface TurnClarification {
-  /** Only the person's typed replies. The breaks are offsets of the newlines inserted between them. */
-  readonly clarification?: string;
-  readonly clarification_breaks?: readonly number[];
+  /** The person's typed replies, each as it was sent. */
+  readonly clarification?: readonly string[];
 }
 
 export interface PendingTurn extends TurnClarification {
-  /** Whether the original question was typed, rather than selected or replayed. Older entries have no marker. */
-  readonly authored?: boolean;
+  /** Whether the original question was typed, rather than selected or replayed. */
+  readonly authored: boolean;
   readonly id: string;
   readonly asked_at: string;
   readonly text: string;
@@ -291,7 +280,7 @@ export interface PendingTurn extends TurnClarification {
   readonly follows: string | null;
   readonly needs_clarification?: true;
   /** Repeat the same placement decision when a person resumes an interrupted question. */
-  readonly action?: 'again' | 'everywhere';
+  readonly action?: 'again';
   readonly fixed?: true;
   readonly candidate?: true;
 }
@@ -306,7 +295,7 @@ export interface RecalledMessageRef {
 }
 
 export interface TimelineTurn extends TurnClarification {
-  readonly authored?: boolean;
+  readonly authored: boolean;
   /** Empty: an explicit recall with no match. */
   readonly recalled?: readonly RecalledMessageRef[];
   /** Evidence the person selected to identify the subject. Access to each governs the whole answer. */
@@ -327,28 +316,19 @@ export interface TimelineTurn extends TurnClarification {
    */
   readonly unreadable?: readonly number[];
   /**
-   * Every sentence cites every item it rests on. A turn without this mark may rest on one it does not cite, which no check can ask
-   * about, so a follow-up or Ask again carries its question only.
-   */
-  readonly citations_complete?: true;
-  /**
    * The person's own words. `question` may be model-written, from sources readable then, so it is sent only when a check made just
-   * then finds every source of the turn readable; otherwise these words are. A turn saved before this field has none, and its
-   * `question` counts as model-written.
+   * then finds every source of the turn readable; otherwise these words are.
    */
-  readonly typed?: string;
+  readonly typed: string;
   /**
    * The turn this one's question was derived from, or null. A resolved question may name what that turn's sources said, so it goes
-   * only while every turn back along this chain checks readable. A turn saved before this field has none, and fails that.
+   * only while every turn back along this chain checks readable.
    */
-  readonly follows?: string | null;
-  /** Its first turn's id, never sent. A turn saved before threads belongs to the thread of the turn it followed in the same place. */
-  readonly thread?: string;
-  /**
-   * The turns, by id, its request carried, and for a choice the offering request's: what its full question may have been written
-   * from. `[]` marks a turn saved before threads once it is named.
-   */
-  readonly carried?: readonly string[];
+  readonly follows: string | null;
+  /** Its first turn's id, never sent. */
+  readonly thread: string;
+  /** The turns, by id, its request carried, and for a choice the offering request's: what its full question may have been written from. */
+  readonly carried: readonly string[];
   /** Kept only when every word of it was typed in the conversation. The newest that still passes labels the conversation. */
   readonly label?: string;
   /** Threads, by id, that are one conversation with this turn's. Written with the turn and never changed; nothing else records a link. */
@@ -398,9 +378,7 @@ export interface ApprovedRecord {
   readonly timezone?: string;
   readonly all_day: boolean;
   readonly approved_by?: string;
-  /** `participants_more`: true only from an older Authority, which left some names out. */
   readonly participants: readonly string[];
-  readonly participants_more: boolean;
   readonly visibility: 'project' | 'approver';
   readonly decisions: RecordSection;
   readonly actions: RecordSection;
@@ -500,26 +478,12 @@ export const ACCOUNT_GONE: readonly string[] = ['signed_out', 'account_changed',
 
 export const CHANGE_AREAS: readonly PersonChangesAreaV1[] = ['projects', 'follow_ups', 'reviews'];
 
-export interface ProjectJiraMapping {
-  project_id: string;
-  revision: string | null;
-  mapping: { project_id: string; project_key: string } | null;
+/** What a project reads from one tool, without the tool's own site: `containers` is empty when it reads nothing. */
+export interface ProjectToolMapping {
+  readonly revision: string | null;
+  readonly containers: readonly PersonToolMappedContainerV1[];
 }
-
-export interface ConfluenceSpace { id: string; key: string; name: string }
-export interface ProjectConfluenceMapping {
-  project_id: string;
-  revision: string | null;
-  mapping: { space_ids: readonly string[] } | null;
-}
-export interface ConfluenceSpacesPage { items: readonly ConfluenceSpace[]; next_cursor: string | null }
-export interface GranolaFolder { id: string; key: string; name: string }
-export interface ProjectGranolaMapping {
-  project_id: string;
-  revision: string | null;
-  mapping: { folder_ids: readonly string[] } | null;
-}
-export interface GranolaFoldersPage { items: readonly GranolaFolder[]; next_cursor: string | null }
+export type ToolChoicesPage = Pick<PersonToolChoicesPageV1, 'items' | 'next_cursor'>;
 
 interface OpenItemCurrent extends Omit<PersonOpenItemCurrentV1, 'citation'> {
   readonly source: AnswerSource;
@@ -558,7 +522,7 @@ export interface HostMethods {
   'signin.begin': { params: { authority_url: string }; result: AppStatus };
   /** The renderer names a file only by a handle main issued; main swaps in the path. */
   'signin.invitation': { params: { invitation_handle: string }; result: AppStatus };
-  'projects.list': { params: { expect: Expect; status?: 'active' | 'archived'; cursor?: string }; result: ProjectPage };
+  'projects.list': { params: { expect: Expect; status?: 'active' | 'archived' }; result: readonly ProjectSummary[] };
   'changes.read': { params: { expect: Expect }; result: PersonChangesV1 };
   'list.page': { params: { expect: Expect; scope: ListScope; cursor?: string }; result: ListPage };
   /** Never a meeting: the reader reads one with `ask.record`. */
@@ -566,8 +530,8 @@ export interface HostMethods {
   'documents.review': { params: { expect: Expect; request: DocumentReviewRequestV1 }; result: DocumentReviewResultV1 };
   'documents.save': { params: { expect: Expect; document_id: string; save_handle: string }; result: null };
   'projects.read': { params: { expect: Expect; project_id: string }; result: ProjectSummary };
-  'projects.members': { params: { expect: Expect; project_id: string; cursor?: string }; result: MemberPage };
-  'people.directory': { params: { expect: Expect; query?: string; cursor?: string }; result: MemberPage };
+  'projects.members': { params: { expect: Expect; project_id: string }; result: readonly Member[] };
+  'people.directory': { params: { expect: Expect; query?: string }; result: readonly Member[] };
   /** Only the Authority's receipt says a change was made. */
   'projects.change': { params: { expect: Expect; request_id: string; change: ProjectChange }; result: null };
   /** Made once per request id. */
@@ -601,14 +565,9 @@ export interface HostMethods {
   'account.signOut': { params: { expect: Expect }; result: AppStatus };
   'account.tools': { params: { expect: Expect }; result: ConnectedTools };
   /** Project members read the mapping; only leads can change it. */
-  'projects.jiraRead': { params: { expect: Expect; project_id: string }; result: ProjectJiraMapping };
-  'projects.jiraSet': { params: { expect: Expect; project_id: string; request_id: string; expected_revision: string | null; jira_project: string | null }; result: ProjectJiraMapping };
-  'projects.confluenceRead': { params: { expect: Expect; project_id: string }; result: ProjectConfluenceMapping };
-  'projects.granolaRead': { params: { expect: Expect; project_id: string }; result: ProjectGranolaMapping };
-  'projects.confluenceSet': { params: { expect: Expect; project_id: string; request_id: string; expected_revision: string | null; space_ids: readonly string[] | null }; result: ProjectConfluenceMapping };
-  'projects.granolaSet': { params: { expect: Expect; project_id: string; request_id: string; expected_revision: string | null; folder_ids: readonly string[] | null }; result: ProjectGranolaMapping };
-  'projects.confluenceSpaces': { params: { expect: Expect; cursor?: string }; result: ConfluenceSpacesPage };
-  'projects.granolaFolders': { params: { expect: Expect; cursor?: string }; result: GranolaFoldersPage };
+  'projects.toolRead': { params: { expect: Expect; project_id: string; tool_id: string }; result: ProjectToolMapping };
+  'projects.toolSet': { params: { expect: Expect; project_id: string; tool_id: string; expected_revision: string | null; containers: readonly string[] | null }; result: ProjectToolMapping };
+  'projects.toolChoices': { params: { expect: Expect; tool_id: string; cursor?: string }; result: ToolChoicesPage };
   'tools.connect': { params: { expect: Expect; tool_id: string }; result: ToolAttempt };
   /** A status read is what completes a started connection. */
   'tools.status': { params: { expect: Expect; tool_id: string; attempt_id: string }; result: ToolAttemptStatus };
@@ -655,7 +614,7 @@ export const HOST_TIMEOUT_MS: Readonly<Record<HostMethodName, number>> = {
   'documents.review': 330_000, 'documents.save': 720_000, 'projects.read': 45_000, 'projects.members': 45_000,
   'people.directory': 45_000, 'projects.change': 45_000, 'projects.create': 45_000, 'employees.list': 45_000, 'employees.invite': 45_000,
   'employees.reissue': 45_000, 'employees.revoke': 45_000,
-  'projects.granolaRead': 45_000, 'projects.granolaSet': 90_000, 'projects.granolaFolders': 45_000, 'projects.jiraRead': 45_000, 'projects.jiraSet': 90_000, 'projects.confluenceRead': 45_000, 'projects.confluenceSet': 90_000, 'projects.confluenceSpaces': 45_000,
+  'projects.toolRead': 45_000, 'projects.toolSet': 90_000, 'projects.toolChoices': 45_000,
   'capture.submit': 315_000, 'tools.meetings': 315_000, 'runs': 45_000, 'tools.connect': 45_000, 'tools.status': 45_000, 'tools.cancel': 45_000, 'tools.disconnect': 45_000,
   'reviews': 90_000,
   'timeline.read': 15_000, 'timeline.put': 15_000, 'ask.check': 30_000, 'projects.activity': 15_000,
@@ -666,7 +625,7 @@ export const MAIN_METHODS: readonly (keyof MainMethods)[] = [
 ];
 export const WRITE_METHODS: ReadonlySet<string> = new Set<HostMethodName>([
   'notes.submit', 'documents.upload', 'documents.retry', 'projects.change', 'projects.create', 'employees.invite', 'employees.reissue',
-  'employees.revoke', 'capture.submit', 'tools.meetings', 'runs', 'tools.disconnect', 'projects.jiraSet', 'projects.confluenceSet', 'projects.granolaSet',
+  'employees.revoke', 'capture.submit', 'tools.meetings', 'runs', 'tools.disconnect', 'projects.toolSet',
   'reviews', 'documents.review',
 ]);
 const READ_OPERATIONS: Readonly<Record<string, ReadonlySet<string>>> = {

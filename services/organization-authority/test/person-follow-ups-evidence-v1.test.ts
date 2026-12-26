@@ -298,7 +298,7 @@ describe('follow-ups as an Ask source: lists, opens and bounds (ADR-0040)', () =
     const f = await sentFixture();
     const { desk } = askDesk(f, 'mina');
     // A due date shows only once a follow-up's tool item is read, so a list cannot filter on it (ADR-0040); nor on a date no follow-up
-    // records, a check included now that sweeps are retired (SVC-2).
+    // records.
     for (const date_field of ['due', 'occurred', 'updated', 'received', 'approved', 'checked']) {
       for (const read of [() => list(desk, { since: '2026-10-01', date_field }), () => search(desk, 'launch', { since: '2026-10-01', date_field })]) {
         await expect(read()).rejects.toMatchObject({ code: 'invalid_request', message: 'This source supports date_field: created, sent, reassigned, any' });
@@ -486,12 +486,11 @@ describe("follow-ups as an Ask source: ECHO's own dates and links (research tool
   const day = (value: string) => ({ since: value.slice(0, 10), until: value.slice(0, 10) });
   const ids = (result: EvidenceDeskResultV2) => result.items.map(item => item.id).sort();
 
-  it('carries when each follow-up was created, sent and reassigned, never a check a sweep left, and lists by any of them before the page', async () => {
+  it('carries when each follow-up was created, sent and reassigned, and lists by any of them before the page', async () => {
     const f = await sentFixture();
-    // A day on, a sweep leaves a check on the ticket (V16 state, SVC-2); a day after that, Ari hands the rollout to Rafael.
+    // Nothing happens for a day; the day after, Ari hands the rollout to Rafael.
     f.advance(DAY);
-    f.check(f.ticket.item_id, 'still_open');
-    const checkedAt = f.clock().toISOString();
+    const quietDay = f.clock().toISOString();
     f.advance(DAY);
     await assign(f, 'ari', f.action.item_id, 'rafael');
     const ticket = f.items.read(f.ticket.item_id)!;
@@ -514,8 +513,8 @@ describe("follow-ups as an Ask source: ECHO's own dates and links (research tool
     // No field is any of a follow-up's dates; every follow-up records its creation, so nothing is untested.
     const any = await list(desk, day(action.owner_set_at!));
     expect([ids(any), any.unchecked]).toEqual([[actionId], undefined]);
-    expect(ids(await list(desk, { since: checkedAt.slice(0, 10) }))).toEqual([actionId]);
-    expect(ids(await list(desk, { ...day(checkedAt), date_field: 'any' }))).toEqual([]);
+    expect(ids(await list(desk, { since: quietDay.slice(0, 10) }))).toEqual([actionId]);
+    expect(ids(await list(desk, { ...day(quietDay), date_field: 'any' }))).toEqual([]);
     expect(await list(desk, { owner: 'Rafael', ...day(action.owner_set_at!), date_field: 'reassigned' })).toMatchObject({ items: [{ id: actionId }] });
     expect(await list(desk, { owner: 'Rafael', ...day(action.owner_set_at!), date_field: 'reassigned' })).not.toHaveProperty('unchecked');
     expect(await list(desk, { status: 'open', ...day(action.owner_set_at!), date_field: 'reassigned' })).toMatchObject({ items: [{ id: actionId }], unchecked: { count: 1 } });

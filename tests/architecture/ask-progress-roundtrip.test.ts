@@ -80,7 +80,7 @@ function keysOf(value: unknown, into = new Set<string>()): Set<string> {
 }
 /** What a progress line may never carry, by key: research state, queries, bodies, ids, rounds, the answer or its receipt. */
 const NEVER_KEYS = ['query', 'jql', 'notes', 'note', 'needs', 'need', 'plan', 'actions', 'text', 'body', 'excerpt', 'excerpts', 'evidence', 'id', 'short', 'round',
-  'rounds', 'handle', 'receipt', 'receipt_sha256', 'response', 'error', 'result', 'looked_through', 'elapsed_ms'];
+  'rounds', 'handle', 'receipt', 'receipt_sha256', 'response', 'error', 'result', 'looked_through'];
 
 const roots: string[] = [];
 afterEach(() => {
@@ -224,9 +224,7 @@ describe('Ask progress from the Authority through the Person client to the deskt
         expect(line).not.toMatch(/"E\d+"/);
       }
 
-      // The receipt names exactly what was named while it ran, rebuilt after the final check; the answer cites only named items.
-      expect(receipt.rows.flatMap(row => row.type === 'read' ? row.items : []).map(commitment)).toEqual(named.map(commitment));
-      expect(receipt.rows.filter(row => row.type === 'searched')).toEqual(searched);
+      // The receipt counts at least what was named while it ran; the answer cites only named items.
       expect(receipt.looked_through).toBeGreaterThanOrEqual(named.length);
       for (const citation of final.result.citations) expect(named.map(commitment)).toContain(commitment(citation));
       // The request's one audit record lists what was named, as citation commitments in naming order, never labels.
@@ -292,9 +290,6 @@ describe('Ask progress from the Authority through the Person client to the deskt
       expect(named.filter(item => item.kind === 'follow_up')).toEqual([followUp]);
       expect(searched[0]!.type === 'searched' && searched[0]!.found).toBe(named.length);
       expect(final.result.citations).toContainEqual(followUp);
-      const receiptNamed = final.receipt!.rows.flatMap(row => row.type === 'read' ? row.items : []);
-      expect(receiptNamed.map(commitment)).toEqual(named.map(commitment));
-      expect(receiptNamed).toContainEqual(followUp);
       const [audit] = audits();
       expect(audit).toMatchObject({ outcome: 'answered', named_citation_digests: named.map(commitment) });
       expect(audit!.named_citation_digests).toContain(canonicalSha256({ kind: 'follow_up', item_id }));
@@ -358,7 +353,7 @@ function quiet(method: string, account: Expect) {
     case 'app.status': return ok({ signed_in: true, account: { ...account, display_name: 'Owner', role: 'owner' }, client_version: 'test' });
     case 'app.setUnresolved': case 'notice.show': case 'log.changes': return ok(null);
     case 'account.tools': return ok({ tools: [] });
-    case 'projects.list': case 'projects.members': case 'people.directory': case 'projects.directory': return ok({ items: [], next_cursor: null });
+    case 'projects.list': case 'projects.members': case 'people.directory': return ok([]);
     case 'list.page': return ok({ items: [], next_cursor: null, meetings_held: false });
     case 'changes.read': return ok({ kind: 'echo-person-changes-v1', check_again_after_seconds: 60, areas: { projects: `sha256:${'1'.repeat(64)}`, follow_ups: `sha256:${'2'.repeat(64)}`, reviews: `sha256:${'3'.repeat(64)}` } });
     case 'runs': return { ok: false, failure: { code: 'unavailable', retryable: true } };

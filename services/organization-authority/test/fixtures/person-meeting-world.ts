@@ -107,7 +107,6 @@ export async function meetingWorld(options: {
   authority.prepare(`INSERT INTO authority_metadata
     (singleton, authority_id, organization_id, organization_display_name, descriptor_json, created_at, last_observed_at)
     VALUES (1, ?, ?, 'Meetings', '{}', ?, ?)`).run(COORDINATES.authority_id, COORDINATES.organization_id, NOW, NOW);
-  authority.prepare("INSERT INTO authority_project_authorization_state_v1 (organization_id, revision, updated_at) VALUES (?, 0, ?)").run(COORDINATES.organization_id, NOW);
   for (const [actor, name] of [[OWNER, "Olive Owner"], [EMP_A, "Ari Employee"], [EMP_B, "Bea Employee"], [EMP_C, "Cy Employee"], [APPROVER_X, "Xan Approver"]] as const) {
     addMembership(authority, actor, name, actor.membership_type === "owner" ? null : `${actor.principal_id}@example.test`);
   }

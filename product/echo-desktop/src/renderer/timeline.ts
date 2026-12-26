@@ -150,7 +150,7 @@ const jsonBytes = (value: unknown): number => new TextEncoder().encode(JSON.stri
 /** Mirrors the body the client sends (`PersonAnswerRequestV3`), for its bytes. */
 function bodyBytes(question: string, scope: AskScope, previous: AskPrevious | null, subjects?: readonly AskResearchSubject[]): number {
   return jsonBytes({ schema_version: 3, question, ...(scope.kind === 'project' ? { project_id: scope.project_id } : {}), ...(previous === null ? {} : { previous }),
-    ...(subjects === undefined ? {} : { research_subjects: subjects }), ...(previous?.purpose === 'ask_again' ? {} : { labels: true, research_clarification: true }), places: true });
+    ...(subjects === undefined ? {} : { research_subjects: subjects }), ...(previous?.purpose === 'ask_again' ? {} : { research_clarification: true }) });
 }
 
 /** Short of the bound by what the client may add to the same body, such as the meeting page it names. */
@@ -170,8 +170,7 @@ export function turnReadable(turn: TimelineTurn, known: TurnChecks | undefined):
   return subjectAccess(turn, known) === 'same' && turn.answer.sources.length > 0 && turn.answer.sources.every((_, at) => sourceReadable(turn, known, at));
 }
 
-// The Authority's model reads `previous`, so a source this person may no longer read must not reach it. Without
-// `citations_complete` a saved sentence may rest on a row it does not cite, so such a turn carries its question only.
+// The Authority's model reads `previous`, so a source this person may no longer read must not reach it.
 export function previousOf(turn: TimelineTurn, purpose: AskPrevious['purpose'], known: TurnChecks | null, question: string, scope: AskScope,
   earlier: string = askText(turn.question), label?: string, candidate?: true, subjects?: readonly AskResearchSubject[]): AskPrevious {
   const chosen = readableStatements(turn, known);
@@ -185,12 +184,12 @@ export function previousOf(turn: TimelineTurn, purpose: AskPrevious['purpose'], 
 }
 
 function readableStatements(turn: TimelineTurn, known: TurnChecks | null): AnswerStatement[] {
-  if (known === null || turn.citations_complete !== true || subjectAccess(turn, known) !== 'same') return [];
+  if (known === null || subjectAccess(turn, known) !== 'same') return [];
   // The Authority checks a carried sentence's citations again, so they must also vouch for every selected subject.
   const dependencies = turn.subject_citations?.map(citation => JSON.stringify(citation));
   const keys = dependencies && turn.answer.sources.map(source => source.cited && JSON.stringify(subjectCitation(source.cited.citation)));
-  return [turn.answer.direct, ...turn.answer.parts.flatMap(part => [...part.statements, ...(part.records ?? [])])]
-    .filter((statement): statement is AnswerStatement => statement !== undefined && statement.text.trim() !== ''
+  return turn.answer.parts.flatMap(part => [...part.statements, ...(part.records ?? [])])
+    .filter(statement => statement.text.trim() !== ''
       && statement.citation_indexes.every(at => sourceReadable(turn, known, at))
       && (!dependencies || dependencies.every(key => statement.citation_indexes.some(at => keys?.[at] === key))));
 }
@@ -248,65 +247,28 @@ export function visibleTurns(turns: readonly TimelineTurn[]): TimelineTurn[] {
 }
 
 export function askedSuggestions(turns: readonly TimelineTurn[], scope: AskScope): Suggestion[] {
-  return visibleTurns(askedIn(turns, scope)).reverse().map(turn => ({ question: turn.recalled === undefined ? turn.question : originalQuestion(turn), turn: turn.id }));
+  return visibleTurns(askedIn(turns, scope)).reverse().map(turn => ({ question: turn.recalled === undefined ? turn.question : turn.text, turn: turn.id }));
 }
 
 export type AskEarlierTurn = NonNullable<AskPrevious['earlier']>[number];
-
-/** Never a question a model wrote: a turn saved before `typed` and `follows` has none, as its `text` may be a choice's question. */
-export function ownWords(turn: TimelineTurn): string | undefined {
-  if (turn.typed !== undefined) return turn.typed;
-  return turn.follows === null && turn.again_of === undefined ? turn.text : undefined;
-}
-
-function sentWords(turn: TimelineTurn): string | undefined {
-  const words = askText(ownWords(turn) ?? '');
-  return words === '' ? undefined : words;
-}
-
-/** A turn saved before threads names none: its thread is that of the turn it followed or asked again. */
-export function threadIds(turns: readonly TimelineTurn[]): ReadonlyMap<string, string> {
-  const byId = new Map(turns.map(turn => [turn.id, turn]));
-  const ids = new Map<string, string>();
-  const idOf = (turn: TimelineTurn, walked: ReadonlySet<string>): string => {
-    const known = ids.get(turn.id);
-    if (known !== undefined) return known;
-    const earlier = turn.thread === undefined ? byId.get(turn.follows ?? turn.again_of ?? '') : undefined;
-    // A saved chain can come back to itself.
-    const id = turn.thread ?? (earlier !== undefined && !walked.has(earlier.id) && sameScope(earlier.scope, turn.scope)
-      ? idOf(earlier, new Set([...walked, turn.id])) : turn.id);
-    ids.set(turn.id, id);
-    return id;
-  };
-  for (const turn of turns) idOf(turn, new Set());
-  return ids;
-}
 
 export interface Thread {
   readonly id: string;
   readonly turns: readonly TimelineTurn[];
   readonly home: AskScope;
-  readonly own?: string;
-  /** For the door only, never sent: it may be a heading a model wrote. */
   readonly name: string;
   readonly asked_at: string;
 }
 
 export function threadsOf(turns: readonly TimelineTurn[]): Thread[] {
-  const ids = threadIds(turns);
   const grouped = new Map<string, TimelineTurn[]>();
   for (const turn of turns) {
-    const id = ids.get(turn.id)!;
-    const own = grouped.get(id);
-    if (own) own.push(turn); else grouped.set(id, [turn]);
+    const own = grouped.get(turn.thread);
+    if (own) own.push(turn); else grouped.set(turn.thread, [turn]);
   }
   return [...grouped].map(([id, own]) => {
     const first = own.find(turn => turn.id === id) ?? own[0]!;
-    const home = first.scope;
-    // An older file can keep a turn asked elsewhere in this thread: it never names it.
-    const worded = [first, ...own].find(turn => sameScope(turn.scope, home) && ownWords(turn)?.trim());
-    const typed = worded && ownWords(worded)!.trim();
-    return { id, turns: own, home, ...(typed === undefined ? {} : { own: typed }), name: typed ?? first.text.trim(), asked_at: own.at(-1)!.asked_at };
+    return { id, turns: own, home: first.scope, name: first.typed.trim(), asked_at: own.at(-1)!.asked_at };
   });
 }
 
@@ -334,8 +296,6 @@ export interface Chain {
   /** All an Ask ever sends of it, beside its label: the person's typed questions. */
   readonly questions: readonly string[];
   readonly sent?: string;
-  readonly own?: string;
-  /** For the door only: it may be a heading a model wrote. */
   readonly label: string;
   readonly asked_at: string;
 }
@@ -366,19 +326,16 @@ export function chainsOf(turns: readonly TimelineTurn[], threads: readonly Threa
     const all = own.flatMap(thread => thread.turns).sort((left, right) => place.get(left.id)! - place.get(right.id)!);
     const home = newest.home;
     const here = all.filter(turn => sameScope(turn.scope, home));
-    const questions = visibleTurns(here).flatMap(turn => sentWords(turn) ?? []);
+    const questions = visibleTurns(here).map(turn => askText(turn.typed));
     const sent = labelOf(here, questions);
-    const named = sent ?? newestFirst(own).find(thread => thread.own !== undefined)?.own;
     return {
-      id: newest.id, threads: own, newest, turns: all, home, questions, ...(sent === undefined ? {} : { sent }), ...(named === undefined ? {} : { own: named }),
-      label: named ?? newest.name, asked_at: newest.asked_at,
+      id: newest.id, threads: own, newest, turns: all, home, questions, ...(sent === undefined ? {} : { sent }), label: sent ?? newest.name, asked_at: newest.asked_at,
     };
   });
 }
 
 export function otherChains(chains: readonly Chain[], scope: AskScope, continued: string | null): Chain[] {
-  return newestFirst(chains.filter(chain => !chain.threads.some(thread => thread.id === continued) && chain.questions.length > 0
-    && sameScope(chain.home, scope)));
+  return newestFirst(chains.filter(chain => !chain.threads.some(thread => thread.id === continued) && sameScope(chain.home, scope)));
 }
 
 export function doorChains(chains: readonly Chain[], find: string): Chain[] {
@@ -389,43 +346,18 @@ export function doorChains(chains: readonly Chain[], find: string): Chain[] {
 /** Folded only up to `before`, so a repeat asked later never hides it. */
 export function earlierTurns(turns: readonly TimelineTurn[], before: TimelineTurn): TimelineTurn[] {
   const at = turns.findIndex(turn => turn.id === before.id);
-  return visibleTurns(turns.slice(0, at + 1)).filter(turn => turn.id !== before.id && sentWords(turn) !== undefined);
+  return visibleTurns(turns.slice(0, at + 1)).filter(turn => turn.id !== before.id);
 }
 
 export function earlierOf(turns: readonly TimelineTurn[], before: TimelineTurn, found: Readonly<Record<string, TurnChecks>> | null): AskEarlierTurn[] {
-  return earlierTurns(turns, before).map(turn => carried(turn, sentWords(turn)!, readableStatements(turn, found?.[turn.id] ?? null)));
+  return earlierTurns(turns, before).map(turn => carried(turn, askText(turn.typed), readableStatements(turn, found?.[turn.id] ?? null)));
 }
 
 type LocalMessage = RecalledMessageRef & { readonly text: string };
 
-/** Older joined text does not say which newlines separated messages, so it gives none. */
-export function clarificationParts(turn: Pick<TimelineTurn, 'clarification' | 'clarification_breaks'>): string[] {
-  const { clarification, clarification_breaks: cuts } = turn;
-  if (!clarification) return [];
-  if (!cuts) return clarification.includes('\n') ? [] : [clarification];
-  return [...cuts, clarification.length].map((end, i) => clarification.slice(i === 0 ? 0 : cuts[i - 1]! + 1, end));
-}
-
-/** A legacy choice could save its generated question in `text` and the person’s words in `typed`. */
-export function originalQuestion(turn: TimelineTurn): string {
-  if (turn.clarification || turn.again_of || turn.authored === false) return turn.text;
-  return turn.typed ?? turn.text;
-}
-
-/** Ask again and cross-scope replays inherit another turn’s wording. */
-function authoredMessages(turn: TimelineTurn, byId: ReadonlyMap<string, TimelineEntry>): LocalMessage[] {
-  const words = ownWords(turn);
-  if (!words || turn.again_of !== undefined) return [];
-  const detail = turn.clarification;
-  if (detail && words !== turn.text + '\n' + detail) return [];
-  const original = originalQuestion(turn);
-  const parent = turn.follows && byId.get(turn.follows);
-  // Earlier writers treated the bar’s meeting and week suggestions as typing, and a widened Ask copied its earlier turn.
-  const starter = /^(?:What did we decide (?:this week|in .+)|What changed in .+ this week)\?$/u.test(original);
-  const authored = turn.authored ?? (!starter && (!turn.follows || (!!parent && sameScope(parent.scope, turn.scope))));
-  const messages: LocalMessage[] = authored ? [{ turn: turn.id, text: original }] : [];
-  if (detail) clarificationParts(turn).forEach((text, i, parts) => messages.push({ turn: turn.id, clarification: parts.length === 1 ? true : i + 1, text }));
-  return messages;
+function authoredMessages(turn: TimelineTurn): LocalMessage[] {
+  return [...(turn.authored ? [{ turn: turn.id, text: turn.text }] : []),
+    ...(turn.clarification ?? []).map((text, i, all) => ({ turn: turn.id, clarification: all.length === 1 || i + 1, text }))];
 }
 
 /** A resumed question keeps its original position, even if it later switches topics. */
@@ -437,7 +369,7 @@ function entriesBefore(entries: readonly TimelineEntry[], id?: string): Map<stri
 export function messagesThrough(turns: readonly TimelineTurn[], anchor: TimelineTurn, entries: readonly TimelineEntry[], submitted?: string): LocalMessage[] {
   const before = entriesBefore(entries, submitted);
   return turns.slice(0, turns.findIndex(turn => turn.id === anchor.id) + 1)
-    .flatMap(turn => before.has(turn.id) && sameScope(turn.scope, anchor.scope) ? authoredMessages(turn, before) : []);
+    .flatMap(turn => before.has(turn.id) && sameScope(turn.scope, anchor.scope) ? authoredMessages(turn) : []);
 }
 
 export function recalledMessages(turn: TimelineTurn, entries: readonly TimelineEntry[]): LocalMessage[] {
@@ -446,12 +378,12 @@ export function recalledMessages(turn: TimelineTurn, entries: readonly TimelineE
   return turn.recalled.flatMap(ref => {
     const source = prior.get(ref.turn);
     if (!source || !('answer' in source) || !sameScope(source.scope, turn.scope)) return [];
-    return authoredMessages(source, prior).filter(message => message.clarification === ref.clarification);
+    return authoredMessages(source).filter(message => message.clarification === ref.clarification);
   });
 }
 
 export function recallOnly(turn: TimelineTurn): boolean {
-  return turn.recalled !== undefined && turn.answer.parts.length === 0 && turn.answer.direct === undefined;
+  return turn.recalled !== undefined && turn.answer.parts.length === 0;
 }
 
 const MAX_RECALL_MESSAGES = 16;

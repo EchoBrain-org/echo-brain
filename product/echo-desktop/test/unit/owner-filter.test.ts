@@ -8,7 +8,7 @@ const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
 
 /** One of your meeting's follow-ups, not sent yet, for `owner`; `match: 'approver'` when ECHO found no one (Pick owner). */
-const unsent = (n: number, owner: typeof MINA, match: 'name' | 'approver' = 'name'): OpenItemView => followUp(n, {
+const unsent = (n: number, owner: typeof MINA, match: 'matched' | 'approver' = 'matched'): OpenItemView => followUp(n, {
   approver: ME, owner: { ...owner, match }, state: 'unsent', sent_at: null, state_set_at: null, state_set_by: null, send_included: null, waits_on: 'approver',
 });
 const RECORD = followUp(1).decision!.record_sha256;

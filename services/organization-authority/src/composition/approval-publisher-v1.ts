@@ -18,11 +18,15 @@ export interface ApprovalDecisionReceiptV1 { readonly records: readonly Approval
 export function approvalDecisionReceiptJsonV1(records: readonly { readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true;
   readonly record_sha256: string; readonly receipt: unknown }[]): string {
   if (records.length === 0) throw new Error('an approval receipt needs its records');
+  if (new Set(records.map(record => record.approval_id)).size !== records.length) throw new Error('two records of an approval receipt share an approval id');
   return canonicalJson({ records: records.map(record => {
     const receipt = record.receipt as { readonly body?: { readonly record_sha256?: unknown } } | null;
     if (receipt === null || typeof receipt !== 'object' || Array.isArray(receipt) || typeof record.record_sha256 !== 'string'
       || receipt.body?.record_sha256 !== record.record_sha256) {
       throw new Error('approval receipt does not name its record');
+    }
+    if (typeof record.approval_id !== 'string' || !record.approval_id.startsWith('apr_') || !Array.isArray(record.project_ids)) {
+      throw new Error('a record of an approval receipt needs its approval id and its projects');
     }
     return { approval_id: record.approval_id, project_ids: [...record.project_ids], ...(record.private === true ? { private: true } : {}), record_sha256: record.record_sha256, receipt };
   }) });
@@ -48,8 +52,8 @@ const published = (records: readonly Pick<ApprovalDecisionReceiptRecordV1, 'appr
   canonicalJson(records.map(({ approval_id, project_ids, private: kept, record_sha256 }) =>
     ({ approval_id, project_ids: [...project_ids], ...(kept === true ? { private: true } : {}), record_sha256 })));
 
-async function publisherAppendOptionsV1(context: ApprovalWorkflowContextV1): Promise<RecordAppendFactoryOptionsV4> {
-  const descriptor = await context.signer.inspect();
+function publisherAppendOptionsV1(context: ApprovalWorkflowContextV1): RecordAppendFactoryOptionsV4 {
+  const descriptor = context.signer.inspect();
   return Object.freeze({ pinned_authority: verifyOrganizationAuthorityPin(descriptor, organizationAuthorityPinSha256(descriptor)),
     state_lineage_id: context.coordinates.state_lineage_id, sign: (message: Buffer, keyId: Sha256Digest) => context.signer.sign(message, keyId), codecs: WRITER_CODECS });
 }
@@ -60,10 +64,7 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
   if (hook !== undefined && typeof hook !== 'function') throw new TypeError('the after-record hook must be a function');
   // Refused here so an async body never starts: its writes would fall outside the receipt transaction.
   if (hook !== undefined && ASYNC_TAGS.has(Object.prototype.toString.call(hook))) throw new TypeError('the after-record hook must be a synchronous function');
-  let factories: Promise<RecordAppendFactoryOptionsV4> | undefined;
-  const prepared = (): Promise<RecordAppendFactoryOptionsV4> =>
-    factories ??= publisherAppendOptionsV1(context).catch((error: unknown) => { factories = undefined; throw error; });
-  void prepared().catch(() => undefined);
+  let prepared: RecordAppendFactoryOptionsV4 | undefined;
   // The partial index authority_approval_decisions_v1_unpublished serves this page.
   const page = database.prepare(`SELECT sequence, approval_id, command_id, surface, body_json FROM authority_approval_decisions_v1
      WHERE action = 'approve' AND receipt_json IS NULL AND sequence > ? ORDER BY sequence LIMIT 25`);
@@ -90,7 +91,7 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
     for (const record of built) {
       const ref = record.human_act_record_input.approval_decision_ref_v2;
       const result = await context.record_append.append({ approval_id: record.approval_id, action: 'approve', semantic_idempotency_key: record.semantic_idempotency_key,
-        receipt_issued_at: body.decided_at, authorization_witness: record.authorization_witness as unknown as JsonValue,
+        approved_at: body.decided_at, authorization_witness: record.authorization_witness as unknown as JsonValue,
         envelope_factory: createRecordEnvelopeFactoryV4(options, { issued_at: body.decided_at, human_act_record_input: record.human_act_record_input,
           source_provenance: { schema_version: 1, kind: 'echo-meeting-source-provenance-v1', ...context.coordinates, source_adapter_kind: 'meeting-source',
             source_adapter_id: provenance.source.adapter_id, source_adapter_instance_id: provenance.source.instance_id, source_adapter_version: provenance.source.version,
@@ -109,11 +110,10 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
       appended.push({ approval_id: record.approval_id, project_ids: record.project_ids, ...(record.private === true ? { private: true as const } : {}),
         record_sha256: result.record_sha256 as Sha256Digest, receipt: result.receipt, event });
     }
-    const receipt_json = approvalDecisionReceiptJsonV1(appended);
     // A nested .immediate() would be a savepoint, so the hook would commit with someone else's outer transaction.
     if (database.inTransaction) throw new Error('Approval receipts need an idle Authority transaction');
     const committed = database.transaction(() => {
-      const changes = writeReceipt.run(receipt_json, row.approval_id).changes;
+      const changes = writeReceipt.run(approvalDecisionReceiptJsonV1(appended), row.approval_id).changes;
       if (changes === 1) {
         if (hook !== undefined) for (const { event } of appended) {
           const returned: unknown = hook(database, event);
@@ -145,7 +145,7 @@ export function createApprovalPublisherV1(database: Database.Database, context: 
   }
 
   async function publish(signal: AbortSignal, rethrowRows: boolean): Promise<void> {
-    const options = await prepared();
+    const options = prepared ??= publisherAppendOptionsV1(context);
     let afterSequence = 0, failed = false, first: unknown;
     for (;;) {
       const rows = page.all(afterSequence) as DecisionRowV1[];

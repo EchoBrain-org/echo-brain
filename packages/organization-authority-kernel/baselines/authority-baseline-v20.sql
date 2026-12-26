@@ -1,5 +1,3 @@
--- Authority baseline V19: independent personal meeting-source progress, one approval proposal per meeting with one shared decision table,
--- plus project context, raw Person uploads, and optional search enrichment.
 -- An open item may come from a chat answer (ADR-0053): it has no run and no record, and its creator may change its one
 -- line and its due date until it is closed. Any open item may carry a due date, a calendar day.
 -- The schema holds no size of its own on follow-up lines, notes or decision owners: the request that carries them bounds them (ADR-0055).
@@ -76,8 +74,7 @@ CREATE TABLE authority_person_login_grants (
   ),
   expires_at TEXT NOT NULL CHECK (
     strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) IS NOT NULL AND
-    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) AND
-    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', issued_at, '+15 minutes')
+    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at)
   ),
   consumed_at TEXT CHECK (
     consumed_at IS NULL OR (
@@ -224,8 +221,7 @@ CREATE TABLE authority_oidc_login_attempts (
   ),
   expires_at TEXT NOT NULL CHECK (
     strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) IS NOT NULL AND
-    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) AND
-    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+10 minutes')
+    expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at)
   ),
   redemption_claim_id TEXT UNIQUE CHECK (
     redemption_claim_id IS NULL OR (
@@ -245,6 +241,9 @@ CREATE TABLE authority_oidc_login_attempts (
       redemption_claimed_at >= created_at AND
       redemption_claimed_at < expires_at
     )
+  ),
+  wrong_account_retry_used INTEGER NOT NULL DEFAULT 0 CHECK (
+    wrong_account_retry_used IN (0, 1)
   ),
   terminal_outcome TEXT CHECK (
     terminal_outcome IS NULL OR
@@ -366,9 +365,6 @@ CREATE TABLE authority_person_session_families (
     hard_reauthentication_at = strftime(
       '%Y-%m-%dT%H:%M:%fZ', hard_reauthentication_at
     ) AND
-    hard_reauthentication_at = strftime(
-      '%Y-%m-%dT%H:%M:%fZ', upstream_assertion_issued_at, '+7 days'
-    ) AND
     hard_reauthentication_at > created_at
   ),
   status TEXT NOT NULL CHECK (status IN ('active', 'revoked')),
@@ -463,7 +459,9 @@ CREATE TABLE authority_person_read_decision_audit_v2 (
   recorded_at TEXT NOT NULL,
   CHECK (
     (context_kind = 'record_read' AND prompt_sha256 IS NULL AND answer_sha256 IS NULL) OR
-    (context_kind = 'answer_composition' AND prompt_sha256 IS NOT NULL AND answer_sha256 IS NOT NULL)
+    (context_kind = 'answer_composition' AND
+      (prompt_sha256 IS NULL) = COALESCE(json_extract(body_json, '$.outcome') IN ('cancelled', 'timed_out'), 0) AND
+      (answer_sha256 IS NULL) = (prompt_sha256 IS NULL))
   ),
   -- The indexed discriminator and hashes are redundant commitments of the
   -- immutable body. JSON null is distinct from an absent key.
@@ -605,10 +603,6 @@ CREATE TABLE authority_live_source_candidates_v2 (
   review_lineage_id TEXT NOT NULL CHECK (review_lineage_id GLOB 'rli_*'),
   review_input_sha256 TEXT NOT NULL CHECK (review_input_sha256 LIKE 'sha256:%'),
   review_semantic_sha256 TEXT NOT NULL CHECK (review_semantic_sha256 LIKE 'sha256:%'),
-  review_policy_id TEXT NOT NULL CHECK (length(review_policy_id) BETWEEN 1 AND 256),
-  review_policy_contract_sha256 TEXT NOT NULL CHECK (review_policy_contract_sha256 LIKE 'sha256:%'),
-  review_policy_consequence_text TEXT NOT NULL CHECK (length(review_policy_consequence_text) BETWEEN 1 AND 8192),
-  review_policy_consequence_sha256 TEXT NOT NULL CHECK (review_policy_consequence_sha256 LIKE 'sha256:%'),
   disposition TEXT NOT NULL CHECK (disposition IN ('actionable', 'coalesced', 'no_signals')),
   source_cursor TEXT NOT NULL CHECK (length(source_cursor) >= 1),
   meeting_sha256 TEXT NOT NULL CHECK (meeting_sha256 LIKE 'sha256:%'),
@@ -627,7 +621,6 @@ CREATE TABLE authority_live_source_review_lineage_heads_v2 (
 CREATE TABLE authority_live_approval_outbox_v2 (
   candidate_id TEXT PRIMARY KEY REFERENCES authority_live_source_candidates_v2(candidate_id),
   approval_id TEXT NOT NULL UNIQUE CHECK (approval_id GLOB 'apr_*'),
-  stage_command_id TEXT NOT NULL UNIQUE CHECK (stage_command_id GLOB 'pas_*'),
   state TEXT NOT NULL CHECK (state IN ('queued', 'staged', 'superseded')),
   approved_snapshot_json TEXT CHECK (approved_snapshot_json IS NULL OR (
     json_valid(approved_snapshot_json) AND json_type(approved_snapshot_json) = 'object'
@@ -676,7 +669,6 @@ CREATE TABLE authority_approval_decisions_v1 (
     AND json_extract(body_json, '$.evidence.kind') IS CASE surface WHEN 'desktop' THEN 'person-session' ELSE 'slack-click' END
     AND json_type(body_json, '$.evidence.sha256') IS 'text'
     AND unixepoch(json_extract(body_json, '$.decided_at')) IS NOT NULL),
-  -- Each published record is checked by authority_approval_decision_receipt_v1 (a CHECK cannot iterate).
   receipt_json TEXT CHECK (receipt_json IS NULL OR (json_valid(receipt_json) AND json_type(receipt_json) = 'object'
     AND json_type(receipt_json, '$.records') IS 'array'
     AND json_array_length(receipt_json, '$.records') >= 1)),
@@ -736,14 +728,6 @@ BEGIN SELECT RAISE(ABORT, 'approval decision is immutable'); END;
 CREATE TRIGGER authority_approval_decision_delete_denied_v1
 BEFORE DELETE ON authority_approval_decisions_v1
 BEGIN SELECT RAISE(ABORT, 'approval decision deletion is denied'); END;
--- A decision names the staged proposal and the exact snapshot its reviewer saw.
-CREATE TRIGGER authority_approval_decision_staged_v1
-BEFORE INSERT ON authority_approval_decisions_v1
-WHEN NOT EXISTS (
-  SELECT 1 FROM authority_live_approval_outbox_v2 AS outbox
-   WHERE outbox.approval_id = NEW.approval_id AND outbox.state = 'staged'
-     AND outbox.approved_snapshot_sha256 = json_extract(NEW.body_json, '$.request.snapshot_sha256'))
-BEGIN SELECT RAISE(ABORT, 'approval decision needs its staged proposal'); END;
 -- Only the person whose source brought the meeting in decides, while their membership is active.
 CREATE TRIGGER authority_approval_decision_reviewer_v1
 BEFORE INSERT ON authority_approval_decisions_v1
@@ -759,21 +743,8 @@ WHEN NOT EXISTS (
      AND admission.principal_id = json_extract(NEW.body_json, '$.actor.principal_id')
      AND admission.membership_id = json_extract(NEW.body_json, '$.actor.membership_id'))
 BEGIN SELECT RAISE(ABORT, 'approval decision needs the active reviewer'); END;
--- Each route names a signal and its destination: null (not kept), [] (Only me) or projects,
--- sorted and unique, with no count of their own. An approval keeps at least one item.
--- Each routed project is active and the reviewer an active member of it. A route that is not an
--- object is read as {} wherever its fields are read, so JSON functions never see a bare value.
-CREATE TRIGGER authority_approval_decision_routes_v1
-BEFORE INSERT ON authority_approval_decisions_v1
-WHEN EXISTS (
-  SELECT 1 FROM json_each(NEW.body_json, '$.request.routes') AS route
-   WHERE CASE WHEN route.type != 'object' THEN 1
-     WHEN json_type(route.value, '$.signal_id') IS NOT 'text' THEN 1
-     WHEN coalesce(json_type(route.value, '$.project_ids'), '') NOT IN ('null', 'array') THEN 1 ELSE 0 END = 1)
-  OR (NEW.action = 'approve' AND NOT EXISTS (
-  SELECT 1 FROM json_each(NEW.body_json, '$.request.routes') AS route
-   WHERE json_type(iif(route.type = 'object', route.value, '{}'), '$.project_ids') = 'array'))
-BEGIN SELECT RAISE(ABORT, 'approval decision routes are invalid'); END;
+-- A route that is not an object is read as {} wherever its fields are read, so JSON functions
+-- never see a bare value.
 CREATE TRIGGER authority_approval_decision_audience_v1
 BEFORE INSERT ON authority_approval_decisions_v1
 WHEN EXISTS (
@@ -793,63 +764,31 @@ WHEN EXISTS (
         AND grant_row.principal_id = json_extract(NEW.body_json, '$.actor.principal_id')
         AND grant_row.membership_id = json_extract(NEW.body_json, '$.actor.membership_id'))))
 BEGIN SELECT RAISE(ABORT, 'approval decision audience needs active project membership'); END;
--- A decision starts unpublished; its receipt is written once.
 CREATE TRIGGER authority_approval_decision_unpublished_v1
 BEFORE INSERT ON authority_approval_decisions_v1
 WHEN NEW.receipt_json IS NOT NULL
 BEGIN SELECT RAISE(ABORT, 'approval decision starts unpublished'); END;
--- Each published record names its own apr_* approval id, its projects and its record digest,
--- which its signed receipt names too; no two records share an approval id. The table CHECK
--- guarantees a records array first only on a write the trigger lets through, so the trigger
--- reads a receipt without one as having no records.
-CREATE TRIGGER authority_approval_decision_receipt_v1
-BEFORE UPDATE OF receipt_json ON authority_approval_decisions_v1
-WHEN NEW.receipt_json IS NOT NULL AND json_valid(NEW.receipt_json) AND json_type(NEW.receipt_json, '$.records') = 'array' AND (EXISTS (
-  SELECT 1 FROM json_each(NEW.receipt_json, '$.records') AS published
-   WHERE CASE WHEN published.type != 'object' THEN 1
-     WHEN json_type(published.value, '$.approval_id') IS NOT 'text' THEN 1
-     WHEN json_extract(published.value, '$.approval_id') NOT GLOB 'apr_*' THEN 1
-     WHEN json_type(published.value, '$.project_ids') IS NOT 'array' THEN 1
-     WHEN json_type(published.value, '$.record_sha256') IS NOT 'text' THEN 1
-     WHEN json_type(published.value, '$.receipt') IS NOT 'object' THEN 1
-     WHEN json_extract(published.value, '$.receipt.body.record_sha256') IS NOT json_extract(published.value, '$.record_sha256') THEN 1
-     ELSE 0 END = 1)
-  OR (SELECT count(DISTINCT json_extract(published.value, '$.approval_id')) FROM json_each(NEW.receipt_json, '$.records') AS published
-   WHERE published.type = 'object') != json_array_length(NEW.receipt_json, '$.records'))
-BEGIN SELECT RAISE(ABORT, 'approval receipt needs its published records'); END;
 
 CREATE TABLE authority_trigger_runs_v1 (
   run_id TEXT PRIMARY KEY CHECK (run_id GLOB 'run_*' AND length(run_id) BETWEEN 8 AND 64),
-  trigger TEXT NOT NULL CHECK (trigger IN ('approved_record', 'sweep')),
+  trigger TEXT NOT NULL CHECK (trigger IN ('approved_record')),
   event_ref TEXT NOT NULL CHECK (length(event_ref) BETWEEN 1 AND 128),
   organization_id TEXT NOT NULL, principal_id TEXT NOT NULL, membership_id TEXT NOT NULL,
-  record_sha256 TEXT CHECK (record_sha256 IS NULL OR record_sha256 LIKE 'sha256:%'),
-  scope_kind TEXT CHECK (scope_kind IS NULL OR scope_kind IN ('mine', 'record', 'project')),
-  scope_id TEXT CHECK (scope_id IS NULL OR length(scope_id) BETWEEN 1 AND 128),
+  record_sha256 TEXT NOT NULL CHECK (record_sha256 LIKE 'sha256:%'),
   state TEXT NOT NULL CHECK (state IN ('pending', 'running', 'done', 'failed')),
   attempts INTEGER NOT NULL CHECK (attempts BETWEEN 0 AND 3),
-  lease_token TEXT, lease_expires_at TEXT CHECK (lease_expires_at IS NULL OR unixepoch(lease_expires_at) IS NOT NULL),
   result_json TEXT CHECK (result_json IS NULL OR (json_valid(result_json) AND json_type(result_json) = 'object')),
   result_sha256 TEXT CHECK (result_sha256 IS NULL OR result_sha256 LIKE 'sha256:%'),
   error_code TEXT CHECK (error_code IS NULL OR error_code IN ('no_access', 'unavailable', 'timed_out', 'research_failed')),
   created_at TEXT NOT NULL CHECK (unixepoch(created_at) IS NOT NULL),
   updated_at TEXT NOT NULL CHECK (unixepoch(updated_at) IS NOT NULL),
   UNIQUE (trigger, event_ref),
-  CHECK ((trigger = 'approved_record') = (record_sha256 IS NOT NULL)),
-  CHECK ((trigger = 'sweep') = (scope_kind IS NOT NULL)),
-  CHECK ((scope_kind IS NOT NULL AND scope_kind IN ('record', 'project')) = (scope_id IS NOT NULL)),
-  CHECK ((lease_token IS NULL) = (lease_expires_at IS NULL)),
-  CHECK ((state = 'running') = (lease_token IS NOT NULL AND lease_expires_at IS NOT NULL)),
   CHECK ((result_json IS NULL) = (result_sha256 IS NULL)),
   CHECK ((state = 'done') = (result_json IS NOT NULL)),
   CHECK ((state = 'failed') = (error_code IS NOT NULL))
 ) STRICT;
 CREATE INDEX authority_trigger_runs_by_actor_v1 ON authority_trigger_runs_v1 (organization_id, principal_id, membership_id, created_at);
-CREATE INDEX authority_trigger_runs_by_record_v1 ON authority_trigger_runs_v1 (record_sha256) WHERE record_sha256 IS NOT NULL;
--- One live sweep per person and scope.
-CREATE UNIQUE INDEX authority_trigger_runs_one_live_sweep_v1 ON authority_trigger_runs_v1
-  (organization_id, principal_id, membership_id, scope_kind, ifnull(scope_id, ''))
-  WHERE trigger = 'sweep' AND state IN ('pending', 'running');
+CREATE INDEX authority_trigger_runs_by_record_v1 ON authority_trigger_runs_v1 (record_sha256);
 -- An approved-record run is one published record of its reviewer's approval: event_ref is the
 -- record's approval id, so each record of a decision gets its own run.
 CREATE TRIGGER authority_trigger_run_approved_record_v1
@@ -867,7 +806,7 @@ CREATE TRIGGER authority_trigger_run_identity_immutable_v1
 BEFORE UPDATE ON authority_trigger_runs_v1
 WHEN NEW.run_id != OLD.run_id OR NEW.trigger != OLD.trigger OR NEW.event_ref != OLD.event_ref
   OR NEW.organization_id != OLD.organization_id OR NEW.principal_id != OLD.principal_id OR NEW.membership_id != OLD.membership_id
-  OR NEW.record_sha256 IS NOT OLD.record_sha256 OR NEW.scope_kind IS NOT OLD.scope_kind OR NEW.scope_id IS NOT OLD.scope_id
+  OR NEW.record_sha256 != OLD.record_sha256
   OR NEW.created_at != OLD.created_at
 BEGIN SELECT RAISE(ABORT, 'trigger run identity is immutable'); END;
 CREATE TRIGGER authority_trigger_run_transition_v1
@@ -883,7 +822,7 @@ BEFORE DELETE ON authority_trigger_runs_v1
 BEGIN SELECT RAISE(ABORT, 'trigger run deletion is denied'); END;
 
 -- Open items (ADR-0033): one shared row per item an approved decision affects. Rows hold pointers,
--- ECHO's own expected phrase, member ids and check verdicts; never a word read from outside ECHO.
+-- ECHO's own expected phrase and member ids; never a word read from outside ECHO.
 -- A follow-up from a chat answer (ADR-0053) has no run and no record: the approver columns name its creator, and it
 -- alone may have its one line and due date changed. A meeting action's item keeps the action's day, fixed like its line.
 -- A chat follow-up's id is fixed by the Ask request, so the primary key makes saving it twice one row.
@@ -901,7 +840,7 @@ CREATE TABLE authority_impact_items_v1 (
   -- A real calendar day.
   due_on TEXT CHECK (due_on IS NULL OR (due_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(due_on) IS due_on)),
   owner_membership_id TEXT NOT NULL REFERENCES authority_memberships(membership_id),
-  owner_match TEXT NOT NULL CHECK (owner_match IN ('jira_account', 'name', 'picked', 'approver', 'reassigned')),
+  owner_match TEXT NOT NULL CHECK (owner_match IN ('matched', 'picked', 'approver', 'reassigned')),
   owner_set_by TEXT REFERENCES authority_memberships(membership_id),
   owner_set_at TEXT CHECK (owner_set_at IS NULL OR unixepoch(owner_set_at) IS NOT NULL),
   state TEXT NOT NULL CHECK (state IN ('unsent', 'open', 'done', 'not_relevant')),
@@ -910,10 +849,6 @@ CREATE TABLE authority_impact_items_v1 (
   sent_at TEXT CHECK (sent_at IS NULL OR unixepoch(sent_at) IS NOT NULL),
   send_command_id TEXT CHECK (send_command_id IS NULL OR length(send_command_id) BETWEEN 1 AND 128),
   send_included INTEGER CHECK (send_included IS NULL OR send_included IN (0, 1)),
-  checked_verdict TEXT CHECK (checked_verdict IS NULL OR checked_verdict IN ('landed', 'still_open', 'changed', 'unreadable')),
-  checked_by TEXT REFERENCES authority_memberships(membership_id),
-  checked_at TEXT CHECK (checked_at IS NULL OR unixepoch(checked_at) IS NOT NULL),
-  checked_run_id TEXT REFERENCES authority_trigger_runs_v1(run_id),
   created_at TEXT NOT NULL CHECK (unixepoch(created_at) IS NOT NULL),
   updated_at TEXT NOT NULL CHECK (unixepoch(updated_at) IS NOT NULL),
   UNIQUE (run_id, item_key),
@@ -924,16 +859,15 @@ CREATE TABLE authority_impact_items_v1 (
   CHECK ((sent_at IS NULL) = (send_command_id IS NULL)),
   CHECK ((sent_at IS NULL) = (send_included IS NULL)),
   CHECK ((state_set_by IS NULL) = (state_set_at IS NULL)),
-  CHECK ((owner_set_by IS NULL) = (owner_set_at IS NULL)),
-  CHECK ((checked_verdict IS NULL) = (checked_at IS NULL) AND (checked_at IS NULL) = (checked_by IS NULL) AND (checked_by IS NULL) = (checked_run_id IS NULL))
+  CHECK ((owner_set_by IS NULL) = (owner_set_at IS NULL))
 ) STRICT;
 CREATE INDEX authority_impact_items_by_owner_v1 ON authority_impact_items_v1 (organization_id, owner_membership_id, state);
 CREATE INDEX authority_impact_items_by_approver_v1 ON authority_impact_items_v1 (organization_id, approver_membership_id, state);
 CREATE INDEX authority_impact_items_by_record_v1 ON authority_impact_items_v1 (record_sha256, state);
 CREATE TRIGGER authority_impact_item_insert_v1
 BEFORE INSERT ON authority_impact_items_v1
-WHEN NEW.run_id IS NOT NULL AND (NEW.state != 'unsent' OR NEW.state_set_by IS NOT NULL OR NEW.owner_set_by IS NOT NULL OR NEW.checked_at IS NOT NULL
-  OR NEW.owner_match NOT IN ('jira_account', 'name', 'approver')
+WHEN NEW.run_id IS NOT NULL AND (NEW.state != 'unsent' OR NEW.state_set_by IS NOT NULL OR NEW.owner_set_by IS NOT NULL
+  OR NEW.owner_match NOT IN ('matched', 'approver')
   OR NOT EXISTS (SELECT 1 FROM authority_trigger_runs_v1 r WHERE r.run_id = NEW.run_id AND r.trigger = 'approved_record' AND r.state = 'done'
     AND r.record_sha256 = NEW.record_sha256 AND r.organization_id = NEW.organization_id
     AND r.principal_id = NEW.approver_principal_id AND r.membership_id = NEW.approver_membership_id))
@@ -942,8 +876,8 @@ BEGIN SELECT RAISE(ABORT, 'an open item starts unsent from its finished impact r
 -- creator. It points at itself or at the one item it is about.
 CREATE TRIGGER authority_impact_item_chat_insert_v1
 BEFORE INSERT ON authority_impact_items_v1
-WHEN NEW.run_id IS NULL AND (NEW.state != 'unsent' OR NEW.state_set_by IS NOT NULL OR NEW.owner_set_by IS NOT NULL OR NEW.checked_at IS NOT NULL
-  OR NEW.owner_match NOT IN ('name', 'approver')
+WHEN NEW.run_id IS NULL AND (NEW.state != 'unsent' OR NEW.state_set_by IS NOT NULL OR NEW.owner_set_by IS NOT NULL
+  OR NEW.owner_match NOT IN ('matched', 'approver')
   OR (NEW.owner_match = 'approver' AND NEW.owner_membership_id != NEW.approver_membership_id)
   OR coalesce(json_extract(NEW.pointer_json, '$.kind'), '') NOT IN ('chat_action', 'ticket', 'page', 'approved_record', 'source_revision')
   OR (json_extract(NEW.pointer_json, '$.kind') = 'chat_action' AND json_extract(NEW.pointer_json, '$.id') IS NOT NEW.item_id)
@@ -966,13 +900,6 @@ WHEN (OLD.state = 'unsent' AND NEW.state NOT IN ('unsent', 'open', 'not_relevant
   OR (OLD.state = 'unsent' AND NEW.state != 'unsent' AND NEW.send_included IS NOT (NEW.state = 'open'))
   OR (OLD.state != 'unsent' AND (NEW.state = 'unsent' OR NEW.sent_at IS NOT OLD.sent_at OR NEW.send_command_id IS NOT OLD.send_command_id OR NEW.send_included IS NOT OLD.send_included))
 BEGIN SELECT RAISE(ABORT, 'open item state move is not allowed'); END;
--- Any change to the last check needs a strictly newer checked_at; the first check comes from NULL.
-CREATE TRIGGER authority_impact_item_check_newer_v1
-BEFORE UPDATE OF checked_verdict, checked_by, checked_at, checked_run_id ON authority_impact_items_v1
-WHEN (NEW.checked_verdict IS NOT OLD.checked_verdict OR NEW.checked_by IS NOT OLD.checked_by
-    OR NEW.checked_at IS NOT OLD.checked_at OR NEW.checked_run_id IS NOT OLD.checked_run_id)
-  AND (NEW.checked_at IS NULL OR (OLD.checked_at IS NOT NULL AND NEW.checked_at <= OLD.checked_at))
-BEGIN SELECT RAISE(ABORT, 'a last check is replaced only by a newer one'); END;
 CREATE TRIGGER authority_impact_item_delete_denied_v1
 BEFORE DELETE ON authority_impact_items_v1
 BEGIN SELECT RAISE(ABORT, 'open item deletion is denied'); END;
@@ -1211,6 +1138,7 @@ WHEN NOT (
   NEW.state_sha256 IS OLD.state_sha256 AND
   NEW.nonce_sha256 IS OLD.nonce_sha256 AND
   NEW.created_at IS OLD.created_at AND NEW.expires_at IS OLD.expires_at AND
+  NEW.wrong_account_retry_used >= OLD.wrong_account_retry_used AND
   (
     (
       OLD.terminal_outcome IS NULL AND NEW.terminal_outcome IS NULL AND
@@ -1409,15 +1337,7 @@ WHEN NOT EXISTS (
      AND (
        (
          NEW.credential_kind = 'access' AND
-         NEW.expires_at = CASE
-           WHEN strftime(
-             '%Y-%m-%dT%H:%M:%fZ', NEW.issued_at, '+12 hours'
-           ) < family.hard_reauthentication_at
-           THEN strftime(
-             '%Y-%m-%dT%H:%M:%fZ', NEW.issued_at, '+12 hours'
-           )
-           ELSE family.hard_reauthentication_at
-         END
+         NEW.expires_at <= family.hard_reauthentication_at
        ) OR
        (
          NEW.credential_kind = 'refresh' AND
@@ -1426,7 +1346,7 @@ WHEN NOT EXISTS (
      )
 )
 BEGIN
-  SELECT RAISE(ABORT, 'person session credential lifetime is invalid');
+  SELECT RAISE(ABORT, 'person session credential needs a live session and cannot outlive it');
 END;
 
 CREATE TRIGGER authority_person_session_credentials_initial_state_insert
@@ -1582,7 +1502,6 @@ CREATE TRIGGER authority_live_approval_outbox_v2_ordered_transition
 BEFORE UPDATE ON authority_live_approval_outbox_v2
 WHEN NEW.candidate_id != OLD.candidate_id
   OR NEW.approval_id != OLD.approval_id
-  OR NEW.stage_command_id != OLD.stage_command_id
   OR NOT ((OLD.state = 'queued' AND NEW.state IN ('staged', 'superseded'))
        OR (OLD.state = 'staged' AND NEW.state = 'superseded'))
   OR (OLD.state = 'queued' AND NEW.state = 'superseded' AND NEW.approved_snapshot_json IS NOT NULL)
@@ -1616,64 +1535,17 @@ CREATE TRIGGER authority_live_approval_outbox_v2_delete_denied
 BEFORE DELETE ON authority_live_approval_outbox_v2
 BEGIN SELECT RAISE(ABORT, 'live approval outbox deletion is denied'); END;
 
--- The upload carrier records original text and explicit access, with no context taxonomy.
-CREATE TABLE authority_person_updates_v1 (
-  organization_id TEXT NOT NULL,
-  principal_id TEXT NOT NULL,
-  membership_id TEXT NOT NULL,
-  membership_type TEXT NOT NULL CHECK (membership_type IN ('owner', 'employee')),
-  request_id TEXT NOT NULL,
-  context_id TEXT NOT NULL UNIQUE,
-  payload_sha256 TEXT NOT NULL CHECK (payload_sha256 LIKE 'sha256:%'),
-  title TEXT NOT NULL CHECK (length(CAST(title AS BLOB)) >= 1),
-  text TEXT NOT NULL CHECK (length(CAST(text AS BLOB)) >= 1),
-  visibility TEXT NOT NULL CHECK (visibility IN ('only_me', 'team')),
-  received_at TEXT NOT NULL CHECK (unixepoch(received_at) IS NOT NULL),
-  PRIMARY KEY (organization_id, membership_id, request_id),
-  FOREIGN KEY (membership_id, organization_id, principal_id, membership_type)
-    REFERENCES authority_memberships(membership_id, organization_id, principal_id, membership_type)
-) STRICT;
-CREATE TABLE authority_person_update_work_v1 (
-  context_id TEXT PRIMARY KEY REFERENCES authority_person_updates_v1(context_id),
-  state TEXT NOT NULL CHECK (state IN ('pending', 'processing', 'ready', 'unavailable')),
-  search_hints TEXT NOT NULL DEFAULT '' CHECK (length(CAST(search_hints AS BLOB)) <= 4096),
-  enrichment_sha256 TEXT CHECK (enrichment_sha256 LIKE 'sha256:%'),
-  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
-  retry_at TEXT NOT NULL CHECK (unixepoch(retry_at) IS NOT NULL)
-) STRICT;
-CREATE INDEX authority_person_update_work_v1_pending ON authority_person_update_work_v1(state, retry_at);
 CREATE TABLE authority_person_upload_read_audit_v1 (
   row_sha256 TEXT PRIMARY KEY,
   body_json TEXT NOT NULL CHECK (json_valid(body_json)),
   recorded_at TEXT NOT NULL CHECK (unixepoch(recorded_at) IS NOT NULL)
 ) STRICT;
-CREATE TRIGGER authority_person_updates_v1_immutable
-BEFORE UPDATE ON authority_person_updates_v1
-BEGIN SELECT RAISE(ABORT, 'Person upload is immutable'); END;
-CREATE TRIGGER authority_person_updates_v1_delete_denied
-BEFORE DELETE ON authority_person_updates_v1
-BEGIN SELECT RAISE(ABORT, 'Person upload deletion is denied'); END;
-CREATE TRIGGER authority_person_update_work_v1_identity_immutable
-BEFORE UPDATE ON authority_person_update_work_v1
-WHEN NEW.context_id != OLD.context_id
-BEGIN SELECT RAISE(ABORT, 'Person upload work identity is immutable'); END;
-CREATE TRIGGER authority_person_update_work_v1_delete_denied
-BEFORE DELETE ON authority_person_update_work_v1
-BEGIN SELECT RAISE(ABORT, 'Person upload work deletion is denied'); END;
 CREATE TRIGGER authority_person_upload_read_audit_v1_immutable
 BEFORE UPDATE ON authority_person_upload_read_audit_v1
 BEGIN SELECT RAISE(ABORT, 'Person upload read audit is immutable'); END;
 CREATE TRIGGER authority_person_upload_read_audit_v1_delete_denied
 BEFORE DELETE ON authority_person_upload_read_audit_v1
 BEGIN SELECT RAISE(ABORT, 'Person upload read audit deletion is denied'); END;
-
--- Project context V1 is fresh V7 state. It preserves the V1 carrier above
--- for supported current clients, but no V5/V6 row is ever copied here.
-CREATE TABLE authority_project_authorization_state_v1 (
-  organization_id TEXT PRIMARY KEY REFERENCES authority_metadata(organization_id),
-  revision INTEGER NOT NULL CHECK (revision >= 0),
-  updated_at TEXT NOT NULL CHECK (unixepoch(updated_at) IS NOT NULL)
-) STRICT;
 
 CREATE TABLE authority_projects_v1 (
   project_id TEXT PRIMARY KEY CHECK (
@@ -1729,7 +1601,6 @@ CREATE TABLE authority_person_updates_v2 (
   membership_id TEXT NOT NULL,
   membership_type TEXT NOT NULL CHECK (membership_type IN ('owner', 'employee')),
   request_id TEXT NOT NULL,
-  request_version INTEGER NOT NULL CHECK(request_version IN (2,3)),
   context_id TEXT NOT NULL UNIQUE,
   payload_sha256 TEXT NOT NULL CHECK (payload_sha256 LIKE 'sha256:%'),
   title TEXT NOT NULL CHECK (length(CAST(title AS BLOB)) >= 1),
@@ -1740,49 +1611,25 @@ CREATE TABLE authority_person_updates_v2 (
   -- bind immutable request custody; current associations live in their own table.
   submitted_association_project_ids_json TEXT NOT NULL CHECK(json_valid(submitted_association_project_ids_json) AND json_type(submitted_association_project_ids_json) = 'array'),
   audience_project_ids_json TEXT NOT NULL CHECK(json_valid(audience_project_ids_json) AND json_type(audience_project_ids_json) = 'array'),
-  project_id TEXT,
   received_at TEXT NOT NULL CHECK (unixepoch(received_at) IS NOT NULL),
   PRIMARY KEY (organization_id, membership_id, request_id),
   UNIQUE (context_id, organization_id),
   CHECK (
-    (request_version = 2 AND audience_kind = 'project' AND audience_project_id IS NOT NULL
-      AND ((project_id IS NULL AND json_array_length(submitted_association_project_ids_json) = 0)
-        OR (project_id IS NOT NULL AND json_array_length(submitted_association_project_ids_json) = 1
-          AND json_extract(submitted_association_project_ids_json, '$[0]') = project_id))
-      AND json_array_length(audience_project_ids_json) = 1
-      AND json_extract(audience_project_ids_json, '$[0]') = audience_project_id) OR
-    (request_version = 2 AND audience_kind IN ('only_me', 'team') AND audience_project_id IS NULL
-      AND json_array_length(audience_project_ids_json) = 0
-      AND ((project_id IS NULL AND json_array_length(submitted_association_project_ids_json) = 0)
-        OR (project_id IS NOT NULL AND json_array_length(submitted_association_project_ids_json) = 1
-          AND json_extract(submitted_association_project_ids_json, '$[0]') = project_id))) OR
-    (request_version = 3 AND audience_kind IN ('only_me', 'team') AND audience_project_id IS NULL AND project_id IS NULL
+    (audience_kind IN ('only_me', 'team') AND audience_project_id IS NULL
       AND json_array_length(audience_project_ids_json) = 0) OR
-    (request_version = 3 AND audience_kind = 'project' AND audience_project_id IS NOT NULL AND project_id IS NULL
+    (audience_kind = 'project' AND audience_project_id IS NOT NULL
       AND json_array_length(audience_project_ids_json) = 1
       AND json_extract(audience_project_ids_json, '$[0]') = audience_project_id) OR
-    (request_version = 3 AND audience_kind = 'projects' AND audience_project_id IS NULL AND project_id IS NULL
+    (audience_kind = 'projects' AND audience_project_id IS NULL
       AND json_array_length(audience_project_ids_json) >= 1)
   ),
   FOREIGN KEY (membership_id, organization_id, principal_id, membership_type)
     REFERENCES authority_memberships(membership_id, organization_id, principal_id, membership_type),
   FOREIGN KEY (audience_project_id, organization_id)
-    REFERENCES authority_projects_v1(project_id, organization_id),
-  FOREIGN KEY (project_id, organization_id)
     REFERENCES authority_projects_v1(project_id, organization_id)
 ) STRICT;
 CREATE INDEX authority_person_updates_v2_audience_project
   ON authority_person_updates_v2(organization_id, audience_kind, audience_project_id, received_at, context_id);
-
-CREATE TABLE authority_person_update_work_v2 (
-  context_id TEXT PRIMARY KEY REFERENCES authority_person_updates_v2(context_id),
-  state TEXT NOT NULL CHECK (state IN ('pending', 'processing', 'ready', 'unavailable')),
-  search_hints TEXT NOT NULL DEFAULT '' CHECK (length(CAST(search_hints AS BLOB)) <= 4096),
-  enrichment_sha256 TEXT CHECK (enrichment_sha256 LIKE 'sha256:%'),
-  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
-  retry_at TEXT NOT NULL CHECK (unixepoch(retry_at) IS NOT NULL)
-) STRICT;
-CREATE INDEX authority_person_update_work_v2_pending ON authority_person_update_work_v2(state, retry_at);
 
 CREATE TABLE authority_project_context_associations_v1 (
   context_id TEXT NOT NULL,
@@ -1837,7 +1684,7 @@ CREATE TABLE authority_project_command_receipts_v1 (
   membership_id TEXT NOT NULL,
   membership_type TEXT NOT NULL CHECK (membership_type IN ('owner', 'employee')),
   request_id TEXT NOT NULL,
-  operation TEXT NOT NULL CHECK (operation IN ('create', 'member_set', 'member_remove', 'associate', 'dissociate', 'upload_submit', 'upload_submit_v3', 'rename', 'archive', 'leave')),
+  operation TEXT NOT NULL CHECK (operation IN ('create', 'member_set', 'member_remove', 'associate', 'dissociate', 'upload_submit_v3', 'rename', 'archive', 'leave')),
   command_sha256 TEXT NOT NULL CHECK (command_sha256 LIKE 'sha256:%'),
   receipt_json TEXT NOT NULL CHECK (json_valid(receipt_json)),
   receipt_sha256 TEXT NOT NULL CHECK (receipt_sha256 LIKE 'sha256:%'),
@@ -1873,13 +1720,6 @@ BEGIN SELECT RAISE(ABORT, 'Person upload V2 is immutable'); END;
 CREATE TRIGGER authority_person_updates_v2_delete_denied
 BEFORE DELETE ON authority_person_updates_v2
 BEGIN SELECT RAISE(ABORT, 'Person upload V2 deletion is denied'); END;
-CREATE TRIGGER authority_person_update_work_v2_identity_immutable
-BEFORE UPDATE ON authority_person_update_work_v2
-WHEN NEW.context_id != OLD.context_id
-BEGIN SELECT RAISE(ABORT, 'Person upload V2 work identity is immutable'); END;
-CREATE TRIGGER authority_person_update_work_v2_delete_denied
-BEFORE DELETE ON authority_person_update_work_v2
-BEGIN SELECT RAISE(ABORT, 'Person upload V2 work deletion is denied'); END;
 CREATE TRIGGER authority_project_command_receipts_v1_immutable
 BEFORE UPDATE ON authority_project_command_receipts_v1
 BEGIN SELECT RAISE(ABORT, 'project command receipt is immutable'); END;
@@ -1892,20 +1732,6 @@ BEGIN SELECT RAISE(ABORT, 'project read audit is immutable'); END;
 CREATE TRIGGER authority_project_read_audit_v1_delete_denied
 BEFORE DELETE ON authority_project_read_audit_v1
 BEGIN SELECT RAISE(ABORT, 'project read audit deletion is denied'); END;
-
--- Project authorization snapshots commit this private monotonic revision. The
--- triggers below cover every change that can affect project discovery, roster,
--- project-source visibility or directory rendering. It is deliberately absent
--- from Person responses and never represents a public/global activity count.
-CREATE TRIGGER authority_project_authorization_state_v1_ordered_update
-BEFORE UPDATE ON authority_project_authorization_state_v1
-WHEN NEW.organization_id != OLD.organization_id
-  OR NEW.revision != OLD.revision + 1
-  OR unixepoch(NEW.updated_at) < unixepoch(OLD.updated_at)
-BEGIN SELECT RAISE(ABORT, 'project authorization state only permits ordered revision advances'); END;
-CREATE TRIGGER authority_project_authorization_state_v1_delete_denied
-BEFORE DELETE ON authority_project_authorization_state_v1
-BEGIN SELECT RAISE(ABORT, 'project authorization state cannot be deleted'); END;
 
 CREATE TRIGGER authority_projects_v1_guarded_update
 BEFORE UPDATE ON authority_projects_v1
@@ -1943,108 +1769,6 @@ CREATE TRIGGER authority_project_memberships_v1_delete_denied
 BEFORE DELETE ON authority_project_memberships_v1
 BEGIN SELECT RAISE(ABORT, 'project membership cannot be deleted'); END;
 
-CREATE TRIGGER authority_project_auth_revision_project_insert
-AFTER INSERT ON authority_projects_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN unixepoch(NEW.created_at) >= unixepoch(updated_at) THEN NEW.created_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_project_update
-AFTER UPDATE OF name, status ON authority_projects_v1
-WHEN NEW.name != OLD.name OR NEW.status != OLD.status
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1
-   WHERE organization_id = NEW.organization_id;
-END;
-
-CREATE TRIGGER authority_project_auth_revision_project_membership_insert
-AFTER INSERT ON authority_project_memberships_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN unixepoch(NEW.granted_at) >= unixepoch(updated_at) THEN NEW.granted_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_project_membership_update
-AFTER UPDATE ON authority_project_memberships_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN NEW.revoked_at IS NOT NULL AND unixepoch(NEW.revoked_at) >= unixepoch(updated_at) THEN NEW.revoked_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_source_insert
-AFTER INSERT ON authority_person_updates_v2
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN unixepoch(NEW.received_at) >= unixepoch(updated_at) THEN NEW.received_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_association_insert
-AFTER INSERT ON authority_project_context_associations_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN unixepoch(NEW.associated_at) >= unixepoch(updated_at) THEN NEW.associated_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_association_delete
-AFTER DELETE ON authority_project_context_associations_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1
-   WHERE organization_id = OLD.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_update_audience_insert
-AFTER INSERT ON authority_person_update_audience_projects_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_update_audience_delete
-AFTER DELETE ON authority_person_update_audience_projects_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1
-   WHERE organization_id = OLD.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_organization_membership_insert
-AFTER INSERT ON authority_memberships
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN unixepoch(NEW.provisioned_at) >= unixepoch(updated_at) THEN NEW.provisioned_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_organization_membership_update
-AFTER UPDATE ON authority_memberships
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1,
-         updated_at = CASE WHEN NEW.revoked_at IS NOT NULL AND unixepoch(NEW.revoked_at) >= unixepoch(updated_at) THEN NEW.revoked_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_organization_membership_delete
-AFTER DELETE ON authority_memberships
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1
-   WHERE organization_id = OLD.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_principal_display_update
-AFTER UPDATE OF display_name ON authority_principals
-WHEN NEW.display_name != OLD.display_name
-BEGIN
-  UPDATE authority_project_authorization_state_v1
-     SET revision = revision + 1
-   WHERE organization_id = NEW.organization_id;
-END;
-
 -- Project documents V1. Original bytes never enter metadata, feed or FTS scans.
 CREATE TABLE authority_person_documents_v1 (
   document_id TEXT PRIMARY KEY CHECK(length(document_id) = 68 AND substr(document_id, 1, 4) = 'doc_' AND substr(document_id, 5) NOT GLOB '*[^0-9a-f]*'),
@@ -2053,7 +1777,6 @@ CREATE TABLE authority_person_documents_v1 (
   membership_id TEXT NOT NULL,
   membership_type TEXT NOT NULL CHECK(membership_type IN ('owner', 'employee')),
   request_id TEXT NOT NULL,
-  request_version INTEGER NOT NULL CHECK(request_version IN (1,2)),
   filename TEXT NOT NULL CHECK(length(CAST(filename AS BLOB)) BETWEEN 1 AND 255),
   title TEXT NOT NULL CHECK(length(CAST(title AS BLOB)) >= 1),
   detected_media_type TEXT NOT NULL CHECK(detected_media_type IN ('text/plain','text/markdown','application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document')),
@@ -2065,32 +1788,19 @@ CREATE TABLE authority_person_documents_v1 (
   -- Immutable initial association; the current association has its own table.
   submitted_association_project_ids_json TEXT NOT NULL CHECK(json_valid(submitted_association_project_ids_json) AND json_type(submitted_association_project_ids_json) = 'array'),
   audience_project_ids_json TEXT NOT NULL CHECK(json_valid(audience_project_ids_json) AND json_type(audience_project_ids_json) = 'array'),
-  project_id TEXT,
   received_at TEXT NOT NULL CHECK(unixepoch(received_at) IS NOT NULL),
   UNIQUE(organization_id, membership_id, request_id),
   UNIQUE(document_id, organization_id),
   FOREIGN KEY(membership_id, organization_id, principal_id, membership_type)
     REFERENCES authority_memberships(membership_id, organization_id, principal_id, membership_type),
   FOREIGN KEY(audience_project_id, organization_id) REFERENCES authority_projects_v1(project_id, organization_id),
-  FOREIGN KEY(project_id, organization_id) REFERENCES authority_projects_v1(project_id, organization_id),
   CHECK(
-    (request_version = 1 AND audience_kind = 'project' AND audience_project_id IS NOT NULL
-      AND ((project_id IS NULL AND json_array_length(submitted_association_project_ids_json) = 0)
-        OR (project_id IS NOT NULL AND json_array_length(submitted_association_project_ids_json) = 1
-          AND json_extract(submitted_association_project_ids_json, '$[0]') = project_id))
-      AND json_array_length(audience_project_ids_json) = 1
-      AND json_extract(audience_project_ids_json, '$[0]') = audience_project_id) OR
-    (request_version = 1 AND audience_kind IN ('only_me','team') AND audience_project_id IS NULL
-      AND json_array_length(audience_project_ids_json) = 0
-      AND ((project_id IS NULL AND json_array_length(submitted_association_project_ids_json) = 0)
-        OR (project_id IS NOT NULL AND json_array_length(submitted_association_project_ids_json) = 1
-          AND json_extract(submitted_association_project_ids_json, '$[0]') = project_id))) OR
-    (request_version = 2 AND audience_kind IN ('only_me','team') AND audience_project_id IS NULL AND project_id IS NULL
+    (audience_kind IN ('only_me','team') AND audience_project_id IS NULL
       AND json_array_length(audience_project_ids_json) = 0) OR
-    (request_version = 2 AND audience_kind = 'project' AND audience_project_id IS NOT NULL AND project_id IS NULL
+    (audience_kind = 'project' AND audience_project_id IS NOT NULL
       AND json_array_length(audience_project_ids_json) = 1
       AND json_extract(audience_project_ids_json, '$[0]') = audience_project_id) OR
-    (request_version = 2 AND audience_kind = 'projects' AND audience_project_id IS NULL AND project_id IS NULL
+    (audience_kind = 'projects' AND audience_project_id IS NULL
       AND json_array_length(audience_project_ids_json) >= 1)
   )
 ) STRICT;
@@ -2301,32 +2011,6 @@ CREATE TRIGGER authority_person_document_association_receipts_v1_update_denied B
 BEGIN SELECT RAISE(ABORT, 'document association receipts are immutable'); END;
 CREATE TRIGGER authority_person_document_association_receipts_v1_delete_denied BEFORE DELETE ON authority_person_document_association_receipts_v1
 BEGIN SELECT RAISE(ABORT, 'document association receipts are immutable'); END;
-CREATE TRIGGER authority_project_auth_revision_document_association_insert
-AFTER INSERT ON authority_person_document_associations_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1 SET revision = revision + 1,
-    updated_at = CASE WHEN updated_at < NEW.associated_at THEN NEW.associated_at ELSE updated_at END
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_document_association_delete
-AFTER DELETE ON authority_person_document_associations_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1 SET revision = revision + 1
-   WHERE organization_id = OLD.organization_id;
-END;
-
-CREATE TRIGGER authority_project_auth_revision_document_audience_insert
-AFTER INSERT ON authority_person_document_audience_projects_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1 SET revision = revision + 1
-   WHERE organization_id = NEW.organization_id;
-END;
-CREATE TRIGGER authority_project_auth_revision_document_audience_delete
-AFTER DELETE ON authority_person_document_audience_projects_v1
-BEGIN
-  UPDATE authority_project_authorization_state_v1 SET revision = revision + 1
-   WHERE organization_id = OLD.organization_id;
-END;
 
 CREATE TABLE authority_person_document_versions_v1 (
   document_id TEXT PRIMARY KEY REFERENCES authority_person_documents_v1(document_id),
@@ -2383,33 +2067,22 @@ BEGIN SELECT RAISE(ABORT, 'document review receipts are immutable'); END;
 CREATE TRIGGER authority_document_review_receipts_v1_delete_denied BEFORE DELETE ON authority_document_review_receipts_v1
 BEGIN SELECT RAISE(ABORT, 'document review receipts are immutable'); END;
 
-PRAGMA user_version = 19;
+PRAGMA user_version = 20;
 
--- A malformed legacy retained note must not pin the source-admission worker.
+-- A malformed retained note must not pin the source-admission worker.
 -- The disposition carries no title, body, request ID or exception text.
 CREATE TABLE authority_person_text_source_failures_v1 (
   organization_id TEXT NOT NULL REFERENCES authority_metadata(organization_id),
-  api_version INTEGER NOT NULL CHECK(api_version IN (1,2,3)),
   context_id TEXT NOT NULL,
   disposition TEXT NOT NULL CHECK(disposition = 'invalid_retained_text'),
   recorded_at TEXT NOT NULL CHECK(unixepoch(recorded_at) IS NOT NULL),
-  PRIMARY KEY(organization_id, api_version, context_id)
+  PRIMARY KEY(organization_id, context_id)
 ) STRICT, WITHOUT ROWID;
 CREATE TRIGGER authority_person_text_source_failures_v1_source_fence
 BEFORE INSERT ON authority_person_text_source_failures_v1
-WHEN NOT (
-  (NEW.api_version = 1 AND EXISTS (
-    SELECT 1 FROM authority_person_updates_v1 u
-    WHERE u.organization_id = NEW.organization_id AND u.context_id = NEW.context_id
-  )) OR
-  (NEW.api_version = 2 AND EXISTS (
-    SELECT 1 FROM authority_person_updates_v2 u
-    WHERE u.organization_id = NEW.organization_id AND u.context_id = NEW.context_id AND u.request_version=2
-  )) OR
-  (NEW.api_version = 3 AND EXISTS (
-    SELECT 1 FROM authority_person_updates_v2 u
-    WHERE u.organization_id = NEW.organization_id AND u.context_id = NEW.context_id AND u.request_version=3
-  ))
+WHEN NOT EXISTS (
+  SELECT 1 FROM authority_person_updates_v2 u
+  WHERE u.organization_id = NEW.organization_id AND u.context_id = NEW.context_id
 )
 BEGIN SELECT RAISE(ABORT, 'person text source failure must bind to retained text'); END;
 CREATE TRIGGER authority_person_text_source_failures_v1_immutable
@@ -2433,9 +2106,9 @@ CREATE TABLE authority_live_source_held_extractions_v1 (
   review_input_sha256 TEXT NOT NULL CHECK (review_input_sha256 LIKE 'sha256:%'),
   attempt INTEGER NOT NULL CHECK (attempt >= 1),
   failure_stage TEXT NOT NULL CHECK (failure_stage IN (
-    'evidence_id', 'evidence_duplicate', 'evidence_quote', 'due_before_meeting', 'decided_question_only', 'rationale_supports',
-    'schema_top_level', 'schema_signal_fields', 'schema_kind', 'schema_text', 'schema_status', 'schema_due_at',
-    'schema_confidence', 'schema_supports', 'schema_evidence_shape', 'schema_evidence_item', 'schema_irrelevant_fields', 'schema_owner',
+    'evidence_id',
+    'schema_top_level', 'schema_signal_fields', 'schema_kind', 'schema_text', 'schema_status',
+    'schema_evidence_shape', 'schema_irrelevant_fields',
     'output_json', 'output_contract', 'output_too_long', 'input_too_long',
     'invalid_config', 'unauthorized', 'rate_limited', 'temporarily_unavailable', 'permanently_rejected', 'timeout',
     'unknown_outcome', 'invalid_output', 'cancelled', 'unknown',

@@ -1,20 +1,20 @@
-// A file that cannot be read is kept aside, never erased by a put: it may be a hand edit, or a newer desktop's. For the same
+// A file that cannot be read is kept aside, never erased by a put: it may be a hand edit, or another desktop's. For the same
 // reason a turn the page cannot show stays in the file as it was.
 import { isPersonAnswerLabelV1, validatePersonAnswerEvidenceCitationV8, validatePersonAnswerGapDetailsV1, validateProjectIdV1 } from '@echo-brain/organization-api';
-import { subjectCitation } from '../shared/protocol.js';
 import { constants as buffer } from 'node:buffer';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ITEM_ID, type AnswerSource, type AnswerStatement, type ArrangedBlock, type AskScope, type Expect, type TimelineAnswer, type TimelineEntry, type TimelineTurn,
+  ITEM_ID, subjectCitation, type AnswerSource, type AnswerStatement, type ArrangedBlock, type AskScope, type Expect, type TimelineAnswer, type TimelineEntry, type TimelineTurn,
 } from '../shared/protocol.js';
+import { askText } from '../shared/query.js';
 
 const TIMELINE_FOLDER = 'ask-timeline-v1';
-const KIND = 'echo-desktop-ask-timeline-v1';
+const KIND = 'echo-desktop-ask-timeline-v2';
 /** The file is read back as one string, and a UTF-8 file of at most MAX_STRING_LENGTH bytes always decodes into one. */
 export const MAX_TIMELINE_FILE_BYTES = buffer.MAX_STRING_LENGTH;
-export const TIMELINE_FILE_FRAME_BYTES = Buffer.byteLength(JSON.stringify({ schema_version: 1, kind: KIND, turns: [] }));
+export const TIMELINE_FILE_FRAME_BYTES = Buffer.byteLength(JSON.stringify({ schema_version: 2, kind: KIND, turns: [] }));
 
 export function timelinePath(personDirectory: string, account: Expect): string {
   return join(personDirectory, TIMELINE_FOLDER, `${createHash('sha256').update(`${account.authority} ${account.membership_id}`).digest('hex')}.json`);
@@ -54,24 +54,19 @@ function storedTurns(personDirectory: string, account: Expect, strict = false): 
     if (!found.isFile() || found.size > MAX_TIMELINE_FILE_BYTES) return unread('The Ask timeline is not a timeline file');
     const value = JSON.parse(readFileSync(path, 'utf8')) as unknown;
     const file = value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-    if (Object.keys(file).sort().join() !== 'kind,schema_version,turns' || file.schema_version !== 1 || file.kind !== KIND || !Array.isArray(file.turns)) {
+    if (Object.keys(file).sort().join() !== 'kind,schema_version,turns' || file.schema_version !== 2 || file.kind !== KIND || !Array.isArray(file.turns)) {
       return unread('The Ask timeline is not a timeline file');
     }
     const seen = new Set<string>();
-    return file.turns.filter((turn): turn is StoredTurn => stored(turn) && !retired(turn) && !seen.has(turn.id) && Boolean(seen.add(turn.id)));
+    return file.turns.filter((turn): turn is StoredTurn => stored(turn) && !seen.has(turn.id) && Boolean(seen.add(turn.id)));
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? [] : unread('The Ask timeline could not be read');
   }
 }
 
 export function readTimeline(personDirectory: string, account: Expect): TimelineEntry[] {
-  return (storedTurns(personDirectory, account) ?? []).map(({ label, ...row }) => {
-    if (record(row.answer) && 'quote_only' in row.answer) row.answer = row.answer.quote_only;
-    const turn = isPersonAnswerLabelV1(label) ? { ...row, label } : row;
-    return record(row.answer) && 'reply' in row.answer
-      ? timelineEntry({ ...turn, answer: row.answer.reply, subject_citations: row.answer.subject_citations ?? null })
-      : timelineEntry(turn);
-  }).filter((turn): turn is TimelineEntry => turn !== null);
+  return (storedTurns(personDirectory, account) ?? []).map(({ label, ...row }) => timelineEntry(isPersonAnswerLabelV1(label) ? { ...row, label } : row))
+    .filter((turn): turn is TimelineEntry => turn !== null);
 }
 
 export function pruneTurns<T>(turns: readonly T[], bytes = MAX_TIMELINE_FILE_BYTES): T[] {
@@ -89,14 +84,8 @@ export function putTimeline(personDirectory: string, account: Expect, turn: Time
   if (directory === null) throw new Error('The Ask timeline folder is not private');
   const read = storedTurns(personDirectory, account, known);
   const turns = read ?? [];
-  // Older desktops keep this envelope unshown, as they do not check the selected sources.
-  let put = turn as unknown as StoredTurn;
-  if ('subject_citations' in turn && turn.subject_citations) {
-    const { answer: reply, subject_citations, ...row } = turn;
-    put = { ...row, answer: { subject_citations: subject_citations.map(subjectCitation), reply } };
-  }
-  // Older desktops keep this envelope unshown: an empty reply would tell the asker that nothing matched.
-  if ('recalled' in turn && turn.recalled !== undefined && turn.answer.parts.length === 0) put = { ...put, answer: { quote_only: put.answer } };
+  const put = ('subject_citations' in turn && turn.subject_citations
+    ? { ...turn, subject_citations: turn.subject_citations.map(subjectCitation) } : turn) as unknown as StoredTurn;
   const at = turns.findIndex(kept => kept.id === turn.id);
   if (at < 0) {
     if (known) return;
@@ -124,7 +113,7 @@ function keepUnread(path: string, kept: string): void {
 }
 
 function writeTimeline(directory: string, path: string, turns: StoredTurn[]): void {
-  const bytes = Buffer.from(JSON.stringify({ schema_version: 1, kind: KIND, turns }), 'utf8');
+  const bytes = Buffer.from(JSON.stringify({ schema_version: 2, kind: KIND, turns }), 'utf8');
   const temporary = join(directory, `.${randomBytes(12).toString('hex')}.tmp`);
   // The bytes reach the disk before the file takes its name.
   const descriptor = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
@@ -233,11 +222,10 @@ const ARRANGED: Readonly<Record<ArrangedBlock['kind'], (block: Json) => boolean>
   quote: block => (block.statements as unknown[]).length === 1 && string(block.text) && (block.from === undefined || string(block.from)),
 };
 
-/** A kind the page does not know is kept: it is shown as its sentences' text. */
 function arranged(value: unknown, count: number): boolean {
-  return Array.isArray(value) && value.every(block => record(block) && typeof block.kind === 'string'
+  return Array.isArray(value) && value.every(block => record(block) && string(block.kind) && Object.hasOwn(ARRANGED, block.kind)
     && within(block.statements, count) && (block.title === undefined || string(block.title))
-    && (!Object.hasOwn(ARRANGED, block.kind) || ARRANGED[block.kind as ArrangedBlock['kind']](block)));
+    && ARRANGED[block.kind as ArrangedBlock['kind']](block));
 }
 
 function gapDetails(value: unknown): boolean {
@@ -251,55 +239,42 @@ const followUps = (value: unknown): boolean => Array.isArray(value) && value.len
 function answer(value: unknown): value is TimelineAnswer {
   if (!record(value) || !scope(value.scope) || !OUTCOMES.has(value.outcome)) return false;
   if (!Array.isArray(value.sources) || !value.sources.every(source)) return false;
-  if (value.direct !== undefined && !statement(value.direct)) return false;
   if (value.follow_ups !== undefined && !followUps(value.follow_ups)) return false;
   return Array.isArray(value.parts) && value.parts.every(part => record(part) && string(part.question) && STATUSES.has(part.status)
     && statements(part.statements) && (part.gap === undefined || string(part.gap)) && (part.gap_details === undefined || gapDetails(part.gap_details)) && (part.records === undefined || statements(part.records))
     && (part.blocks === undefined ? part.statements.length === 0 : part.statements.length > 0 && arranged(part.blocks, part.statements.length)));
 }
 
-/** Older desktops saved these and no page draws them: a turn asked in Mine, or statements without blocks. */
-function retired(turn: unknown): boolean {
-  const parts = record(turn) && record(turn.answer) && Array.isArray(turn.answer.parts) ? turn.answer.parts : [];
-  return (record(turn) && record(turn.scope) && turn.scope.kind === 'mine')
-    || parts.some(part => record(part) && (Object.hasOwn(part, 'layout') || (part.blocks === undefined && Array.isArray(part.statements) && part.statements.length > 0)));
-}
+const turnIds = (value: unknown): boolean => Array.isArray(value) && value.every(id => string(id) && ID.test(id)) && new Set(value).size === value.length;
 
-function validClarification({ clarification, clarification_breaks: cuts }: Json): boolean {
-  if (clarification !== undefined && !string(clarification)) return false;
-  return cuts === undefined || (string(clarification) && indexes(cuts) && cuts.every((at, i) => at > (i ? cuts[i - 1]! + 1 : 0)
-    && at < clarification.length - 1 && clarification[at] === '\n'));
-}
+const clarification = (value: unknown): value is string[] | undefined => value === undefined
+  || (Array.isArray(value) && value.length > 0 && value.every(reply => string(reply) && reply.trim() !== ''));
 
 export function timelineEntry(value: unknown): TimelineEntry | null {
-  if (!record(value) || !validClarification(value) || (value.authored !== undefined && typeof value.authored !== 'boolean')) return null;
+  if (!record(value)) return null;
   if ('answer' in value) return timelineTurn(value);
   if ('thread' in value || 'question' in value || !string(value.id) || !ID.test(value.id) || !time(value.asked_at) || !string(value.text) || !value.text.trim()
-      || !scope(value.scope) || !(value.follows === null || (string(value.follows) && ID.test(value.follows)))
-      || (value.action !== undefined && (value.follows === null || (value.action !== 'again' && value.action !== 'everywhere')))
+      || typeof value.authored !== 'boolean' || !clarification(value.clarification) || !scope(value.scope) || !(value.follows === null || (string(value.follows) && ID.test(value.follows)))
+      || (value.action !== undefined && (value.follows === null || value.action !== 'again'))
       || ![value.needs_clarification, value.fixed, value.candidate].every(flag => flag === undefined || flag === true)) return null;
   return { id: value.id, asked_at: value.asked_at, text: value.text, scope: value.scope as AskScope, follows: value.follows,
-    ...(typeof value.clarification === 'string' ? { clarification: value.clarification } : {}),
-    ...(indexes(value.clarification_breaks) ? { clarification_breaks: value.clarification_breaks } : {}),
-    ...(value.action === 'again' || value.action === 'everywhere' ? { action: value.action } : {}), ...(value.authored === undefined ? {} : { authored: value.authored }),
+    ...(value.clarification === undefined ? {} : { clarification: value.clarification }),
+    ...(value.action === 'again' ? { action: value.action } : {}), authored: value.authored,
     ...(value.fixed === true ? { fixed: true } : {}), ...(value.candidate === true ? { candidate: true } : {}),
     ...(value.needs_clarification === true ? { needs_clarification: true } : {}) };
 }
 
 export function timelineTurn(value: unknown): TimelineTurn | null {
   if (!record(value) || !string(value.id) || !ID.test(value.id) || !time(value.asked_at) || !string(value.text) || !string(value.question)
-      || !scope(value.scope) || !answer(value.answer) || !validClarification(value)) return null;
+      || !scope(value.scope) || !answer(value.answer) || !clarification(value.clarification)) return null;
   if (value.recalled !== undefined && !(Array.isArray(value.recalled) && value.recalled.every(ref => record(ref) && string(ref.turn) && ID.test(ref.turn)
       && (ref.clarification === undefined || ref.clarification === true || (index(ref.clarification) && ref.clarification > 0)) && Object.keys(ref).every(key => key === 'turn' || key === 'clarification')))) return null;
   if (value.since !== undefined && !statements(value.since)) return null;
   if (value.again_of !== undefined && !(string(value.again_of) && ID.test(value.again_of))) return null;
-  if (value.citations_complete !== undefined && value.citations_complete !== true) return null;
-  if (value.typed !== undefined && !string(value.typed)) return null;
-  if (value.authored !== undefined && typeof value.authored !== 'boolean') return null;
-  if (value.follows !== undefined && value.follows !== null && !(string(value.follows) && ID.test(value.follows))) return null;
-  if (value.thread !== undefined && !(string(value.thread) && ID.test(value.thread))) return null;
-  if (![value.carried, value.continues].every(ids => ids === undefined || (Array.isArray(ids) && ids.every(id => string(id) && ID.test(id))
-      && new Set(ids).size === ids.length))) return null;
+  if (typeof value.authored !== 'boolean' || !string(value.typed) || askText(value.typed) === '') return null;
+  if (value.follows !== null && !(string(value.follows) && ID.test(value.follows))) return null;
+  if (!string(value.thread) || !ID.test(value.thread)) return null;
+  if (!turnIds(value.carried) || !(value.continues === undefined || turnIds(value.continues))) return null;
   // Whose words a label may use is the page's to check each time it reads it.
   if (value.label !== undefined && !isPersonAnswerLabelV1(value.label)) return null;
   const subjects = value.subject_citations;

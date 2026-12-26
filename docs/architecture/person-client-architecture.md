@@ -161,14 +161,18 @@ coordinates and a fresh authorized read.
 ([ADR-0039](../decisions/ADR-0039-ask-progress-names-after-the-access-check.md)) in progress V3; every Ask streams, with or without `--progress`.
 
 - **Reading the stream.** The client reads the server-sent events with the
-  shared progress V3 decoder in `@echo-brain/organization-api`.
+  shared progress V3 decoder in `@echo-brain/organization-api`. The decoder
+  leaves out a step it cannot read; an answer outside the contract, such as
+  one with a block of an unknown kind, fails the Ask.
 - **Output.** It prints each stage, searched or read event as its own
   `{"ok": true, "progress": …}` line, valid as V3; a read may name a
   follow-up, a project, a person, a tool or a tool container. The final line
   keeps the plain Ask's `{"ok": true, "result": …}` and adds the answer's
-  `receipt`.
+  `receipt`: how many items research looked through.
 - **Errors.** An error after the stream started becomes the same client
   error the JSON error response would have produced.
+- **No stream.** A reply without a stream is an error from before it started;
+  any other fails the Ask as `invalid_response`.
 - **Flag rules.** Without `--progress`, the output is the plain Ask's.
   `--live` and `--tickets` are retired: the client refuses them as unknown
   options.
@@ -189,12 +193,11 @@ coordinates and a fresh authorized read.
   earlier wording from this conversation as `messages`. The answer's `recalled`
   gives indexes into that list, and a follow-up to a quote can send them back
   in `previous.recalled`. Current facts still need readable evidence.
-- `--threads <json>` carries the person's other threads, and `--labels` asks for
-  the label of the conversation that a follow-up continues
+- `--threads <json>` carries the person's other threads. The answer to a
+  follow-up may name the conversation it continues as `label`, and a thread or a
+  follow-up's previous turn may carry its `label`
   ([ADR-0057](../decisions/ADR-0057-ask-memory.md)).
 - `--meeting <note-id>` names the meeting page the question is asked from.
-- `--places` asks for the projects that each cited record, note or document is
-  filed in.
 - `--research-clarification` lets research ask which subject the person means,
   even on the first question. To continue, send the original question again with
   the selected labels and citations in `--research-subjects <json>`
@@ -354,10 +357,12 @@ person who runs them; an agent has no membership of its own
 ## Artifact boundary
 
 `tools/pack-person-client.mjs` builds the Person client and only its protocol
-and provider-client dependency closure. The Slack, Jira and Confluence client
-fragments own their wire contracts and commands without acquiring server code. The tarball contains no
-Authority service, processing runtime, server provider, native SQLite, LaunchAgent
-code, JSONL outbox, or root product package.
+and provider-client dependency closure. The Slack client fragment owns its wire
+contracts and commands. The Jira and Confluence fragments only select the shared
+commands, whose contracts are in `packages/organization-api`. None of them
+acquires server code. The tarball contains no Authority service, processing
+runtime, server provider, native SQLite, LaunchAgent code, JSONL outbox, or root
+product package.
 
 CI installs the exact tarball offline on macOS arm64 and checks version, help,
 and absent-session behavior. Server deployment is a separate Authority
@@ -401,8 +406,8 @@ explicitly selected UTF-8 file unchanged, with
 `--audience only-me|team|project|projects` (default Only me; `project` requires
 `--audience-project-id`, `projects` requires `--audience-project-ids-json`) and
 an independent `--association-project-ids-json` set that does not change the
-audience. `status-v3` returns the durable receipt, whose search metadata is
-always `ready`: no per-note search hints are made since 2026-11-08.
+audience. `status-v3` proves to its uploader that a note is stored and names no
+project or audience.
 `person list` finds saved notes and `person open --ref note:<context-id>`
 reads one, under current membership and stored audience, without approval or
 a model dependency; the note searches (`search` on 2026-11-08, `search-v3` and

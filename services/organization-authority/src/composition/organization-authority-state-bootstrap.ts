@@ -11,22 +11,22 @@ import {
   type OrganizationAuthorityDescriptorV1,
 } from "@echo-brain/organization-protocol";
 import {
-  applyOrganizationControlBaselineV4,
+  applyOrganizationControlBaseline,
   openOrganizationControlDatabase,
-  ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION_V4,
-  organizationControlBaselineSha256V4,
+  ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION,
+  organizationControlBaselineSha256,
 } from "@echo-brain/organization-control-plane/organization-control-database-v1";
 import {
-  applyOrganizationRecordLogBaselineV6,
+  applyOrganizationRecordLogBaseline,
   openOrganizationRecordDatabase,
-  ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION_V6,
-  organizationRecordLogBaselineSha256V6,
+  ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION,
+  organizationRecordLogBaselineSha256,
 } from "@echo-brain/organization-record/organization-record-api-v1";
 import {
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
+  READABLE_SEARCH_LEXICAL_BASELINE,
   readableSearchPlaneBaselineSha256,
 } from "@echo-brain/organization-retrieval/readable-search-engine-v1";
 import {
@@ -170,7 +170,7 @@ function seedAuthority(
     authority_id: seed.authority_id,
     organization_id: seed.organization_id,
   });
-  const descriptor = signer.inspectSync();
+  const descriptor = signer.inspect();
   const descriptorSha256 = organizationAuthorityPinSha256(descriptor);
   const database = openAuthorityDatabase(
     join(state.state_directory, "authority.sqlite"),
@@ -219,13 +219,6 @@ function seedAuthority(
         seed.owner_principal_id,
         state.created_at,
       );
-    database
-      .prepare(
-        `INSERT INTO authority_project_authorization_state_v1
-         (organization_id, revision, updated_at)
-         VALUES (?, 0, ?)`,
-      )
-      .run(seed.organization_id, state.created_at);
     database.exec("COMMIT");
   } catch (error) {
     try {
@@ -342,38 +335,38 @@ export function bootstrapOrganizationAuthorityState(
       },
       "control-plane": {
         database_schema_version:
-          ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION_V4,
-        schema_sha256: organizationControlBaselineSha256V4(),
+          ORGANIZATION_CONTROL_BASELINE_SCHEMA_VERSION,
+        schema_sha256: organizationControlBaselineSha256(),
       },
       "record-log": {
         database_schema_version:
-          ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION_V6,
-        schema_sha256: organizationRecordLogBaselineSha256V6(),
+          ORGANIZATION_RECORD_LOG_BASELINE_SCHEMA_VERSION,
+        schema_sha256: organizationRecordLogBaselineSha256(),
       },
       "retrieval-facts": {
         database_schema_version:
-          READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
+          READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
         schema_sha256: readableSearchPlaneBaselineSha256(
-          READABLE_SEARCH_FACTS_BASELINE_V3,
+          READABLE_SEARCH_FACTS_BASELINE,
         ),
       },
       "retrieval-lexical": {
-        database_schema_version: READABLE_SEARCH_LEXICAL_BASELINE_V2.schema_version,
+        database_schema_version: READABLE_SEARCH_LEXICAL_BASELINE.schema_version,
         schema_sha256: readableSearchPlaneBaselineSha256(
-          READABLE_SEARCH_LEXICAL_BASELINE_V2,
+          READABLE_SEARCH_LEXICAL_BASELINE,
         ),
       },
       "retrieval-content": {
-        database_schema_version: READABLE_SEARCH_CONTENT_BASELINE_V2.schema_version,
+        database_schema_version: READABLE_SEARCH_CONTENT_BASELINE.schema_version,
         schema_sha256: readableSearchPlaneBaselineSha256(
-          READABLE_SEARCH_CONTENT_BASELINE_V2,
+          READABLE_SEARCH_CONTENT_BASELINE,
         ),
       },
     },
     top_level_appliers: {
       authority: { apply: applyAuthorityBaseline },
-      "control-plane": { apply: applyOrganizationControlBaselineV4 },
-      "record-log": { apply: applyOrganizationRecordLogBaselineV6 },
+      "control-plane": { apply: applyOrganizationControlBaseline },
+      "record-log": { apply: applyOrganizationRecordLogBaseline },
     },
     open_writable_database: (path, role) => {
       if (role === "authority") return openAuthorityDatabase(path);

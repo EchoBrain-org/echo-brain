@@ -1,8 +1,4 @@
--- Record log baseline V6: the V5 schema (V4 without the meeting transcript
--- grant, ADR-0046), where a record its approver alone reads may also be filed
--- in projects (ADR-0049): its association rows are bound to its approval.
--- Frozen once released. Fresh initialization only; existing state uses the
--- explicit offline schema-cleanup transition, never this file as an upgrade.
+-- Frozen once released. Fresh initialization only.
 
 CREATE TABLE organization_record_log_metadata (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -15,9 +11,9 @@ CREATE TABLE organization_record_log_metadata (
 CREATE TABLE organization_record_log (
   position INTEGER PRIMARY KEY CHECK (position > 0),
   envelope_id TEXT NOT NULL UNIQUE CHECK (length(envelope_id) > 0),
-  event_kind TEXT NOT NULL CHECK (event_kind IN ('approved', 'rejected')),
+  event_kind TEXT NOT NULL CHECK (event_kind = 'approved'),
   approval_id TEXT NOT NULL CHECK (length(approval_id) > 0),
-  action TEXT NOT NULL CHECK (action IN ('approve', 'reject')),
+  action TEXT NOT NULL CHECK (action = 'approve'),
   semantic_idempotency_key TEXT NOT NULL UNIQUE CHECK (
     length(semantic_idempotency_key) = 71 AND
     substr(semantic_idempotency_key, 1, 7) = 'sha256:' AND
@@ -45,15 +41,11 @@ CREATE TABLE organization_record_log (
     substr(record_sha256, 8) NOT GLOB '*[^0-9a-f]*'
   ),
   receipt_payload TEXT NOT NULL CHECK (length(receipt_payload) > 0),
-  receipt_issued_at TEXT NOT NULL CHECK (length(receipt_issued_at) > 0),
+  approved_at TEXT NOT NULL CHECK (length(approved_at) > 0),
   UNIQUE (approval_id, action),
   CHECK (
     (predecessor_position IS NULL AND predecessor_record_sha256 IS NULL) OR
     (predecessor_position IS NOT NULL AND predecessor_record_sha256 IS NOT NULL)
-  ),
-  CHECK (
-    (event_kind = 'approved' AND action = 'approve') OR
-    (event_kind = 'rejected' AND action = 'reject')
   )
 ) STRICT;
 
@@ -85,31 +77,6 @@ CREATE TABLE organization_record_restricted_reviewer_person_fact (
   authorization_proof_sha256 TEXT NOT NULL CHECK (authorization_proof_sha256 LIKE 'sha256:%'),
   reviewer_principal_id TEXT NOT NULL CHECK (length(reviewer_principal_id) > 0),
   reviewer_membership_id TEXT NOT NULL CHECK (length(reviewer_membership_id) > 0),
-  UNIQUE (record_position, atom_order),
-  UNIQUE (record_position, signal_id_sha256),
-  FOREIGN KEY (record_position, record_sha256)
-    REFERENCES organization_record_log (position, record_sha256)
-) STRICT;
-
-CREATE TABLE organization_record_member_readable_person_fact (
-  authority_id TEXT NOT NULL CHECK (length(authority_id) > 0),
-  organization_id TEXT NOT NULL CHECK (length(organization_id) > 0),
-  state_lineage_id TEXT NOT NULL CHECK (length(state_lineage_id) > 0),
-  approval_id TEXT NOT NULL CHECK (length(approval_id) > 0),
-  action TEXT NOT NULL CHECK (action = 'approve'),
-  policy_id TEXT NOT NULL CHECK (policy_id = 'organization-member-readable-person-v2'),
-  policy_contract_sha256 TEXT NOT NULL CHECK (policy_contract_sha256 LIKE 'sha256:%'),
-  record_position INTEGER NOT NULL CHECK (record_position > 0),
-  record_sha256 TEXT NOT NULL CHECK (record_sha256 LIKE 'sha256:%'),
-  atom_order INTEGER NOT NULL CHECK (atom_order >= 0),
-  signal_id_sha256 TEXT NOT NULL CHECK (signal_id_sha256 LIKE 'sha256:%'),
-  atom_id TEXT NOT NULL PRIMARY KEY CHECK (atom_id LIKE 'sha256:%'),
-  item_kind TEXT NOT NULL CHECK (item_kind IN ('decision', 'action', 'rationale')),
-  audit_event_id TEXT NOT NULL CHECK (length(audit_event_id) > 0),
-  audit_sequence INTEGER NOT NULL CHECK (audit_sequence > 0),
-  audit_entry_sha256 TEXT NOT NULL CHECK (audit_entry_sha256 LIKE 'sha256:%'),
-  provider_action_sha256 TEXT NOT NULL CHECK (provider_action_sha256 LIKE 'sha256:%'),
-  authorization_proof_sha256 TEXT NOT NULL CHECK (authorization_proof_sha256 LIKE 'sha256:%'),
   UNIQUE (record_position, atom_order),
   UNIQUE (record_position, signal_id_sha256),
   FOREIGN KEY (record_position, record_sha256)
@@ -285,7 +252,7 @@ WHEN NOT EXISTS (
       NEW.predecessor_record_sha256
     AND json_extract(NEW.receipt_payload, '$.record_head_position') = NEW.position
     AND json_extract(NEW.receipt_payload, '$.record_head_sha256') = NEW.record_sha256
-    AND json_extract(NEW.receipt_payload, '$.issued_at') = NEW.receipt_issued_at
+    AND json_extract(NEW.receipt_payload, '$.issued_at') = NEW.approved_at
 )
 BEGIN
   SELECT RAISE(ABORT, 'organization record log row is not bound to its v4 envelope and receipt');
@@ -337,42 +304,6 @@ WHEN NOT EXISTS (
 )
 BEGIN
   SELECT RAISE(ABORT, 'restricted reviewer Person fact is not bound to an exact v4 approval');
-END;
-
-CREATE TRIGGER organization_record_member_readable_person_fact_immutable_update
-BEFORE UPDATE ON organization_record_member_readable_person_fact
-BEGIN
-  SELECT RAISE(ABORT, 'organization record member readable Person fact is immutable');
-END;
-
-CREATE TRIGGER organization_record_member_readable_person_fact_immutable_delete
-BEFORE DELETE ON organization_record_member_readable_person_fact
-BEGIN
-  SELECT RAISE(ABORT, 'organization record member readable Person fact cannot be deleted');
-END;
-
-CREATE TRIGGER organization_record_member_readable_person_fact_bound_insert
-BEFORE INSERT ON organization_record_member_readable_person_fact
-WHEN NOT EXISTS (
-  SELECT 1 FROM organization_record_log AS record
-  WHERE record.position = NEW.record_position
-    AND record.record_sha256 = NEW.record_sha256
-    AND record.event_kind = 'approved'
-    AND json_extract(record.canonical_envelope, '$.body.authority_id') = NEW.authority_id
-    AND json_extract(record.canonical_envelope, '$.body.organization_id') = NEW.organization_id
-    AND json_extract(record.canonical_envelope, '$.body.state_lineage_id') = NEW.state_lineage_id
-    AND json_extract(record.canonical_envelope, '$.body.human_act_resolution_ref.approval_id') =
-      NEW.approval_id
-    AND json_extract(record.canonical_envelope, '$.body.human_act_resolution_ref.action') = NEW.action
-    AND COALESCE(
-      json_extract(record.canonical_envelope, '$.body.human_act_resolution_ref.policy_id'),
-      json_extract(record.canonical_envelope, '$.body.human_act_resolution_ref.selected_policy_id')
-    ) = NEW.policy_id
-    AND json_extract(record.canonical_envelope, '$.body.human_act_resolution_ref.policy_contract_sha256') =
-      NEW.policy_contract_sha256
-)
-BEGIN
-  SELECT RAISE(ABORT, 'member readable Person fact is not bound to an exact v4 approval');
 END;
 
 CREATE TRIGGER organization_record_project_members_record_fact_immutable_update

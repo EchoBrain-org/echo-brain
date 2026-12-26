@@ -88,8 +88,8 @@ place of `record_sha256`. Verification recomputes each digest and each signed
 object. It refuses a wrapper with a missing or extra field, a signature made for
 the other kind, and a key that is not the pinned Authority key.
 
-`record-append-factories-v4.ts` builds and verifies the signed envelope and
-receipt for every approval surface.
+`record-append-factories-v4.ts` builds the signed envelope, and builds and
+verifies the signed receipt, for every approval surface.
 
 `organization-record-receipt-v2.ts` acknowledges the exact envelope, appended
 position, resulting record head, approved event, and the content-policy fact

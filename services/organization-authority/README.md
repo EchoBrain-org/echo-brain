@@ -230,7 +230,7 @@ items by whether they are private and their exact project set, and writes one
 signed record per group, holding only its items and the reasons that support
 them. A project record's audience is also its association; an Only me record
 carries no project; a private record binds `restricted-reviewer-person-v2`
-with no project audience and its projects as association only (record log V6),
+with no project audience and its projects as association only,
 so it shows in those projects to its approver alone. Its approval id hashes
 `private: true` in, and its receipt entry and record refs say `private`. In
 the Slack DM copy that a reviewer who linked Slack also gets,
@@ -270,13 +270,13 @@ operations:
 
 | Operation | What it does |
 | --- | --- |
-| `list` | The caller's own impact runs, newest first. A running run whose lease has lapsed is listed as pending. |
-| `start` | Claims a pending run (or one whose lease expired) and runs it as its actor. While the search index has not caught up with the record log (an impact run's decision is not yet searchable), a pending run is held instead: `start` answers `pending` with no claim, attempt or trace, and the next check-in (`next`) or `start` starts it. A person has one live run; a start that must wait answers `busy`, as does any start while four runs are already running in this Authority process. A run that hits `unauthorized` while its actor's membership is still active (for example, after a token rotation) goes back to pending without counting an attempt; once the membership is revoked it fails as `no_access`. |
-| `next` | The desktop's check-in, sent after each change check and on Try again: starts the caller's oldest queued impact run (pending, or running with a lapsed lease) as `start` would, with this request's token. It answers `idle` when none is queued, `pending` while the search index lags (no claim), `busy` while another of the caller's runs is running or the process runs four, else `running`. |
+| `list` | The caller's own impact runs, newest first. A run that was running when the Authority stopped is pending again from its next start-up. |
+| `start` | Claims a pending run and runs it as its actor. While the search index has not caught up with the record log (an impact run's decision is not yet searchable), a pending run is held instead: `start` answers `pending` with no claim, attempt or trace, and the next check-in (`next`) or `start` starts it. A person has one live run; a start that must wait answers `busy`, as does any start while four runs are already running in this Authority process. A run that hits `unauthorized` while its actor's membership is still active (for example, after a token rotation) goes back to pending without counting an attempt; once the membership is revoked it fails as `no_access`. |
+| `next` | The desktop's check-in, sent after each change check and on Try again: starts the caller's oldest pending impact run as `start` would, with this request's token. It answers `idle` when none is queued, `pending` while the search index lags (no claim), `busy` while another of the caller's runs is running or the process runs four, else `running`. |
 | `retry` | Puts the caller's failed impact run back to pending; the desktop then checks in, so the Authority starts it. |
 | `view` | A finished impact run's card, for its approver and anyone who can read its decision, rebuilt with the viewer's access. |
 | `home` | What waits on the caller: Send rows, the open items to update, and the counts under Home. With `read: "rows"`, the same answer with no live read (every item `not_read`). Its items (at most 20) come newest first by handoff time (the latest of when it was sent, its owner set, or its state set by a reopen). Desktop notifications come from the change check (ADR-0036) and a rows-only read of `items` `involved`, independent of this limit. |
-| `items` | The items the caller can see (unsent, open and closed) for `mine`, `involved` (`mine` plus the items the caller last handed on, `owner_set_by`), a run, a record or a project, oldest first, 50 a page (`mine` and `involved` read every row the caller is in, a page at a time, before the policy pass), with a summary of the whole scope (counts by state, and, for each decision the caller can read, most recent first, its unsent and open counts) and each decision's stage. A check whose lease has lapsed is a pending stage, as in `list`. `states` (a non-empty subset of `unsent`, `open`, `done` and `not_relevant`) pages over the items in those states only, its cursor included, while the summary and stages still cover the whole scope. `changed_since` (`mine` and `involved` only, never with `counts`) does the same for the items whose latest send, handoff or state change is at or after that time, so the desktop finds what was sent and closed between two checks without paging through every closed item (the Authority still reads the whole scope to count it). `read` says how much to read: `rows` answers the same page, cursor, summary and stages with no live read and no desk bound, every item `not_read`; `counts` (never beside a cursor or `states`) answers the summary and stages alone. The desktop reads a list's current work (`unsent`, `open`) before its closed items, so current work is never behind a More; it shows each page from a rows read at once and reads live only the rows it shows, and after a change to one item reads that item as rows and the counts again. |
+| `items` | The items the caller can see (unsent, open and closed) for `mine`, `involved` (`mine` plus the items the caller last handed on, `owner_set_by`), a run, a record or a project, oldest first, 50 a page (`mine` and `involved` read every row the caller is in, a page at a time, before the policy pass), with a summary of the whole scope (counts by state, and, for each decision the caller can read, most recent first, its unsent and open counts) and each decision's stage. `states` (a non-empty subset of `unsent`, `open`, `done` and `not_relevant`) pages over the items in those states only, its cursor included, while the summary and stages still cover the whole scope. `changed_since` (`mine` and `involved` only, never with `counts`) does the same for the items whose latest send, handoff or state change is at or after that time, so the desktop finds what was sent and closed between two checks without paging through every closed item (the Authority still reads the whole scope to count it). `read` says how much to read: `rows` answers the same page, cursor, summary and stages with no live read and no desk bound, every item `not_read`; `counts` (never beside a cursor or `states`) answers the summary and stages alone. The desktop reads a list's current work (`unsent`, `open`) before its closed items, so current work is never behind a More; it shows each page from a rows read at once and reads live only the rows it shows, and after a change to one item reads that item as rows and the counts again. |
 | `item` | One open item, rebuilt for the caller; with `read: "rows"`, with no live read. |
 | `send` | The approver sends any of a run's unsent items to their owners, once per command id: a ticked item opens for its owner, an unticked one is dismissed (not relevant), and an unsent item the request does not list stays unsent. A listed item that is no longer unsent makes the whole send a conflict, as does a command id already sent that now lists other items; a retry listing the same items answers what it did. |
 | `set_state` | The approver or the owner sets a sent item to open, done or not relevant. |
@@ -305,9 +305,7 @@ check: one Authority read transaction, no live tool read and no audit row.
 
 Sweeps, which re-checked open items, were retired on 2026-11-08
 ([ADR-0033](../../docs/decisions/ADR-0033-shared-open-items.md), amended):
-`sweep` is refused as an invalid request before any method, and a sweep row or
-an item's last check left in the database is never listed, started, read or
-shown.
+`sweep` is refused as an invalid request before any method.
 
 A later source-folder move does not reinterpret a frozen proposal or an approved
 record.
@@ -328,23 +326,14 @@ opens every database that it writes with `journal_mode = DELETE` and
 `synchronous = FULL`. Each commit is synced to disk before it returns, and a
 stopped database has no `-wal` or `-shm` file beside it.
 
-Current state uses six byte-pinned baselines, one per role: Authority V19,
-control-plane V4, record-log V6, retrieval facts V3, retrieval lexical V2 and
+Current state uses six byte-pinned baselines, one per role: Authority V20,
+control-plane V4, record-log V7, retrieval facts V4, retrieval lexical V2 and
 retrieval content V2. The V2 root binds exactly these six roles. Per-database manifests remain V1; schema versions and digests identify
 each role's current baseline. Each baseline applies only to a completely empty
 database. Old roots, retired databases, and mismatched schemas refuse before
-writable opening. Authority V16 removed the unused manual meeting-intake
-table and its triggers. Authority V17 lets an open item come from a chat answer
-(ADR-0053): `authority_impact_items_v1` makes `run_id` and `record_sha256`
-nullable together, adds an optional `due_on` calendar day, and lets the
-creator of such a row change its one line and due date until it is closed. A
-row from an impact run keeps its V16 rules, and may carry a meeting action's
-day as its `due_on`, fixed from its insert. Authority V18 holds no size of
-its own on an open item's line, a note's text or a decision's owners
-(ADR-0055): the request that carries them is their bound. V19 adds immutable
-document versions and review receipts for the
-[private document pilot](../../docs/decisions/ADR-0060-private-document-reviews.md).
-V18 and earlier state cannot be upgraded in place. For an approved rehearsal, use the
+writable opening. V20 removed the storage that no code reads any more
+([ADR-0061](../../docs/decisions/ADR-0061-fresh-state-for-authority-v20.md)).
+Earlier state cannot be upgraded in place. For an approved rehearsal, use the
 [authorized fresh-state setup](../../deploy/organization-authority/README.md#replace-unreleased-rehearsal-state)
 under the operator playbook.
 

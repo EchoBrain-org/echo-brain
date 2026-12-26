@@ -9,11 +9,11 @@ import { SqliteApprovalWorkflowStateV1, SqliteAuthorityMeetingProcessingStateV1 
 import { bindApprovalWorkflowStateV1, type ApprovalWorkflowStateV1 } from '@echo-brain/organization-processing/admitted-meeting-processing/approval-workflow-state-v1';
 import type { ActionSignal, DecisionSet, DecisionSignal, MeetingDocument, RationaleSignal } from '@echo-brain/organization-processing/core';
 import { meetingSourceEnvelopeV1 } from '@echo-brain/organization-processing/core';
-import { applyOrganizationRecordLogBaselineV6, OrganizationRecordAppenderV4, RecordRetrievalSourceSnapshotPortV1, type RecordPolicyFactProjectorRegistryV1, type RecordRetrievalSourceAtomV1 } from '@echo-brain/organization-record/organization-record-api-v1';
+import { applyOrganizationRecordLogBaseline, OrganizationRecordAppenderV4, RecordRetrievalSourceSnapshotPortV1, type RecordPolicyFactProjectorRegistryV1, type RecordRetrievalSourceAtomV1 } from '@echo-brain/organization-record/organization-record-api-v1';
 import { organizationAuthorityPinSha256, verifyOrganizationAuthorityPin, verifyOrganizationRecordEnvelopeV4 } from '@echo-brain/organization-protocol';
 import type { ApprovalWorkflowContextV1, ApprovalWorkflowProcessingV1 } from '@echo-brain/organization-processing/ports/approval-workflow-bundle-v1';
 import { testAuthority } from '../../../../packages/organization-protocol/test/fixtures/record-v4-fixture.js';
-import { database as sourceFixture, databases as fixtures, decisions as fixtureDecisions, FIXTURE_SOURCE_KEY, fixtureCursorPolicy, meeting as fixtureMeeting, REVIEW_POLICY } from '../../../../packages/organization-processing/test/admitted-meeting-processing/fixtures/sqlite-meeting-state.js';
+import { database as sourceFixture, databases as fixtures, decisions as fixtureDecisions, FIXTURE_SOURCE_KEY, fixtureCursorPolicy, meeting as fixtureMeeting } from '../../../../packages/organization-processing/test/admitted-meeting-processing/fixtures/sqlite-meeting-state.js';
 import { createApprovalCoreV1, createApprovalPublisherV1, type AfterApprovedRecordHookV1, type ApprovalAuthorizationV1, type ApprovalCoreOptionsV1, type ApprovalCoreV1, type ApprovalDecisionRequestV1, type ApprovalRouteV1 } from '../../src/composition/approval-core-v1.js';
 import { AUTHORITY_RECORD_INPUT_CODECS_V1, authorityRecordPolicyProjectorsV1 } from '../../src/composition/authority-record-protocols-v1.js';
 import { SqliteSourceAdmissionStoreV1 } from '../../src/adapters/persistence/sqlite/source-admission-v1.js';
@@ -71,13 +71,13 @@ export async function approvalContextFixture(options: { readonly path?: string }
     const row = old.prepare(`SELECT * FROM ${table}`).get() as Record<string, unknown>;
     db.prepare(`INSERT INTO ${table} (${Object.keys(row).join(',')}) VALUES (${Object.keys(row).map(() => '?').join(',')})`).run(...Object.values(row).map(value => typeof value === 'string' && substitutions[value] !== undefined ? substitutions[value] : value));
   }
-  const record = new Database(':memory:'); opened.push(record); record.pragma('foreign_keys=ON'); applyOrganizationRecordLogBaselineV6(record);
+  const record = new Database(':memory:'); opened.push(record); record.pragma('foreign_keys=ON'); applyOrganizationRecordLogBaseline(record);
   const coordinates = { authority_id: authority.descriptor.authority_id, organization_id: actor.organization_id, state_lineage_id: 'lineage-test' };
   record.prepare('INSERT INTO organization_record_log_metadata VALUES (1,?,?,?,?)').run(coordinates.authority_id, coordinates.organization_id, coordinates.state_lineage_id, '2026-10-06T00:00:00.000Z');
   const append = new OrganizationRecordAppenderV4(record, coordinates, authorityRecordPolicyProjectorsV1());
   const state = new SqliteAuthorityMeetingProcessingStateV1(db, fixtureCursorPolicy, 'llm', undefined, FIXTURE_SOURCE_KEY);
   let envelopes = 0;
-  const context: ApprovalWorkflowContextV1 = { coordinates, signer: { inspect: async () => authority.descriptor, sign: authority.sign },
+  const context: ApprovalWorkflowContextV1 = { coordinates, signer: { inspect: () => authority.descriptor, sign: authority.sign },
     record_append: append, next_envelope_id: () => `envelope-approval-${++envelopes}`,
     state: bindApprovalWorkflowStateV1(state, () => { if (db.inTransaction) throw new Error('Shared approval port called inside a transaction'); }) };
   // Pinned by the package build the verifier comes from (the protocol fixture pins with its source build).
@@ -122,7 +122,6 @@ async function buildApprovalCoreFixture(base: ApprovalContextFixtureV1, options:
   const { db, record, actor } = base;
   const person = { organization_id: actor.organization_id, principal_id: actor.principal_id, membership_id: actor.membership_id };
   db.prepare("INSERT INTO authority_person_meeting_sources_v2(source_key,person_key,watch,folder_id,suggested_project_id,settings_revision) VALUES (?,?,'off',NULL,NULL,0)").run(FIXTURE_SOURCE_KEY, canonicalSha256(person));
-  db.prepare('INSERT INTO authority_project_authorization_state_v1 VALUES (?,0,?)').run(actor.organization_id, NOW);
   addMembership(db, { organization_id: actor.organization_id, ...OTHER, membership_type: 'employee' }, 'Other', 'other@example.test');
   let grants = 0;
   const grant = (projectId: string, who: { principal_id: string; membership_id: string }, type: 'owner' | 'employee', role: 'lead' | 'member') =>
@@ -184,7 +183,7 @@ async function buildApprovalCoreFixture(base: ApprovalContextFixtureV1, options:
     const { meeting, decisions } = build(label, title, external);
     if (retain) admitSource(meeting);
     const admission = await state.readAdmission();
-    const candidate = await state.stageCandidate({ admission, meeting, decisions, review_policy: REVIEW_POLICY });
+    const candidate = await state.stageCandidate({ admission, meeting, decisions });
     if (candidate.disposition !== 'actionable') throw new Error('Expected an approval proposal');
     return { admission, candidate, meeting, decisions };
   };

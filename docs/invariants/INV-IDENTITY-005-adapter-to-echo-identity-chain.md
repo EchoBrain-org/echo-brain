@@ -130,6 +130,8 @@ test covers the whole chain.
 - `approval-core-v1.test.ts`: another person, another organization, a revoked
   reviewer, and access that changes between the two proofs. A proposal of a
   removed reviewer is not frozen.
+- `approval-publisher-v1.test.ts`: when the reviewer is removed after the
+  decision, the publisher still appends the record and writes its receipt.
 - `slack-approval-click-v1.test.ts`: a removed or changed link, and a race
   between the desktop and Slack.
 - `person-employee-lifecycle.test.ts`: removal, the end of the Slack link, and a

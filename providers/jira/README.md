@@ -127,8 +127,9 @@ Nango stores and refreshes the tokens. ECHO reads the access token when a
 request needs it, keeps it only in that request's memory for a few minutes at
 most, and never asks for the refresh token.
 
-The client package in `client/` holds the wire contracts and the command
-fragment. Nango, SQLite and Authority code stay in this server package.
+The client package in `client/` holds the command fragment. The wire contracts
+are the shared ones in `packages/organization-api`. Nango, SQLite and Authority
+code stay in this server package.
 
 ## Configuration
 
@@ -145,7 +146,9 @@ text or provider cursor. The Authority creates it with mode `0600` and does not
 start while other users can read it. A file created before this check often has
 mode `0644`. It stops the first start after the upgrade with only the
 `echo-clean-live-startup-failed-v1` marker, which does not name the file. An
-operator fixes it with `chmod 600`.
+operator fixes it with `chmod 600`. The file is also bound to the Authority
+lineage and to that cloud ID and integration, as Confluence's is. The Authority
+does not start with a file that is bound to another of any of them.
 
 The tests in `test/` use synthetic transports. They do not show that a live
 account works. Before a release relies on Jira, qualify it with real consent, a

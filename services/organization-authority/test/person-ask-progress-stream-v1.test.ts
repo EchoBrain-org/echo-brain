@@ -64,7 +64,7 @@ describe('Ask progress stream', () => {
 
   it('replaces a terminal event the contract refuses with an internal error, never a partial answer', () => {
     const r = response();
-    startPersonAskProgressStreamV1(r.response).end({ type: 'answer', response: { schema_version: 8 } as never, receipt: { looked_through: 0, elapsed_ms: 0, rows: [] } });
+    startPersonAskProgressStreamV1(r.response).end({ type: 'answer', response: { schema_version: 8 } as never, receipt: { looked_through: 0 } });
     expect(r.writes).toEqual(['data: {"type":"error","status":500,"error":{"code":"internal","message":"request failed"}}\n\n']);
   });
 
@@ -87,7 +87,7 @@ describe('Ask progress stream', () => {
     const before = r.writes.length;
     vi.advanceTimersByTime(PERSON_ASK_PROGRESS_HEARTBEAT_MS_V1);
     expect(r.writes.slice(before)).toEqual([PERSON_ASK_PROGRESS_HEARTBEAT_V1]);
-    const answered = { type: 'answer', response: ASK_ANSWER, receipt: { looked_through: 1, elapsed_ms: 1, rows: [] } } as unknown as PersonAskProgressEventV3;
+    const answered = { type: 'answer', response: ASK_ANSWER, receipt: { looked_through: 1 } } as unknown as PersonAskProgressEventV3;
     stream.end(answered);
     // Exactly what a client counts: each `data: ` line with its newline, never comments or blank separators.
     const bytes = r.writes.join('').split('\n').filter(line => line.startsWith('data: ')).reduce((total, line) => total + Buffer.byteLength(line) + 1, 0);

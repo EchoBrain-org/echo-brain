@@ -3,7 +3,7 @@ import type { ProjectSummary } from '../../shared/protocol.js';
 import { bytes } from '../format.js';
 import { message } from '../messages.js';
 import {
-  attachFile, checkCompose, choosePlace, choosingProjects, closeCompose, closeProjects, keepUnresolved, loadProjects, newCompose, onlyYou, openProjects,
+  attachFile, checkCompose, choosePlace, choosingProjects, closeCompose, closeProjects, keepUnresolved, newCompose, onlyYou, openProjects,
   projectNames, removeFile, sendCompose, setComposeText, tickProject, toggleOnlyMe, type ComposeState, type State,
 } from '../store.js';
 import { useDropTarget } from './drop.js';
@@ -52,8 +52,8 @@ function keepPlaces(placed: Map<string, ProjectSummary>, choices: readonly Proje
   return [...placed.values()];
 }
 
-function PlaceList({ state, compose, projects, anchor }: {
-  state: State; compose: ComposeState; projects: readonly ProjectSummary[]; anchor: { current: HTMLButtonElement | null };
+function PlaceList({ compose, projects, anchor }: {
+  compose: ComposeState; projects: readonly ProjectSummary[]; anchor: { current: HTMLButtonElement | null };
 }) {
   const list = useRef<HTMLDivElement>(null);
 
@@ -73,10 +73,6 @@ function PlaceList({ state, compose, projects, anchor }: {
     document.addEventListener('pointerdown', outside, true);
     return () => document.removeEventListener('pointerdown', outside, true);
   }, []);
-  // More projects is disabled while a page loads and gone after the last, which drops the focus it had: ⌘↩, Tab and Escape need it here.
-  useLayoutEffect(() => {
-    if (document.activeElement === document.body) list.current?.focus();
-  }, [state.projects.loading, state.projects.next]);
 
   return (
     <div
@@ -89,7 +85,6 @@ function PlaceList({ state, compose, projects, anchor }: {
       <ProjectPicker
         projects={projects} ticked={compose.projects.map(project => project.project_id)}
         onTick={id => { const project = projects.find(candidate => candidate.project_id === id); if (project) tickProject(project); }}
-        more={state.projects.next !== null && !state.projects.loading} onMore={() => void loadProjects(true)}
       />
       <div class="place-choices" role="radiogroup" aria-label="Not in a project">
         <button type="button" class="place-choice" data-testid="place-none" role="radio" aria-checked={compose.place === 'none'} onClick={() => choosePlace('none')}>
@@ -136,7 +131,7 @@ function Place({ state, compose, locked }: { state: State; compose: ComposeState
         {rest.length > 0 && <span class="count"> +{rest.length}</span>}
         <Caret />
       </button>
-      {open && <PlaceList state={state} compose={compose} projects={projects} anchor={button} />}
+      {open && <PlaceList compose={compose} projects={projects} anchor={button} />}
       {compose.place !== 'team' && (
         <button type="button" class="lock-toggle" data-testid="capture-lock" aria-pressed={onlyYou(compose)} aria-describedby="capture-readers"
           aria-disabled={compose.place === 'none' ? 'true' : undefined} disabled={locked} onClick={toggleOnlyMe}>

@@ -40,7 +40,7 @@ export type PersonReviewOperationV1 =
   | { readonly operation: 'review'; readonly approval_id: string; readonly command_id: string; readonly snapshot_sha256: string; readonly action: 'approve' | 'reject'; readonly routes: readonly PersonMeetingRouteV2[]; readonly owners: readonly { readonly signal_id: string; readonly owner: string }[] };
 export type PersonReviewRequestV1 = PersonReviewOperationV1 & { readonly schema_version: 1 };
 export interface PersonReviewResultsV1 {
-  reviews: { readonly reviews: readonly PersonMeetingReviewV2[]; readonly next_cursor?: string };
+  reviews: { readonly reviews: readonly PersonMeetingReviewV2[]; readonly next_cursor: string | null };
   review_open: { readonly review: PersonMeetingReviewV2; readonly snapshot_sha256: string; readonly participants: readonly string[];
     readonly items: readonly PersonMeetingReviewItemV2[]; readonly reasons: readonly PersonMeetingReviewReasonV2[];
     /** Only projects the reviewer can read. */
@@ -120,7 +120,7 @@ export function validatePersonReviewRequestV1(value: unknown): PersonReviewReque
 export function validatePersonReviewResultV1<K extends keyof PersonReviewResultsV1>(operation: K, value: unknown, joined = false): PersonReviewResultsV1[K] {
   if (typeof operation !== 'string' || !Object.hasOwn(fields, operation)) fail('Personal review response operation is invalid');
   const row = asEnumerableRecord(value, 'Personal review response');
-  const keys = { reviews: ['reviews', ...(Object.hasOwn(row, 'next_cursor') ? ['next_cursor'] : [])],
+  const keys = { reviews: ['reviews','next_cursor'],
     review_open: ['review','snapshot_sha256','participants','items','reasons','suggested_projects','records'], review: ['status','decided_on'] };
   assertExactKeys(row, keys[operation], 'Personal review response');
   const bound = operation === 'review_open' ? PERSON_REVIEW_OPEN_RESPONSE_MAX_BYTES_V1 : PERSON_REVIEW_RESPONSE_MAX_BYTES_V1;
@@ -155,7 +155,7 @@ export function validatePersonReviewResultV1<K extends keyof PersonReviewResults
   };
   if (operation === 'reviews') {
     for (const item of array(row.reviews)) review(item);
-    if (Object.hasOwn(row, 'next_cursor')) text(row.next_cursor, CURSOR_MAX_CHARACTERS);
+    if (row.next_cursor !== null) text(row.next_cursor, CURSOR_MAX_CHARACTERS);
   }
   if (operation === 'review_open') {
     review(row.review); digest(row.snapshot_sha256); records(row.records);
@@ -195,7 +195,7 @@ export function personReviewCommandV1<K extends PersonReviewOperationV1['operati
     for (let next: PersonReviewRequestV1 = body; ;) {
       const page: PersonReviewResultsV1['reviews'] = await send('reviews', next);
       for (const review of page.reviews) { reviews.delete(review.approval_id); reviews.set(review.approval_id, review); }
-      if (page.next_cursor === undefined) return { reviews: [...reviews.values()] } as unknown as PersonReviewResultsV1[K];
+      if (page.next_cursor === null) return { reviews: [...reviews.values()], next_cursor: null } as unknown as PersonReviewResultsV1[K];
       if (cursors.has(page.next_cursor)) fail('Personal review response repeats a cursor');
       cursors.add(page.next_cursor);
       next = { ...body, cursor: page.next_cursor };

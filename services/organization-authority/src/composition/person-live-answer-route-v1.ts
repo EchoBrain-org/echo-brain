@@ -1,5 +1,5 @@
 import {
-  AGENTIC_READ_SILENCE_MS_V1, AgenticAskStalledErrorV1, createAgenticAskProgressRequestV1, createAgenticAskV5, type AgenticAskAnswerWithReceiptV3,
+  AGENTIC_READ_SILENCE_MS_V1, AgenticAskStalledErrorV1, createAgenticAskV5, type AgenticAskAnswerWithReceiptV3,
   type AgenticAskProgressSinkV3, type AgenticFollowUpCarryV1, type AgenticResolutionKeptV1,
 } from '@echo-brain/organization-authority-kernel/answer-composition/agentic-ask-v1';
 import type { PersonAnswerResponseV8 } from '@echo-brain/organization-api';
@@ -15,7 +15,6 @@ import { askerOf, runPersonAskV1, scopeOf, type CreatePersonAnswerV3RouteOptions
 import { createPersonEvidenceDeskV1, type PersonEvidenceDeskExclusionsV1 } from './person-evidence-desk-v1.js';
 import { createPersonFollowUpsEvidenceSourceV1, type PersonFollowUpsSourcesV1 } from './person-follow-ups-evidence-v1.js';
 import { createRegisteredPersonLiveEvidenceDeskV2, type RegisteredPersonLiveEvidenceSourceV2 } from './person-live-evidence-desk-v2.js';
-import { everyProjectPageV1 } from './person-local-source-helpers-v1.js';
 import { observePersonLiveEvidenceV1 } from './person-live-evidence-observation-v1.js';
 import { openItemViewerV1 } from './person-open-items-v1.js';
 import { createPersonWorkspaceEvidenceSourcesV1, type PersonWorkspaceSourcesV1 } from './person-workspace-evidence-v1.js';
@@ -50,7 +49,6 @@ export async function bindPersonLiveEvidenceDeskV1(
     /** Trigger research and open items must never set it: it binds the asker's follow-ups and workspace. */
     readonly ask?: boolean;
     readonly exclude?: PersonEvidenceDeskExclusionsV1;
-    readonly places?: true;
   },
   context: AgenticAskAuditRequestContextV1,
 ) {
@@ -80,17 +78,17 @@ export async function bindPersonLiveEvidenceDeskV1(
   // On a project page Ask reads all the asker can in ECHO; only live tools keep to the project's mappings.
   const everything = input.ask === true && input.exclude === undefined && scope.kind === 'project';
   const base = createPersonEvidenceDeskV1({ access_token: input.access_token, scope, originals: options.originals, records: options.records,
-    ...(everything ? { reach: 'everything' as const } : {}), ...(input.places === true ? { places: true as const } : {}), ...(input.exclude === undefined ? {} : { exclude: input.exclude }) });
+    ...(everything ? { reach: 'everything' as const } : {}), ...(input.exclude === undefined ? {} : { exclude: input.exclude }) });
   const wide = everything ? { ...input, scope: { kind: 'global' as const } } : input;
   return createRegisteredPersonLiveEvidenceDeskV2(base, bound, followUpsFor(options, wide, context), workspaceFor(options, wide, context));
 }
 
 /** A project the asker's own list does not show goes unnamed. */
-function pageOf(options: CreatePersonLiveAnswerRouteOptionsV1, access_token: string, scope: ReturnType<typeof scopeOf>, signal?: AbortSignal) {
+function pageOf(options: CreatePersonLiveAnswerRouteOptionsV1, access_token: string, scope: ReturnType<typeof scopeOf>) {
   const projects = options.workspace?.projects;
   if (scope.kind !== 'project' || projects === undefined) return undefined;
   const project = (['active', 'archived'] as const)
-    .flatMap(status => everyProjectPageV1(paging => projects.listProjectsV2(access_token, { status, ...paging }), signal))
+    .flatMap(status => projects.listProjectsV2(access_token, { status }).items)
     .find(entry => entry.project_id === scope.project_id);
   return project === undefined ? undefined : Object.freeze({ project_name: project.name });
 }
@@ -127,7 +125,7 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
   async function run(input: Input, progress: Progress): Promise<AgenticAskAnswerWithReceiptV3>;
   async function run(input: Input, progress?: Progress) {
     // Shared by every snapshot restart, so each item is named once.
-    const streamed = progress === undefined ? undefined : { on_progress: progress.on_progress, request: createAgenticAskProgressRequestV1() };
+    const streamed = progress === undefined ? undefined : { on_progress: progress.on_progress, named: new Set<string>() };
     const scope = scopeOf(input.request);
     const sent = input.request.previous;
     // Of other threads and labels, nothing is kept beyond the prompt digest.
@@ -141,14 +139,12 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
         : await readablePreviousV1(sent, { access_token: input.access_token, check: options.previous_check, signal });
       const follow_up: AgenticFollowUpCarryV1 = { ...(resolved === undefined ? {} : { resolved }), on_resolved: kept => { resolved = kept; } };
       const carried = { ...(previous === undefined ? {} : { previous }), ...(threads === undefined ? {} : { threads }),
-        ...(input.request.labels === true ? { labels: true as const } : {}),
         ...(input.request.research_clarification === true ? { research_clarification: true as const } : {}),
         ...(input.request.research_subjects === undefined ? {} : { research_subjects: input.request.research_subjects }), follow_up };
-      const desk = await bindPersonLiveEvidenceDeskV1(options, options.live_sources ?? [], { access_token: input.access_token, scope, ask: true, signal,
-        ...(input.request.places === true ? { places: true as const } : {}) }, context);
+      const desk = await bindPersonLiveEvidenceDeskV1(options, options.live_sources ?? [], { access_token: input.access_token, scope, ask: true, signal }, context);
       const asker = askerOf(options, authorization);
       const meeting = input.request.meeting === undefined ? undefined : options.meeting_title?.(authorization, input.request.meeting);
-      const page = desk.reach === 'everything' ? pageOf(options, input.access_token, scope, signal) : undefined;
+      const page = desk.reach === 'everything' ? pageOf(options, input.access_token, scope) : undefined;
       // A briefing is read-only, so it gets no sink to save a card.
       const brief = /^(?:\/brief(?:\s|$)|(?:please\s+)?(?:catch me up|brief me)\b)/iu.test(input.request.question);
       const sink = brief ? undefined : options.follow_up_drafts?.(authorization);
@@ -162,7 +158,7 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
       };
       const ask = createAgenticAskV5(askOptions);
       if (streamed !== undefined) {
-        return ask.answerWithReceipt({ question: input.request.question, signal, request: streamed.request, on_progress: streamed.on_progress, ...carried });
+        return ask.answerWithReceipt({ question: input.request.question, signal, ...streamed, ...carried });
       }
       return ask.answer({ question: input.request.question, signal, ...carried });
     }, progress === undefined ? undefined : () => progress.on_start());

@@ -295,7 +295,7 @@ describe('second review on a list and a page', () => {
 });
 
 describe('third review: meeting wording, and nothing acts from a copy not read since', () => {
-  const meeting = (owner = MINA): OpenItemView => followUp(1, { approver: me, owner: { ...owner, match: 'name' }, state: 'unsent', sent_at: null, state_set_at: null,
+  const meeting = (owner = MINA): OpenItemView => followUp(1, { approver: me, owner: { ...owner, match: 'matched' }, state: 'unsent', sent_at: null, state_set_at: null,
     state_set_by: null, send_included: null, waits_on: 'approver', can: { set_state: false, assign: true, edit: false, send: false } });
   const sentChat = (): OpenItemView => ({ ...owned(1), state: 'open', sent_at: '2026-11-18T11:00:00.000Z', state_set_at: '2026-11-18T11:00:00.000Z', state_set_by: me,
     send_included: true, waits_on: 'owner', can: { set_state: true, assign: true, edit: true, send: false } });
@@ -373,7 +373,7 @@ describe('third review: meeting wording, and nothing acts from a copy not read s
 });
 
 describe('last review: a meeting send not read again names no one, and a gone chat follow-up offers only the way back', () => {
-  const meeting = (owner = MINA): OpenItemView => followUp(1, { approver: me, owner: { ...owner, match: 'name' }, state: 'unsent', sent_at: null, state_set_at: null,
+  const meeting = (owner = MINA): OpenItemView => followUp(1, { approver: me, owner: { ...owner, match: 'matched' }, state: 'unsent', sent_at: null, state_set_at: null,
     state_set_by: null, send_included: null, waits_on: 'approver', can: { set_state: false, assign: true, edit: false, send: false } });
   const sentChat = (): OpenItemView => ({ ...owned(1), state: 'open', sent_at: '2026-11-18T11:00:00.000Z', state_set_at: '2026-11-18T11:00:00.000Z', state_set_by: me,
     send_included: true, waits_on: 'owner', can: { set_state: true, assign: true, edit: true, send: false } });
@@ -441,7 +441,7 @@ describe('last review: a meeting send not read again names no one, and a gone ch
 });
 
 describe('final round: gone clears on a good read, a meeting send never names the remembered owner, and not_found is gone for any page', () => {
-  const meeting = (owner = MINA): OpenItemView => followUp(1, { approver: me, owner: { ...owner, match: 'name' }, state: 'unsent', sent_at: null, state_set_at: null,
+  const meeting = (owner = MINA): OpenItemView => followUp(1, { approver: me, owner: { ...owner, match: 'matched' }, state: 'unsent', sent_at: null, state_set_at: null,
     state_set_by: null, send_included: null, waits_on: 'approver', can: { set_state: false, assign: true, edit: false, send: false } });
   async function page(item: OpenItemView | null, id = item?.item_id ?? 'itm_chat-0001', kept = true) {
     const store = await startStore();

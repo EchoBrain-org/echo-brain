@@ -2,7 +2,7 @@
 // the areas it touches.
 import { vi } from 'vitest';
 import type { OpenItemView, ProjectSummary } from '../../src/shared/protocol.js';
-import { ACCOUNT, changesFor, digest, EMPTY_SUMMARY, fail, flush, Held, keysetPage, ok, rpcFor, type Handler } from './harness.js';
+import { ACCOUNT, changesFor, digest, EMPTY_SUMMARY, fail, flush, Held, listed, ok, rpcFor, type Handler } from './harness.js';
 
 export const ME: { membership_id: string; name: string; active: boolean } = { membership_id: ACCOUNT.membership_id, name: ACCOUNT.display_name, active: true };
 export const MINA = { membership_id: 'mem_00000000-0000-4000-8000-000000000011', name: 'Mina Patel', active: true };
@@ -34,14 +34,14 @@ export function chatDraft(n = 1, extra: Partial<OpenItemView> = {}): OpenItemVie
 export function followUp(n: number, extra: Partial<OpenItemView> = {}): OpenItemView {
   return {
     item_id: id(n), run_id: 'run_00000000-0000-4000-8000-000000000001', kind: 'action', decision, relation: 'needs_updating', expected: `Action ${n}`,
-    approver: MINA, owner: { ...ME, match: 'name' }, waits_on: 'owner', state: 'open', created_at: '2026-10-14T09:05:00.000Z',
+    approver: MINA, owner: { ...ME, match: 'matched' }, waits_on: 'owner', state: 'open', created_at: '2026-10-14T09:05:00.000Z',
     sent_at: at(n), state_set_at: at(n), state_set_by: MINA, owner_set_at: null, owner_set_by: null,
     send_included: true, due_on: null, can: { set_state: true, assign: true, edit: false, send: false }, reach: 'not_read', ...extra,
   };
 }
 
 export function sent(n: number, owner: Person, extra: Partial<OpenItemView> = {}): OpenItemView {
-  return followUp(n, { approver: ME, state_set_by: ME, owner: { ...owner, match: 'name' }, ...extra });
+  return followUp(n, { approver: ME, state_set_by: ME, owner: { ...owner, match: 'matched' }, ...extra });
 }
 
 export function stated(item: OpenItemView, state: OpenItemView['state'], by: Person, n: number): OpenItemView {
@@ -80,7 +80,7 @@ export const fixture: Record<string, Handler> = {
       .map(item => [item.item_id, item.state, item.owner.membership_id, item.owner_set_at, item.state_set_at, item.sent_at]);
     return changesFor(lists(), authority.seconds, { follow_ups: digest(JSON.stringify(tuples)), reviews: digest(JSON.stringify(authority.reviews)) });
   },
-  'projects.list': params => ok(keysetPage(params.status === 'archived' ? authority.archived : authority.active, params.cursor)),
+  'projects.list': params => ok(listed(params.status === 'archived' ? authority.archived : authority.active)),
   'runs': params => {
     const request = params.request as { operation: string; scope?: string; read?: string; states?: string[]; cursor?: string; item_id?: string; changed_since?: string };
     if (request.operation === 'items' && request.read === 'rows' && (request.scope === 'involved' || request.scope === 'mine')) {

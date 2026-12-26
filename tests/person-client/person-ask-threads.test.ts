@@ -158,6 +158,7 @@ describe('person ask --research-clarification', () => {
   it.each([
     ['cited choices without opt-in', offer, []],
     ['cited choices for an older follow-up client', offer, [`--previous=${JSON.stringify(PREVIOUS)}`]],
+    ['cited choices beside an Ask again, even with opt-in', offer, ['--research-clarification', `--previous=${JSON.stringify({ ...PREVIOUS, purpose: 'ask_again', question: QUESTION })}`]],
     ['uncited choices without previous even with opt-in', choices, ['--research-clarification', '--threads=[]']],
     ['an unsent thread', elsewhere([0]), ['--threads=[]', '--research-clarification']],
     ['an ordinary answer missing its placement', answered({ question: QUESTION }), ['--threads=[]', '--research-clarification']],
@@ -199,32 +200,18 @@ describe('person ask --meeting (ADR-0059)', () => {
   });
 });
 
-describe('person ask --places (ADR-0058)', () => {
-  it('sends places: true with the flag, and nothing of it without', async () => {
-    const fetch = replying(answered());
-    expect(await cli(fetch).run(['ask', `--question=${QUESTION}`, '--places'])).toBe(0);
-    expect(bodyOf(fetch.mock.calls[0]![1])).toEqual({ schema_version: 3, question: QUESTION, places: true });
-    const plain = replying(answered());
-    expect(await cli(plain).run(['ask', `--question=${QUESTION}`])).toBe(0);
-    expect(bodyOf(plain.mock.calls[0]![1])).not.toHaveProperty('places');
-  });
-});
-
-describe('person ask --labels (ADR-0057)', () => {
+describe('a conversation\'s label on person ask (ADR-0057)', () => {
   const LABELLED = [{ ...THREADS[0]!, label: 'billing migration: owns, due' }, THREADS[1]!];
   const LABEL = 'DVT gate: blocking, change';
 
-  it('sends labels: true, with the labels inside --threads and --previous as given, and prints the label it gets', async () => {
+  it('sends the labels inside --threads and --previous as given, and prints the label it gets', async () => {
     const previous = { ...PREVIOUS, label: 'DVT gate: blocking' };
     const answer = answered({ question: QUESTION, label: LABEL });
     const fetch = replying(answer);
     const run = cli(fetch);
-    expect(await run.run(['ask', `--question=${QUESTION}`, `--previous=${JSON.stringify(previous)}`, `--threads=${JSON.stringify(LABELLED)}`, '--labels'])).toBe(0);
+    expect(await run.run(['ask', `--question=${QUESTION}`, `--previous=${JSON.stringify(previous)}`, `--threads=${JSON.stringify(LABELLED)}`])).toBe(0);
     expect(lines(run.output.stdout).at(-1)).toMatchObject({ ok: true, result: answer });
-    expect(bodyOf(fetch.mock.calls[0]![1])).toEqual({ schema_version: 3, question: QUESTION, previous, threads: LABELLED, labels: true });
-    const plain = replying(answered({ question: QUESTION }));
-    expect(await cli(plain).run(['ask', `--question=${QUESTION}`, `--previous=${JSON.stringify(PREVIOUS)}`])).toBe(0);
-    expect(bodyOf(plain.mock.calls[0]![1])).not.toHaveProperty('labels');
+    expect(bodyOf(fetch.mock.calls[0]![1])).toEqual({ schema_version: 3, question: QUESTION, previous, threads: LABELLED });
   });
 
   it.each([
@@ -233,7 +220,6 @@ describe('person ask --labels (ADR-0057)', () => {
     ['a thread label out of form', [`--threads=${JSON.stringify([{ ...THREADS[0], label: ' billing ' }])}`], /^Ask threads is invalid: .*Ask thread label is invalid$/u],
     ['a previous label out of form', [`--previous=${JSON.stringify({ ...PREVIOUS, label: 'x'.repeat(81) })}`], /^Ask previous is invalid: .*Ask previous label is invalid$/u],
     ['a previous label beside an Ask again', [`--previous=${JSON.stringify({ ...PREVIOUS, purpose: 'ask_again', label: 'DVT gate' })}`], /^Ask previous is invalid: .*Ask again carries no label$/u],
-    ['--labels beside an Ask again', [`--previous=${JSON.stringify({ ...PREVIOUS, purpose: 'ask_again' })}`, '--labels'], /^Ask labels is invalid: .*Ask again reads no labels$/u],
   ] as const)('refuses %s before anything is sent, as invalid_request', async (_name, argv, error) => {
     const fetch = vi.fn<typeof globalThis.fetch>();
     const run = cli(fetch);
@@ -244,20 +230,19 @@ describe('person ask --labels (ADR-0057)', () => {
   });
 
   it.each([
-    // A label comes only to an Ask that asked for labels and carried a previous turn.
-    ['to an Ask that did not ask for labels', [`--previous=${JSON.stringify(PREVIOUS)}`, `--threads=${JSON.stringify(THREADS)}`], answered({ question: QUESTION, label: LABEL }), false],
-    ['to an Ask that asked for labels but sent no previous turn', ['--labels'], answered({ question: QUESTION, label: LABEL }), false],
-    ['to an Ask that asked for labels with a previous turn', ['--progress', `--previous=${JSON.stringify(PREVIOUS)}`, '--labels'], answered({ question: QUESTION, label: LABEL }), true],
-  ] as const)('takes a returned label %s only as the Ask asked for it', async (_name, argv, answer, fits) => {
-    const run = cli(replying(answer));
-    expect(await run.run(['ask', `--question=${QUESTION}`, ...argv])).toBe(fits ? 0 : 1);
+    ['an Ask again', [`--question=${PREVIOUS.question}`, `--previous=${JSON.stringify({ ...PREVIOUS, purpose: 'ask_again' })}`], false],
+    ['an Ask that sent no previous turn', [`--question=${QUESTION}`, `--threads=${JSON.stringify(THREADS)}`], false],
+    ['a follow-up', [`--question=${QUESTION}`, '--progress', `--previous=${JSON.stringify(PREVIOUS)}`], true],
+  ] as const)('takes a returned label to %s only as the Ask continued a conversation', async (_name, argv, fits) => {
+    const run = cli(replying(answered({ question: QUESTION, label: LABEL })));
+    expect(await run.run(['ask', ...argv])).toBe(fits ? 0 : 1);
     if (!fits) expect(lines(run.output.stderr).at(-1)).toMatchObject({ ok: false, action: 'ask', code: 'invalid_response' });
   });
 
-  it('refuses a label the Ask did not ask for with its own message', async () => {
+  it('refuses a label the Ask did not continue with its own message', async () => {
+    await expect(client(replying(answered({ question: QUESTION, label: LABEL }))).askWithLiveSources(PREVIOUS.question, undefined, undefined, { ...PREVIOUS, purpose: 'ask_again' }))
+      .rejects.toMatchObject({ code: 'invalid_response', message: 'Person Authority labelled a conversation the Ask did not continue' });
     await expect(client(replying(answered({ question: QUESTION, label: LABEL }))).askWithLiveSources(QUESTION, undefined, undefined, PREVIOUS, THREADS))
-      .rejects.toMatchObject({ code: 'invalid_response', message: 'Person Authority labelled a conversation the Ask did not ask it to' });
-    await expect(client(replying(answered({ question: QUESTION, label: LABEL }))).askWithLiveSources(QUESTION, undefined, undefined, PREVIOUS, THREADS, true))
       .resolves.toMatchObject({ label: LABEL });
   });
 });

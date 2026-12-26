@@ -30,26 +30,6 @@ export function useCaptureStatuses(ids: readonly string[], accountKey: string) {
   return rows?.key === key ? rows.values : [];
 }
 
-const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
-
-/** Older captures can hold an entire meeting recap in a single paragraph. */
-function summaryParagraphs(text: string): string[] {
-  return text.trim().split(/\n\s*\n/u).flatMap(paragraph => {
-    if (paragraph.length < 500 || paragraph.includes('\n')) return [paragraph];
-    const blocks: string[] = [];
-    let block = '';
-    for (const { segment } of sentences.segment(paragraph)) {
-      block += segment;
-      if (block.length >= 240) {
-        blocks.push(block.trim());
-        block = '';
-      }
-    }
-    if (block.trim()) blocks.push(block.trim());
-    return blocks;
-  });
-}
-
 export function MeetingActions({ state, contextId, start, text, omitBody }: { state: State; contextId: string; start: boolean; text: string; omitBody?: boolean }) {
   const [status, setStatus] = useState<CaptureTaskStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -108,7 +88,7 @@ export function MeetingActions({ state, contextId, start, text, omitBody }: { st
   </>;
   return <>
     <div class="body selectable meeting-summary" data-testid="reader-text" aria-label="Meeting summary">
-      {summaryParagraphs(text).map((paragraph, i) => <p key={i}>{paragraph}</p>)}
+      {text.trim().split(/\n\s*\n/u).map((paragraph, i) => <p key={i}>{paragraph}</p>)}
     </div>
     <section class="meeting-actions" aria-label="Meeting actions">
       <div class="actions">

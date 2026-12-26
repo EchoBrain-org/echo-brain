@@ -6,23 +6,19 @@ import { emit, launch, type Launched } from './launch.js';
 let run: Launched;
 test.afterEach(async () => { await run?.close(); });
 
-test('Back keeps the pages Home had loaded, and showing the window re-reads them once a project changed', async () => {
+test('Back keeps your projects in the sidebar, and showing the window re-reads them once a project changed', async () => {
   run = await launch('many-projects');
   const { page, app } = run;
-  await expect(page.getByTestId('sidebar-project')).toHaveCount(10);
-  await page.getByTestId('sidebar-more').click();
   await expect(page.getByTestId('sidebar-project')).toHaveCount(13);
-  await expect(page.getByTestId('sidebar-more')).toHaveCount(0);
   await page.getByTestId('sidebar-project').nth(12).click();
   await page.getByTestId('back').click();
   await expect(page.getByTestId('sidebar-project')).toHaveCount(13);
-  // Renamed elsewhere: the change check says your projects moved, and every page is read again (to tell a project Ari was
-  // added to), which fills both pages the sidebar shows: what shows is what the Authority has now; More stays gone.
+  // Renamed elsewhere: the change check says your projects moved, and they are read again (to tell a project Ari was
+  // added to), which fills the sidebar: what shows is what the Authority has now.
   writeFileSync(join(run.home, 'renamed'), '');
   await emit(app, 'echo-test:shown');
   await expect(page.getByTestId('sidebar-project')).toHaveCount(13);
   await expect(page.getByTestId('sidebar-project').first()).toContainText('Project 1, renamed');
-  await expect(page.getByTestId('sidebar-more')).toHaveCount(0);
 });
 
 test('opening ECHO again while it runs brings the window forward, as Open ECHO does', async () => {

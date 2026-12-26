@@ -8,7 +8,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type {
   AccountCommand, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskChoice, AskResearchSubject, AskProgressNotice, AskReceipt, AskScope, Audience, ConnectedTool,
   ContextContent, DocumentText, Employee, Expect, Extraction, Failure, FileHandle, HomeView, ItemRef, ListItem, ListScope, Member, OpenItemsView, OpenItemView,
-  ProjectChange, ProjectGranolaMapping, ProjectConfluenceMapping, ConfluenceSpace, GranolaFolder, NoticeTarget, ProjectJiraMapping, ProjectPage, ProjectScope, ProjectSummary, Receipt, RecordRef, Result,
+  ProjectChange, NoticeTarget, ProjectScope, ProjectSummary, ProjectToolMapping, ToolChoicesPage, Receipt, RecordRef, Result,
   RunsResults, SourceEvidence, PendingTurn, TimelineEntry, TimelineTurn, ToolAttempt, ExternalAnswerSource, UpdateState,
 } from '../shared/protocol.js';
 import { ACCOUNT_GONE, isWriteCall, MAX_COPY_CHARACTERS, MAX_REQUEST_BYTES, sameExpect, SESSION_ENDED, subjectCitation } from '../shared/protocol.js';
@@ -17,7 +17,7 @@ import { answerMarkdown, answerText, documentName, missingEarlierMessage, nothin
 import { suggestedQuestions, weekQuestion } from './bar.js';
 import {
   allOmitted, askCarries, askedSuggestions, chainsOf, CHECK_FRESH_MS, checkedOf, checkPlan, checksHiding, doorChains, earlierOf, earlierTurns, followedTurn, foundUnreadable,
-  freshChecks, freshStates, homeTurns, knownStates, labelOf, messagesThrough, otherChains, turnReadable, previousOf, recalledMessages, recallOnly, sameScope, shownInFull, showsOf, subjectAccess, threadActive, threadIds, threadsOf,
+  freshChecks, freshStates, homeTurns, knownStates, labelOf, messagesThrough, otherChains, turnReadable, previousOf, recalledMessages, recallOnly, sameScope, shownInFull, showsOf, subjectAccess, threadActive, threadsOf,
   unreadableAfter, turnGroups, UNREADABLE_ANSWER,
   type Chain, type CheckPlan, type Suggestion, type Thread, type TurnCheck, type TurnChecks,
 } from './timeline.js';
@@ -66,9 +66,9 @@ type AskHow = { readonly researchSubjects?: readonly AskResearchSubject[] } & (
   | { readonly kind: 'typed'; readonly suggested?: true; readonly question: string; readonly follows: string | null; readonly placed: boolean; readonly candidate?: true; readonly links?: readonly string[];
       /** A live source-derived question these typed words clarify, rechecked after the user's words are saved. */
       readonly selection?: { readonly question: string; readonly carried: readonly string[] } }
-  | { readonly kind: 'again' | 'everywhere'; readonly turn: string }
+  | { readonly kind: 'again'; readonly turn: string }
   /** A choice of "Which one?", model-written, for the follow-up `typed` that continued `follows`, with what its offer carried and the `links` its follow-up had. */
-  | { readonly kind: 'choice'; readonly question: string; readonly typed: string | null; readonly follows: string | null; readonly carried: readonly string[];
+  | { readonly kind: 'choice'; readonly question: string; readonly typed: string; readonly follows: string | null; readonly carried: readonly string[];
       readonly placed: boolean; readonly candidate?: true; readonly links?: readonly string[] });
 
 type TopicQuestion = Extract<AskHow, { kind: 'typed' | 'choice' }>;
@@ -250,8 +250,8 @@ export interface ToolManageSheet {
  */
 interface Finding {
   query: string;
-  /** People the directory found for the name (`query`, as sent), or its first people. */
-  directory: { seq: number; query: string; items: readonly Member[]; next: string | null; loading: boolean; failure?: Failure } | null;
+  /** People the directory found for the name (`query`, as sent), or everyone in it. */
+  directory: { seq: number; query: string; items: readonly Member[]; loading: boolean; failure?: Failure } | null;
   menu: string | null;
   confirm: { action: 'lead' | 'member' | 'remove'; person: Member } | null;
   /**
@@ -385,8 +385,7 @@ interface ListState {
 interface RosterState {
   projectId: string;
   seq: number;
-  items: Member[];
-  next: string | null;
+  items: readonly Member[];
   loading: boolean;
   failure?: Failure;
 }
@@ -411,28 +410,23 @@ export interface ChangeState {
   confirmDismiss: boolean;
 }
 
-/** Shared load/save state; an unconfirmed write must be reloaded before editing. */
-interface ProjectToolSetting<Value> {
+/** What the project reads from one tool, and a lead's change to it. An unconfirmed write must be reloaded before editing. */
+interface ProjectToolSetting {
   seq: number;
   status: 'loading' | 'ready' | 'saving' | 'failed';
-  value?: Value;
+  value?: ProjectToolMapping;
   failure?: Failure;
   writeFailed?: boolean;
-}
-interface ProjectJiraSetting extends ProjectToolSetting<ProjectJiraMapping> { key: string }
-interface ProjectContainerSetting<Value> extends ProjectToolSetting<Value> {
-  spaces: readonly (ConfluenceSpace | GranolaFolder)[];
-  next: string | null;
+  /** What Save writes: the ids ticked, or the one key typed. */
   selected: readonly string[];
   /** A lead's own spaces or folders to pick from: read once the mapping is, and the tool is connected. */
+  choices: ToolChoicesPage['items'];
+  next: string | null;
   catalog: 'idle' | 'loading' | 'read';
   loadingMore?: boolean;
-  /** The lead-only space catalog failed; the shared project mapping is still readable. */
+  /** The lead-only choices failed; the shared project mapping is still readable. */
   pickerFailure?: Failure;
 }
-
-type ProjectConfluenceSetting = ProjectContainerSetting<ProjectConfluenceMapping>;
-type ProjectGranolaSetting = ProjectContainerSetting<ProjectGranolaMapping>;
 
 /**
  * A project's Tools: your connection to each tool a project can read, and
@@ -450,22 +444,18 @@ interface ProjectToolsState {
   saving: boolean;
 }
 
-/** What the project on screen reads from its tools: undefined until read, or when the read failed. */
-export interface ProjectReads {
+/** What a project reads from each tool, by the key or id it is set by: undefined until read, or when the read failed. */
+type ToolReads = { readonly [Tool in MappingTool]?: readonly string[] };
+
+export interface ProjectReads extends ToolReads {
   /** This opening: replies from earlier visits cannot replace it. */
   seq: number;
   project_id: string;
   /** The organization has a tool a project can read. */
   available?: boolean;
-  jira?: string | null;
-  confluence?: number | null;
-  granola?: number | null;
 }
 
-export interface ProjectSettingsState {
-  jira?: ProjectJiraSetting;
-  confluence?: ProjectConfluenceSetting;
-  granola?: ProjectGranolaSetting;
+export interface ProjectSettingsState extends Partial<Record<MappingTool, ProjectToolSetting>> {
   tools?: ProjectToolsState;
   project: ProjectSummary;
   menu: boolean;
@@ -488,8 +478,8 @@ export interface State {
   status: AppStatus | null;
   booting: boolean;
   route: Route;
-  projects: { items: ProjectSummary[]; next: string | null; loading: boolean; failure?: Failure };
-  archivedProjects: { items: ProjectSummary[]; next: string | null; loading: boolean; failure?: Failure };
+  projects: { items: readonly ProjectSummary[]; loading: boolean; failure?: Failure };
+  archivedProjects: { items: readonly ProjectSummary[]; loading: boolean; failure?: Failure };
   list: ListState | null;
   roster: RosterState | null;
   reader: ReaderState | null;
@@ -577,21 +567,15 @@ export interface AltitudeState {
   reads: Readonly<Record<string, ProjectRead>>;
   /** What live reads brought of the follow-ups shown, by item (B1). */
   live: LiveParts;
-  /** Every page of your projects, read for Home when the sidebar shows only its first pages; null until then. */
-  list: ProjectSummary[] | null;
   /** My projects groups its rows by health: false on first open until its reads came in, or SETTLE_MS passed. */
   settled: boolean;
   reading: boolean;
-  listFailure: Failure | null;
-  /** Your projects moved out of Home's sight: `list` is still what Home shows, and the next load reads every page again. */
-  listStale: boolean;
 }
 
 const SIDEBAR_OPEN = 'echo.sidebarOpen';
 
 function emptyAltitude(): AltitudeState {
-  return { level: 'projects', category: null, project_id: null, membership_id: null, name: null, reads: {}, live: {}, list: null, settled: false, reading: false,
-    listFailure: null, listStale: false };
+  return { level: 'projects', category: null, project_id: null, membership_id: null, name: null, reads: {}, live: {}, settled: false, reading: false };
 }
 
 function rememberedSidebar(): boolean {
@@ -599,8 +583,8 @@ function rememberedSidebar(): boolean {
 }
 
 let state: State = {
-  status: null, booting: true, route: { page: 'home' }, projects: { items: [], next: null, loading: false },
-  archivedProjects: { items: [], next: null, loading: false }, list: null, roster: null, reader: null, recordedMeetings: new Set(), change: null, projectSettings: null,
+  status: null, booting: true, route: { page: 'home' }, projects: { items: [], loading: false },
+  archivedProjects: { items: [], loading: false }, list: null, roster: null, reader: null, recordedMeetings: new Set(), change: null, projectSettings: null,
   barScope: { kind: 'global' }, barText: '', ask: null, timeline: { loading: false, entries: [], turns: [], checks: {} }, sources: null, compose: null, toast: null, toastShown: 0,
   concealed: false, signin: { phase: 'idle', form: false }, sheet: null, startFailed: false, sidebarOpen: rememberedSidebar(), organization: null, tools: null,
   employeeWrite: null, home: null, decision: null, followUps: null, impactLine: null, projectLine: null, projectReads: null, news: new Set(), visit: null,
@@ -820,12 +804,11 @@ function forgetAccount(): void {
   altitudeToken += 1;
   altitudeLoading = null;
   altitudeOwed = false;
-  listToken += 1;
   if (settleTimer !== null) { clearTimeout(settleTimer); settleTimer = null; }
   projectsKnown = false;
   emptyBar();
   set({ route: { page: 'home' }, list: null, roster: null, reader: null, ask: null, sources: null, sheet: null, toast: null,
-    barScope: { kind: 'global' }, projects: { items: [], next: null, loading: false }, archivedProjects: { items: [], next: null, loading: false },
+    barScope: { kind: 'global' }, projects: { items: [], loading: false }, archivedProjects: { items: [], loading: false },
     projectSettings: null, organization: null, tools: null, employeeWrite: null, home: null, decision: null, followUps: null, impactLine: null,
     projectLine: null, projectReads: null, news: new Set(), visit: null, altitude: emptyAltitude() });
   forgetSeen();
@@ -1201,10 +1184,10 @@ function appendPage<T>(shown: readonly T[], page: readonly T[], key: (row: T) =>
   return [...shown, ...page.filter(row => !seen.has(key(row)))];
 }
 
-export function loadProjects(more = false): Promise<void> { return loadProjectList('active', more); }
+export function loadProjects(): Promise<void> { return loadProjectList('active'); }
 
 /** Archived projects live in their own list: they can be opened, but never picked for new material. */
-export function loadArchivedProjects(more = false): Promise<void> { return loadProjectList('archived', more); }
+export function loadArchivedProjects(): Promise<void> { return loadProjectList('archived'); }
 
 type ListStatus = 'active' | 'archived';
 const LIST_KEY = { active: 'projects', archived: 'archivedProjects' } as const;
@@ -1215,65 +1198,37 @@ const LIST_KEY = { active: 'projects', archived: 'archivedProjects' } as const;
  * older than the change.
  */
 let projectsEdition = 0;
-/** A foreground refresh that found a page on its way: it runs once that page is in. */
+/** A foreground refresh that found a read on its way: it runs once that read is in. */
 const refreshOwed = new Set<ListStatus>();
 /** Foreground refreshes on their way: a second foreground does not start another. */
 const refreshing = new Set<ListStatus>();
 
 function listChanged(): void { projectsEdition += 1; }
 
-function laidOver(list: ProjectSummary[], rows: readonly ProjectSummary[]): ProjectSummary[] {
-  const read = new Map(rows.map(row => [row.project_id, row]));
-  return list.map(item => read.get(item.project_id) ?? item);
-}
-
-/** One of the sidebar's lists, shown; `read`, the rows of it just read, none older than a change made here. */
-function showList(status: ListStatus, list: State['projects'], read: readonly ProjectSummary[] = []): void {
+function showList(status: ListStatus, list: State['projects']): void {
   set(status === 'active' ? { projects: list } : { archivedProjects: list });
   // Your projects, read: Home reads what it has not read of them yet.
   if (status === 'active' && !list.loading && !list.failure) {
     projectsKnown = true;
-    if (list.next === null) {
-      // The sidebar holds every project now: Home's own copy of the pages, and any failure reading them, no longer count.
-      if (state.altitude.list !== null || state.altitude.listFailure !== null) {
-        listToken += 1;
-        set({ altitude: { ...state.altitude, list: null, listFailure: null, listStale: false } });
-      }
-    } else if (state.route.page !== 'home') {
-      // Out of sight, Home keeps showing its copy of the pages, and reads them all again on its next load. A read already on
-      // its way may predate the change, so it no longer counts, whether or not Home has a copy yet. The rows just read take
-      // their projects' places in it, so Only me's tiles find a project renamed elsewhere by its new name.
-      listToken += 1;
-      if (state.altitude.list !== null) set({ altitude: { ...state.altitude, list: laidOver(state.altitude.list, read), listStale: true } });
-    }
-    if (state.route.page === 'home') {
-      // More pages than the sidebar shows: Home reads them all again, so a project gone from (or new to) a later page counts.
-      if (list.next !== null) void readAltitudeList();
-      else if (followFocus() || list.items.some(project => !state.altitude.reads[project.project_id])) void loadAltitude(false);
-    }
+    if (state.route.page === 'home' && (followFocus() || list.items.some(project => !state.altitude.reads[project.project_id]))) void loadAltitude(false);
   }
 }
 
-async function loadProjectList(status: ListStatus, more: boolean): Promise<void> {
+async function loadProjectList(status: ListStatus): Promise<void> {
   const key = LIST_KEY[status];
   const account = expect();
-  if (!account || (more && !state[key].next)) return;
-  const cursor = more ? state[key].next ?? undefined : undefined;
+  if (!account) return;
   showList(status, { ...state[key], loading: true, failure: undefined });
   const edition = projectsEdition;
-  const result = await rpc('projects.list', { expect: account, status, ...(cursor ? { cursor } : {}) });
-  if (!sameAccount(account)) return;
-  if (!result.ok) {
-    accountLost(result.failure);
-    showList(status, { ...state[key], loading: false, failure: result.failure });
-    refreshIfOwed(status);
-    return;
-  }
-  if (status === 'active' && rolesChanged(result.value.items)) emptyBar();
-  const items = appendPage(more ? state[key].items : [], result.value.items, project => project.project_id);
-  // A page read before a change made here is older than it: Home's copy keeps what the change made of it.
-  showList(status, { items, next: result.value.next_cursor, loading: false }, edition === projectsEdition ? result.value.items : []);
-  listChanged();
+  const result = await readProjectList(account, status);
+  if (result === null) return;
+  if (result.ok) {
+    // Older than a change made here meanwhile: read again.
+    if (edition !== projectsEdition) refreshOwed.add(status);
+    if (status === 'active' && rolesChanged(result.value)) emptyBar();
+    showList(status, { items: result.value, loading: false });
+    listChanged();
+  } else showList(status, { ...state[key], loading: false, failure: result.failure });
   refreshIfOwed(status);
 }
 
@@ -1283,69 +1238,47 @@ function refreshIfOwed(status: ListStatus): void {
   if (refreshOwed.delete(status)) void (status === 'active' ? refreshSidebar() : refreshProjectList('archived'));
 }
 
-/** Pages of your projects of one status, from the first, each with the cursor after it: until they hold `enough` rows, or all. */
-async function readProjectPages(account: Expect, status: ListStatus, enough: number, current: () => boolean = () => true)
-  : Promise<{ ok: true; pages: ProjectPage[] } | { ok: false; failure: Failure } | null> {
-  const pages: ProjectPage[] = [];
-  for (let cursor: string | null = null, rows = 0; ;) {
-    const result: Result<ProjectPage> = await rpc('projects.list', { expect: account, status, ...(cursor === null ? {} : { cursor }) });
-    if (!sameAccount(account)) return null;
-    if (!result.ok) { accountLost(result.failure); return { ok: false, failure: result.failure }; }
-    pages.push(result.value);
-    rows += result.value.items.length;
-    cursor = result.value.next_cursor;
-    if (cursor === null || rows >= enough || !current()) return { ok: true, pages };
-  }
+async function readProjectList(account: Expect, status: ListStatus): Promise<Result<readonly ProjectSummary[]> | null> {
+  const result = await rpc('projects.list', { expect: account, status });
+  if (!sameAccount(account)) return null;
+  if (!result.ok) accountLost(result.failure);
+  return result;
 }
 
-/**
- * A list read again from its first page, shown as far as it showed (`shown` rows, a page at least), More going on from the
- * last page shown: not over a page on its way (More, Try again), after which it is read again; at sign-in (`first`), over its
- * loading.
- */
-function showProjectList(status: ListStatus, pages: readonly ProjectPage[], shown: number, first = false): boolean {
+/** A list read again, shown: not over a read on its way (Try again), after which it is read again; at sign-in (`first`), over its loading. */
+function showProjectList(status: ListStatus, items: readonly ProjectSummary[], first = false): boolean {
   if (!first && state[LIST_KEY[status]].loading) { refreshOwed.add(status); return false; }
-  let items: ProjectSummary[] = [];
-  let next: string | null = null;
-  for (const page of pages) {
-    items = appendPage(items, page.items, project => project.project_id);
-    next = page.next_cursor;
-    if (items.length >= shown) break;
-  }
   if (status === 'active' && rolesChanged(items)) emptyBar();
-  // Every page read, past the ones shown: the change check reads them all.
-  showList(status, { items, next, loading: false }, pages.flatMap(page => page.items));
+  showList(status, { items, loading: false });
   return true;
 }
 
 /**
- * Every page of your active and archived projects, side by side: what the
- * change check tells adds from, which also feeds the sidebar as many pages as
- * it shows, so the same audited pages are not read twice (at sign-in, `first`,
- * the sidebar says it is loading, and a list that could not be read says so,
- * with Try again). A change made here meanwhile has the sidebar read what it
- * shows again. Read again (not at sign-in), the open project then follows its
- * row. Null when a page could not be read.
+ * Your active and archived projects, side by side: what the change check
+ * tells adds from, which also feeds the sidebar, so the same audited lists are
+ * not read twice (at sign-in, `first`, the sidebar says it is loading, and a
+ * list that could not be read says so, with Try again). A change made here
+ * meanwhile has the sidebar read them again. Read again (not at sign-in), the
+ * open project then follows its row. Null when a list could not be read.
  */
 async function readProjects(first: boolean): Promise<ReadonlyMap<string, ProjectSummary> | null> {
   const account = expect();
   if (!account) return null;
   const statuses = ['active', 'archived'] as const;
-  if (first) set({ projects: { items: [], next: null, loading: true }, archivedProjects: { items: [], next: null, loading: true } });
+  if (first) set({ projects: { items: [], loading: true }, archivedProjects: { items: [], loading: true } });
   const edition = projectsEdition;
-  const reads = await Promise.all(statuses.map(status => readProjectPages(account, status, Number.POSITIVE_INFINITY)));
+  const reads = await Promise.all(statuses.map(status => readProjectList(account, status)));
   if (!sameAccount(account)) return null;
   statuses.forEach((status, index) => {
     const read = reads[index];
-    const key = LIST_KEY[status];
-    if (!read?.ok) { if (first && read) showList(status, { ...state[key], loading: false, failure: read.failure }); }
+    if (!read?.ok) { if (first && read) showList(status, { ...state[LIST_KEY[status]], loading: false, failure: read.failure }); }
     else if (edition !== projectsEdition && !first) void refreshProjectList(status);
-    else showProjectList(status, read.pages, first ? 0 : state[key].items.length, first);
+    else showProjectList(status, read.value, first);
   });
   if (first) listChanged();
   if (!reads.every(read => read?.ok)) return null;
-  if (!first) await followOpenProject();
-  return new Map(reads.flatMap(read => (read?.ok ? read.pages.flatMap(page => page.items.map(project => [project.project_id, project] as const)) : [])));
+  if (!first) followOpenProject();
+  return new Map(reads.flatMap(read => (read?.ok ? read.value.map(project => [project.project_id, project] as const) : [])));
 }
 
 function rolesChanged(fresh: readonly ProjectSummary[]): boolean {
@@ -1378,14 +1311,13 @@ export function openHome(): void {
 }
 
 /**
- * The sidebar's lists read again, quietly, side by side, over as many pages
- * as each shows; then the open project's header follows its row: on a return
- * with no change check to say whether projects moved, and after a page that
- * waited a refresh.
+ * The sidebar's lists read again, quietly, side by side; then the open
+ * project's header follows its row: on a return with no change check to say
+ * whether projects moved, and after a read that waited a refresh.
  */
 async function refreshSidebar(): Promise<void> {
   const read = await Promise.all([refreshProjectList('active'), refreshProjectList('archived')]);
-  if (read.every(Boolean)) await followOpenProject();
+  if (read.every(Boolean)) followOpenProject();
 }
 
 /** A project read on its own that you cannot open: it is gone, or you are no longer in it. */
@@ -1394,22 +1326,14 @@ const PROJECT_GONE = ['not_found', 'unauthorized', 'forbidden'];
 /**
  * The project on screen, after the sidebar was read again: its header (name,
  * role, status) from its row; a new role for you in it is a change of access,
- * so the bar's text goes. Not in the lists read, it is read on its own, unless
- * they were read to their end; a project you can no longer open sends you
- * Home, saying so (R3).
+ * so the bar's text goes. A project in neither list is one you can no longer
+ * open: it sends you Home, saying so.
  */
-async function followOpenProject(): Promise<void> {
-  const account = expect();
-  const opened = state.route.page === 'project' ? state.route.project.project_id : null;
-  if (!account || opened === null) return;
-  let row = [...state.projects.items, ...state.archivedProjects.items].find(project => project.project_id === opened);
-  if (!row && (state.projects.next !== null || state.archivedProjects.next !== null)) {
-    const result = await rpc('projects.read', { expect: account, project_id: opened });
-    if (!sameAccount(account) || (!result.ok && !PROJECT_GONE.includes(result.failure.code))) return;
-    row = result.ok ? result.value : undefined;
-  }
-  const now = state.route.page === 'project' && state.route.project.project_id === opened ? state.route.project : null;
-  if (!now) return;
+function followOpenProject(): void {
+  const now = state.route.page === 'project' ? state.route.project : null;
+  if (!expect() || !now) return;
+  const opened = now.project_id;
+  const row = [...state.projects.items, ...state.archivedProjects.items].find(project => project.project_id === opened);
   if (!row) {
     // Its settings go with it, unless a change to it waits on the Authority's answer.
     if (state.projectSettings?.project.project_id === opened && !projectSettingsBlocked()) set({ projectSettings: null });
@@ -1423,12 +1347,11 @@ async function followOpenProject(): Promise<void> {
 }
 
 /**
- * A list read again, quietly, over as many pages as it shows: what shows is
- * then what the Authority has now, in its order (creation time, newest first,
- * then project ID), with More going on from the last row read. A page on its
- * way (More, Try again) is waited for; a change made meanwhile, here or by a
- * page landing, makes it read again over the changed list. A read that fails
- * leaves what is shown: the next page read says when access is gone.
+ * A list read again, quietly: what shows is then what the Authority has now, in
+ * its order (creation time, newest first, then project ID). A read on its way
+ * (Try again) is waited for; a change made meanwhile makes it read again over
+ * the changed list. A read that fails leaves what is shown: the next one says
+ * when access is gone.
  */
 async function refreshProjectList(status: ListStatus): Promise<boolean> {
   const key = LIST_KEY[status];
@@ -1438,14 +1361,13 @@ async function refreshProjectList(status: ListStatus): Promise<boolean> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const account = expect();
       if (!account) return false;
-      // Nothing shown yet: the page on its way is as fresh as a refresh.
+      // Nothing shown yet: the read on its way is as fresh as a refresh.
       if (state[key].loading) { if (state[key].items.length > 0) refreshOwed.add(status); return false; }
       const edition = projectsEdition;
-      const shown = state[key].items.length;
-      const read = await readProjectPages(account, status, shown);
+      const read = await readProjectList(account, status);
       if (!read?.ok) return false;
       if (edition !== projectsEdition) continue;
-      return showProjectList(status, read.pages, shown);
+      return showProjectList(status, read.value);
     }
     return false;
   } finally {
@@ -1483,7 +1405,7 @@ async function loadProjectReads(project_id: string): Promise<void> {
   if (!account) return;
   const mine = ++seq;
   set({ projectReads: { project_id, seq: mine } });
-  const settle = <Key extends 'available' | 'jira' | 'confluence' | 'granola'>(key: Key, value: ProjectReads[Key]) => {
+  const settle = <Key extends 'available' | MappingTool>(key: Key, value: ProjectReads[Key]) => {
     const current = state.projectReads;
     // Save may already have confirmed this field while the initial read waited.
     if (current?.seq === mine && current[key] === undefined &&
@@ -1494,12 +1416,8 @@ async function loadProjectReads(project_id: string): Promise<void> {
   await Promise.all([
     rpc('account.tools', { expect: account })
       .then(result => { if (result.ok) settle('available', projectToolsAvailable(result.value.tools)); }),
-    rpc('projects.jiraRead', { expect: account, project_id })
-      .then(result => { if (result.ok) settle('jira', jiraMapping.reads(result.value)); }),
-    rpc('projects.confluenceRead', { expect: account, project_id })
-      .then(result => { if (result.ok) settle('confluence', confluenceMapping.reads(result.value)); }),
-    rpc('projects.granolaRead', { expect: account, project_id })
-      .then(result => { if (result.ok) settle('granola', granolaMapping.reads(result.value)); }),
+    ...PROJECT_MAPPING_TOOLS.map(tool => rpc('projects.toolRead', { expect: account, project_id, tool_id: tool })
+      .then(result => { if (result.ok) settle(tool, readsOf(result.value)); })),
   ]);
 }
 
@@ -1810,14 +1728,12 @@ function sameList(a: ListScope, b: ListScope): boolean {
   return a.kind === b.kind && (a.kind === 'only-me' || (b.kind === 'project' && a.project_id === b.project_id));
 }
 
-async function loadRoster(projectId: string, more = false): Promise<void> {
+async function loadRoster(projectId: string): Promise<void> {
   const account = expect();
-  const roster = state.roster?.projectId === projectId ? state.roster : null;
-  if (!account || (more && !roster?.next)) return;
-  const cursor = more ? roster?.next ?? undefined : undefined;
+  if (!account) return;
   const mine = ++seq;
-  set({ roster: { projectId, seq: mine, items: more ? roster!.items : roster?.items ?? [], next: roster?.next ?? null, loading: true } });
-  const result = await rpc('projects.members', { expect: account, project_id: projectId, ...(cursor ? { cursor } : {}) });
+  set({ roster: { projectId, seq: mine, items: state.roster?.projectId === projectId ? state.roster.items : [], loading: true } });
+  const result = await rpc('projects.members', { expect: account, project_id: projectId });
   const current = state.roster;
   if (current?.projectId !== projectId || current.seq !== mine) return;
   if (!result.ok) {
@@ -1825,12 +1741,7 @@ async function loadRoster(projectId: string, more = false): Promise<void> {
     accountLost(result.failure);
     return;
   }
-  const items = appendPage(more ? current.items : [], result.value.items, person => person.membership_id);
-  set({ roster: { projectId, seq: mine, items, next: result.value.next_cursor, loading: false } });
-}
-
-export function moreMembers(): void {
-  if (state.roster) void loadRoster(state.roster.projectId, true);
+  set({ roster: { projectId, seq: mine, items: result.value, loading: false } });
 }
 
 export function meetingRecorded(contextId: string): void {
@@ -2152,8 +2063,6 @@ export function closeProjectSettings(): void {
 
 export const PROJECT_MAPPING_TOOLS = ['jira', 'confluence', 'granola'] as const;
 export type MappingTool = typeof PROJECT_MAPPING_TOOLS[number];
-type MappingSetting<Tool extends MappingTool> = NonNullable<ProjectSettingsState[Tool]>;
-type MappingValue<Tool extends MappingTool> = NonNullable<MappingSetting<Tool>['value']>;
 /** Tools closes: a connection still waiting on the browser is cancelled, so a late approval binds nothing. */
 function clearProjectMappings(settings: ProjectSettingsState, account: Expect | null = expect()): ProjectSettingsState {
   cancelWaitingConnection(settings.tools?.connect, account);
@@ -2162,67 +2071,19 @@ function clearProjectMappings(settings: ProjectSettingsState, account: Expect | 
   delete cleared.tools;
   return cleared;
 }
-interface MappingAdapter<Tool extends MappingTool> {
-  reads(value: MappingValue<Tool>): ProjectReads[Tool];
-  readonly tool: Tool;
-  initial(seq: number): MappingSetting<Tool>;
-  read(account: Expect, project_id: string): Promise<Result<MappingValue<Tool>>>;
-  write(account: Expect, project_id: string, setting: MappingSetting<Tool>, remove: boolean, request_id: string): Promise<Result<MappingValue<Tool>>>;
-  accepted(setting: MappingSetting<Tool>, value: MappingValue<Tool>): MappingSetting<Tool>;
-  change(setting: MappingSetting<Tool>, value: MappingValue<Tool>): ToolChange;
-}
 
-const jiraMapping: MappingAdapter<'jira'> = {
-  reads: value => value.mapping?.project_key ?? null,
-  tool: 'jira', initial: seq => ({ seq, status: 'loading', key: '' }),
-  read: (expect, project_id) => rpc('projects.jiraRead', { expect, project_id }),
-  write: (expect, project_id, setting, remove, request_id) => rpc('projects.jiraSet', { expect, project_id, request_id,
-    expected_revision: setting.value!.revision, jira_project: remove ? null : setting.key.trim() }),
-  accepted: (setting, value) => ({ seq: setting.seq, status: 'ready', key: value.mapping?.project_key ?? '', value }),
-  change: (setting, value) => {
-    const key = setting.key.trim();
-    const current = value.mapping?.project_key ?? null;
-    if (key === '') return current ? 'remove' : null;
-    if (key === current) return null;
-    return /^[A-Z][A-Z0-9_]{0,63}$/.test(key) ? 'set' : 'invalid';
-  },
-};
-/** The tools a lead picks a project's containers from: Confluence spaces, Granola folders. */
-type PickTool = Exclude<MappingTool, 'jira'>;
-/** A picked-containers setting: the ids it reads, and how it is read and written. */
-function pickMapping<Tool extends PickTool>(tool: Tool, picked: (value: MappingValue<Tool>) => readonly string[] | undefined,
-  read: MappingAdapter<Tool>['read'],
-  write: (expect: Expect, project_id: string, request_id: string, expected_revision: string | null, ids: readonly string[] | null) => Promise<Result<MappingValue<Tool>>>): MappingAdapter<Tool> {
-  return {
-    reads: value => picked(value)?.length ?? null,
-    tool, initial: seq => ({ seq, status: 'loading', spaces: [], next: null, selected: [], catalog: 'idle' }),
-    read,
-    write: (expect, project_id, setting, remove, request_id) => write(expect, project_id, request_id, setting.value!.revision, remove ? null : setting.selected),
-    accepted: (setting, value) => ({ ...setting, status: 'ready', value, selected: picked(value) ?? [] }),
-    change: (setting, value) => {
-      const current = picked(value) ?? [];
-      if (current.length === setting.selected.length && current.every(id => setting.selected.includes(id))) return null;
-      if (setting.selected.length === 0) return current.length > 0 ? 'remove' : null;
-      return setting.pickerFailure === undefined ? 'set' : 'invalid';
-    },
-  };
-}
-const confluenceMapping = pickMapping('confluence', value => value.mapping?.space_ids,
-  (expect, project_id) => rpc('projects.confluenceRead', { expect, project_id }),
-  (expect, project_id, request_id, expected_revision, space_ids) => rpc('projects.confluenceSet', { expect, project_id, request_id, expected_revision, space_ids }));
-const granolaMapping = pickMapping('granola', value => value.mapping?.folder_ids,
-  (expect, project_id) => rpc('projects.granolaRead', { expect, project_id }),
-  (expect, project_id, request_id, expected_revision, folder_ids) => rpc('projects.granolaSet', { expect, project_id, request_id, expected_revision, folder_ids }));
-const MAPPINGS: { readonly [Tool in MappingTool]: MappingAdapter<Tool> } = { jira: jiraMapping, confluence: confluenceMapping, granola: granolaMapping };
+const newToolSetting = (): ProjectToolSetting => ({ seq: ++seq, status: 'loading', selected: [], choices: [], next: null, catalog: 'idle' });
+const readsOf = (value: ProjectToolMapping): readonly string[] => value.containers.map(container => container.key ?? container.id);
+const acceptedTool = (setting: ProjectToolSetting, value: ProjectToolMapping): ProjectToolSetting =>
+  ({ ...setting, status: 'ready', value, selected: readsOf(value), failure: undefined });
 
 /** Every reply belongs to this account and this opening of the project sheet. */
-function mappingAt<Tool extends MappingTool>(tool: Tool, account: Expect, opening: number) {
+function mappingAt(tool: MappingTool, account: Expect, opening: number) {
   const settings = state.projectSettings;
   const setting = settings?.[tool];
-  return settings && setting?.seq === opening && sameAccount(account)
-    ? { settings, setting: setting as MappingSetting<Tool> } : undefined;
+  return settings && setting?.seq === opening && sameAccount(account) ? { settings, setting } : undefined;
 }
-function setMapping<Tool extends MappingTool>(settings: ProjectSettingsState, tool: Tool, setting: MappingSetting<Tool>): void {
+function setMapping(settings: ProjectSettingsState, tool: MappingTool, setting: ProjectToolSetting): void {
   set({ projectSettings: { ...settings, [tool]: setting } });
 }
 function setProjectTools(settings: ProjectSettingsState, patch: Partial<ProjectToolsState>): void {
@@ -2254,16 +2115,12 @@ export function openProjectTools(project: ProjectSummary): void {
   const account = expect();
   if (!account || state.concealed || sheetShown() || (state.compose && !state.compose.hidden) || projectSettingsBlocked()) return;
   const tools: ProjectToolsState = { seq: ++seq, items: null, saving: false };
-  const jira = jiraMapping.initial(++seq);
-  const confluence = confluenceMapping.initial(++seq);
-  const granola = granolaMapping.initial(++seq);
+  const mappings: Record<MappingTool, ProjectToolSetting> = { jira: newToolSetting(), confluence: newToolSetting(), granola: newToolSetting() };
   set({ projectSettings: {
-    project, menu: false, menuOrigin: state.projectSettings?.menuOrigin ?? 'header', rename: null, confirm: null, write: null, tools, jira, confluence, granola,
+    project, menu: false, menuOrigin: state.projectSettings?.menuOrigin ?? 'header', rename: null, confirm: null, write: null, tools, ...mappings,
   } });
   void loadProjectToolList(account, tools.seq);
-  void readProjectMapping(jiraMapping, account, project.project_id, jira.seq);
-  void readProjectMapping(confluenceMapping, account, project.project_id, confluence.seq);
-  void readProjectMapping(granolaMapping, account, project.project_id, granola.seq);
+  for (const tool of PROJECT_MAPPING_TOOLS) void readProjectMapping(tool, account, project.project_id, mappings[tool].seq);
 }
 
 async function loadProjectToolList(account: Expect, opening: number): Promise<void> {
@@ -2273,55 +2130,59 @@ async function loadProjectToolList(account: Expect, opening: number): Promise<vo
   setProjectTools(settings, result.ok ? { items: result.value.tools, failure: undefined } : { failure: result.failure });
   if (!result.ok) accountLost(result.failure);
   // Read or not, the spaces and folders can be read now: without your connections the Authority checks on save.
-  void readPicks(account, 'confluence');
-  void readPicks(account, 'granola');
+  readChoices(account);
 }
 
-async function readProjectMapping<Tool extends MappingTool>(adapter: MappingAdapter<Tool>, account: Expect, project_id: string, opening: number): Promise<void> {
-  const result = await adapter.read(account, project_id);
-  const current = mappingAt(adapter.tool, account, opening);
+async function readProjectMapping(tool: MappingTool, account: Expect, project_id: string, opening: number): Promise<void> {
+  const result = await rpc('projects.toolRead', { expect: account, project_id, tool_id: tool });
+  const current = mappingAt(tool, account, opening);
   if (!current) return;
-  setMapping(current.settings, adapter.tool, result.ok ? adapter.accepted(current.setting, result.value)
-    : { ...current.setting, status: 'failed' as const, failure: result.failure });
+  setMapping(current.settings, tool, result.ok ? acceptedTool(current.setting, result.value)
+    : { ...current.setting, status: 'failed', failure: result.failure });
   if (!result.ok) { accountLost(result.failure); return; }
   // The line above the feed says what was read, even after a save it could not confirm.
-  if (state.projectReads?.project_id === project_id) set({ projectReads: { ...state.projectReads, [adapter.tool]: adapter.reads(result.value) } });
-  if (adapter.tool !== 'jira') void readPicks(account, adapter.tool);
+  if (state.projectReads?.project_id === project_id) set({ projectReads: { ...state.projectReads, [tool]: readsOf(result.value) } });
+  void readToolChoices(account, tool);
 }
 
-/** A lead picks from their own spaces or folders: read once the mapping is, and once the tool is connected. */
-async function readPicks(account: Expect, tool: PickTool): Promise<void> {
+function readChoices(account: Expect): void {
+  for (const tool of PROJECT_MAPPING_TOOLS) void readToolChoices(account, tool);
+}
+
+/** A lead picks from their own spaces or folders: read once the mapping is, and once the tool is connected. Jira's project is typed. */
+async function readToolChoices(account: Expect, tool: MappingTool): Promise<void> {
   const settings = state.projectSettings;
   const setting = settings?.[tool];
-  if (!settings?.tools || !setting || settings.project.role !== 'lead' || setting.status !== 'ready' || setting.catalog !== 'idle') return;
+  if (tool === 'jira' || !settings?.tools || !setting || settings.project.role !== 'lead' || setting.status !== 'ready' || setting.catalog !== 'idle') return;
   if (settings.tools.items === null && settings.tools.failure === undefined) return;
   if (!projectToolUsable(settings, tool)) return;
   setMapping(settings, tool, { ...setting, catalog: 'loading', pickerFailure: undefined });
-  const spaces = await rpc(tool === 'granola' ? 'projects.granolaFolders' : 'projects.confluenceSpaces', { expect: account });
+  const page = await rpc('projects.toolChoices', { expect: account, tool_id: tool });
   const current = mappingAt(tool, account, setting.seq);
   if (!current) return;
-  setMapping(current.settings, tool, spaces.ok
-    ? { ...current.setting, catalog: 'read', spaces: spaces.value.items, next: spaces.value.next_cursor }
-    : { ...current.setting, catalog: 'read', pickerFailure: spaces.failure });
-  if (!spaces.ok) accountLost(spaces.failure);
+  setMapping(current.settings, tool, page.ok
+    ? { ...current.setting, catalog: 'read', choices: page.value.items, next: page.value.next_cursor }
+    : { ...current.setting, catalog: 'read', pickerFailure: page.failure });
+  if (!page.ok) accountLost(page.failure);
 }
 
 /** One setting written; true once the Authority has it. A failure stays on its row until it is read again. */
-async function writeProjectMapping<Tool extends MappingTool>(adapter: MappingAdapter<Tool>, account: Expect, remove: boolean): Promise<boolean> {
+async function writeProjectMapping(tool: MappingTool, account: Expect): Promise<boolean> {
   const settings = state.projectSettings;
-  const setting = settings?.[adapter.tool] as MappingSetting<Tool> | undefined;
+  const setting = settings?.[tool];
   if (!settings || !setting?.value || setting.status !== 'ready') return false;
-  setMapping(settings, adapter.tool, { ...setting, status: 'saving' });
+  setMapping(settings, tool, { ...setting, status: 'saving' });
   unresolvedChanged();
-  const result = await adapter.write(account, settings.project.project_id, setting, remove, crypto.randomUUID());
-  const current = mappingAt(adapter.tool, account, setting.seq);
+  const result = await rpc('projects.toolSet', { expect: account, project_id: settings.project.project_id, tool_id: tool,
+    expected_revision: setting.value.revision, containers: setting.selected.length > 0 ? setting.selected : null });
+  const current = mappingAt(tool, account, setting.seq);
   if (!current) return false;
   // Refused outright (a key the tool has no project for, a connection it did not accept), nothing changed on the
   // Authority: the pick stays, with why, to correct. Unconfirmed or changed meanwhile: it is read again first.
   const refused = !result.ok && result.failure.mutation_outcome !== 'unknown' && result.failure.code !== 'conflict';
-  setMapping(current.settings, adapter.tool, result.ok ? adapter.accepted(current.setting, result.value)
-    : refused ? { ...current.setting, status: 'ready' as const, failure: result.failure, writeFailed: false }
-      : { ...current.setting, status: 'failed' as const, failure: result.failure, writeFailed: true });
+  setMapping(current.settings, tool, result.ok ? acceptedTool(current.setting, result.value)
+    : refused ? { ...current.setting, status: 'ready', failure: result.failure, writeFailed: false }
+      : { ...current.setting, status: 'failed', failure: result.failure, writeFailed: true });
   unresolvedChanged();
   if (!result.ok && SIGN_IN_LOST.includes(result.failure.code)) accountLost(result.failure);
   return result.ok;
@@ -2343,15 +2204,19 @@ export function projectToolFailureWords(settings: ProjectSettingsState, tool: Ma
 }
 
 type ToolChange = 'set' | 'remove' | 'invalid' | null;
-export function projectToolChange<Tool extends MappingTool>(settings: ProjectSettingsState, tool: Tool): ToolChange {
-  const setting = settings[tool] as MappingSetting<Tool> | undefined;
-  return setting?.status === 'ready' && setting.value ? MAPPINGS[tool].change(setting, setting.value as MappingValue<Tool>) : null;
+export function projectToolChange(settings: ProjectSettingsState, tool: MappingTool): ToolChange {
+  const setting = settings[tool];
+  if (setting?.status !== 'ready' || !setting.value) return null;
+  const { selected } = setting, current = readsOf(setting.value);
+  if (current.length === selected.length && current.every(name => selected.includes(name))) return null;
+  if (selected.length === 0) return 'remove';
+  return (tool === 'jira' ? /^[A-Z][A-Z0-9_]{0,63}$/.test(selected[0]!) : setting.pickerFailure === undefined) ? 'set' : 'invalid';
 }
 
 /** What a project reads from a tool, as the Authority last said; undefined until it was read. */
-export function projectToolReads<Tool extends MappingTool>(settings: ProjectSettingsState, tool: Tool): ProjectReads[Tool] | undefined {
-  const value = settings[tool]?.value as MappingValue<Tool> | undefined;
-  return value ? MAPPINGS[tool].reads(value) : undefined;
+export function projectToolReads(settings: ProjectSettingsState, tool: MappingTool): readonly string[] | undefined {
+  const value = settings[tool]?.value;
+  return value && readsOf(value);
 }
 
 /** Save is offered to a lead with something changed, nothing invalid, and no connection still waiting on the browser. */
@@ -2362,18 +2227,11 @@ export function projectToolsSavable(settings: ProjectSettingsState): boolean {
   return !changes.includes('invalid') && changes.some(change => change === 'set' || change === 'remove');
 }
 
-function readsOf(settings: ProjectSettingsState): Pick<ProjectReads, 'jira' | 'confluence' | 'granola'> {
-  const jira = projectToolReads(settings, 'jira');
-  const confluence = projectToolReads(settings, 'confluence');
-  const granola = projectToolReads(settings, 'granola');
-  return { ...(jira !== undefined ? { jira } : {}), ...(confluence !== undefined ? { confluence } : {}), ...(granola !== undefined ? { granola } : {}) };
-}
-
-export function readsWords(reads: Pick<ProjectReads, 'jira' | 'confluence' | 'granola'>): string[] {
+export function readsWords({ jira, granola, confluence }: ToolReads): string[] {
   return [
-    reads.jira ? `Jira ${reads.jira}` : null,
-    reads.granola ? `${reads.granola} Granola folder${reads.granola === 1 ? '' : 's'}` : null,
-    reads.confluence ? `${reads.confluence} Confluence space${reads.confluence === 1 ? '' : 's'}` : null,
+    jira?.length ? `Jira ${jira[0]}` : null,
+    granola?.length ? `${granola.length} Granola folder${granola.length === 1 ? '' : 's'}` : null,
+    confluence?.length ? `${confluence.length} Confluence space${confluence.length === 1 ? '' : 's'}` : null,
   ].filter((part): part is string => part !== null);
 }
 
@@ -2393,14 +2251,17 @@ export async function saveProjectTools(): Promise<void> {
   let saved = true;
   const done: typeof changes = [];
   for (const [tool, change] of changes) {
-    const ok = await writeProjectMapping(MAPPINGS[tool], account, change === 'remove');
+    const ok = await writeProjectMapping(tool, account);
     saved &&= ok;
     if (ok) done.push([tool, change]);
     if (!toolsAt(account, opening)) return;
   }
   const current = toolsAt(account, opening);
   if (!current) return;
-  const reads = readsOf(current);
+  const reads: ToolReads = Object.fromEntries(PROJECT_MAPPING_TOOLS.flatMap(tool => {
+    const read = projectToolReads(current, tool);
+    return read ? [[tool, read]] : [];
+  }));
   // What did save shows above the feed, even when another row failed. Initial
   // replies may still fill unknown fields, but cannot replace these known values.
   if (state.projectReads?.project_id === current.project.project_id) set({ projectReads: {
@@ -2417,7 +2278,7 @@ export async function saveProjectTools(): Promise<void> {
 }
 
 /** What Save did, and only that: "now reads Jira KAN", "no longer reads Confluence", or both. */
-function savedWords(name: string, done: readonly (readonly [MappingTool, ToolChange])[], reads: Pick<ProjectReads, 'jira' | 'confluence' | 'granola'>): string {
+function savedWords(name: string, done: readonly (readonly [MappingTool, ToolChange])[], reads: ToolReads): string {
   const names: Record<MappingTool, string> = { jira: 'Jira', confluence: 'Confluence', granola: 'Granola' };
   const set = done.filter(([, change]) => change === 'set').map(([tool]) => readsWords({ [tool]: reads[tool] })[0]!);
   const removed = done.filter(([, change]) => change === 'remove').map(([tool]) => names[tool]);
@@ -2437,9 +2298,9 @@ export function reloadProjectTool(tool: MappingTool): void {
   const settings = state.projectSettings;
   const account = expect();
   if (!settings?.tools || !account || settings.tools.saving) return;
-  const initial = MAPPINGS[tool].initial(++seq);
-  setMapping(settings, tool, initial);
-  void readProjectMapping(MAPPINGS[tool], account, settings.project.project_id, initial.seq);
+  const setting = newToolSetting();
+  setMapping(settings, tool, setting);
+  void readProjectMapping(tool, account, settings.project.project_id, setting.seq);
 }
 
 /** Connect, in a row of Tools: the row waits on the browser, then lets you pick. Nothing else on the sheet is lost. */
@@ -2461,8 +2322,7 @@ export async function connectProjectTool(tool: ConnectedTool): Promise<void> {
   if (done === 'cancelled') { setProjectTools(current, { connect: undefined }); return; }
   const items = current.tools.items?.map(item => item.tool_id === tool.tool_id ? { ...item, status: 'linked' as const } : item) ?? null;
   setProjectTools(current, { connect: undefined, connected: tool.tool_id, items });
-  void readPicks(account, 'confluence');
-  void readPicks(account, 'granola');
+  readChoices(account);
 }
 
 /** Cancel, in the row: the attempt is cancelled, so a late approval in the browser binds nothing. */
@@ -2479,37 +2339,37 @@ export function cancelProjectConnect(): void {
 
 export function setProjectJira(key: string): void {
   const settings = state.projectSettings;
-  if (settings?.jira?.status === 'ready' && settings.project.role === 'lead') setMapping(settings, 'jira', { ...settings.jira, key: key.toUpperCase() });
+  if (settings?.jira?.status === 'ready' && settings.project.role === 'lead') setMapping(settings, 'jira', { ...settings.jira, selected: key.trim() === '' ? [] : [key.trim().toUpperCase()] });
 }
 
 export function clearProjectTool(tool: MappingTool): void {
   const settings = state.projectSettings;
   if (!settings?.tools || settings.tools.saving || settings.project.role !== 'lead') return;
-  if (tool === 'jira' && settings.jira?.status === 'ready') setMapping(settings, 'jira', { ...settings.jira, key: '' });
-  if (tool !== 'jira') { const setting = settings[tool]; if (setting?.status === 'ready') setMapping(settings, tool, { ...setting, selected: [] }); }
+  const setting = settings[tool];
+  if (setting?.status === 'ready') setMapping(settings, tool, { ...setting, selected: [] });
 }
 
 /** Spaces or folders the project reads that your own catalog does not show: another lead's, or on a page not read yet. */
-export function hiddenPicks(setting: Pick<ProjectContainerSetting<unknown>, 'selected' | 'spaces'>): string[] {
-  return setting.selected.filter(id => !setting.spaces.some(space => space.id === id));
+export function hiddenPicks(setting: Pick<ProjectToolSetting, 'selected' | 'choices'>): string[] {
+  return setting.selected.filter(id => !setting.choices.some(choice => choice.id === id));
 }
 
-export function toggleProjectPick(id: string, tool: PickTool): void {
+export function toggleProjectPick(id: string, tool: MappingTool): void {
   const settings = state.projectSettings; const setting = settings?.[tool];
   if (!settings || !setting || setting.status !== 'ready' || settings.project.role !== 'lead' ||
-      (!setting.spaces.some(space => space.id === id) && !setting.selected.includes(id))) return;
+      (!setting.choices.some(choice => choice.id === id) && !setting.selected.includes(id))) return;
   const selected = setting.selected.includes(id) ? setting.selected.filter(value => value !== id) : [...setting.selected, id];
   setMapping(settings, tool, { ...setting, selected });
 }
-export async function moreProjectPicks(tool: PickTool): Promise<void> {
+export async function moreProjectPicks(tool: MappingTool): Promise<void> {
   const settings = state.projectSettings; const setting = settings?.[tool]; const account = expect();
   if (!settings || !setting || !account || setting.status !== 'ready' || setting.next === null || setting.loadingMore) return;
   setMapping(settings, tool, { ...setting, loadingMore: true, failure: undefined });
-  const result = await rpc(tool === 'granola' ? 'projects.granolaFolders' : 'projects.confluenceSpaces', { expect: account, cursor: setting.next });
+  const result = await rpc('projects.toolChoices', { expect: account, tool_id: tool, cursor: setting.next });
   const current = mappingAt(tool, account, setting.seq);
   if (!current) return;
   setMapping(current.settings, tool, result.ok
-    ? { ...current.setting, spaces: appendPage(current.setting.spaces, result.value.items, space => space.id), next: result.value.next_cursor, loadingMore: false }
+    ? { ...current.setting, choices: appendPage(current.setting.choices, result.value.items, choice => choice.id), next: result.value.next_cursor, loadingMore: false }
     : { ...current.setting, loadingMore: false, failure: result.failure });
   if (!result.ok) accountLost(result.failure);
 }
@@ -2617,11 +2477,9 @@ function sameProjectRoute(project: ProjectSummary): Partial<State> {
 }
 
 function replaceProject(project: ProjectSummary): void {
-  const update = (items: ProjectSummary[]) => items.map(item => item.project_id === project.project_id ? project : item);
+  const update = (items: readonly ProjectSummary[]) => items.map(item => item.project_id === project.project_id ? project : item);
   set({ projects: { ...state.projects, items: update(state.projects.items) }, archivedProjects: { ...state.archivedProjects, items: update(state.archivedProjects.items) },
     ...sameProjectRoute(project) });
-  // Home's copy of every page takes it too, out of sight or not (Only me's tiles find projects there by name).
-  if (state.altitude.list !== null) changeAltitudeList(update(state.altitude.list));
   listChanged();
 }
 
@@ -2652,7 +2510,6 @@ function appliedProjectSetting(project: ProjectSummary, operation: 'rename' | 'a
       ...sameProjectRoute(fresh),
       toast: detail.archived ? `Archived ${fresh.name}` : `Restored ${fresh.name}` });
     if (detail.archived) projectLeftHere(project.project_id);
-    else if (state.altitude.list !== null) changeAltitudeList([...state.altitude.list, fresh]);
     if (state.route.page === 'home') void loadAltitude(false);
     listChanged();
     return;
@@ -2715,7 +2572,7 @@ export function canManage(current: State = state): boolean {
 
 /**
  * The stack of members opens People: the project and its members are read
- * again, and for a lead the directory's first people.
+ * again, and for a lead the directory.
  */
 export async function openPeople(): Promise<void> {
   const account = expect();
@@ -2759,11 +2616,11 @@ export function setPeopleQuery(query: string): void {
 }
 
 /**
- * The organization's directory, searched by name or paged with More, for New
- * project, or for People when you lead its project. Replies for a search or
- * sheet that has moved on are discarded.
+ * The organization's directory, whole or searched by name, for New project, or
+ * for People when you lead its project. Replies for a search or sheet that has
+ * moved on are discarded.
  */
-export async function findPeople(more = false): Promise<void> {
+export async function findPeople(): Promise<void> {
   clearTimeout(peopleTimer);
   const account = expect();
   const sheet = newProjectSheet() ?? peopleSheet();
@@ -2775,25 +2632,17 @@ export async function findPeople(more = false): Promise<void> {
     else setPeople(value, sheet.seq);
   };
   const query = askText(sheet.query);
-  // More for a name just changed: its page belongs to the old name, so the new one is found afresh.
-  if (more && sheet.directory && sheet.directory.query !== query) return findPeople(false);
-  const cursor = more ? sheet.directory?.next : undefined;
-  if (more && !cursor) return;
   const mine = ++seq;
-  const shown = more ? sheet.directory?.items ?? [] : [];
-  patch({ directory: { seq: mine, query, items: shown, next: sheet.directory?.next ?? null, loading: true },
-    ...(!newProject && !more ? { added: null } : {}) });
-  const result = await rpc('people.directory', { expect: account, ...(query ? { query } : {}), ...(cursor ? { cursor } : {}) });
+  patch({ directory: { seq: mine, query, items: [], loading: true }, ...(newProject ? {} : { added: null }) });
+  const result = await rpc('people.directory', { expect: account, ...(query ? { query } : {}) });
   const current = newProject ? newProjectSheet(sheet.seq) : peopleSheet(sheet.seq);
   if (!current || current.directory?.seq !== mine) return;
   if (!result.ok) {
-    patch({ directory: { seq: mine, query, items: shown, next: null, loading: false, failure: result.failure } });
+    patch({ directory: { seq: mine, query, items: [], loading: false, failure: result.failure } });
     accountLost(result.failure);
     return;
   }
-  patch({ directory: {
-    seq: mine, query, items: appendPage(shown, result.value.items, person => person.membership_id), next: result.value.next_cursor, loading: false,
-  } });
+  patch({ directory: { seq: mine, query, items: result.value, loading: false } });
 }
 
 /** The people found who are not members already: adding one can never change a member's role. */
@@ -2809,7 +2658,7 @@ export function addPerson(person: Member): void {
   const sheet = peopleSheet();
   if (!sheet || !canManage()) return;
   const roster = state.roster;
-  const created = roster?.projectId === sheet.project.project_id && roster.next === null && roster.items.length > 0 && !roster.loading;
+  const created = roster?.projectId === sheet.project.project_id && roster.items.length > 0 && !roster.loading;
   setPeople({ added: null, menu: null });
   void sendChange({ kind: 'member-add', project_id: sheet.project.project_id, membership_id: person.membership_id },
     { project: sheet.project, origin: 'people', person, created });
@@ -2817,7 +2666,7 @@ export function addPerson(person: Member): void {
 
 /**
  * Undo removes only the person that add added. With the member list not read
- * to the end they may have been a member before, so it is asked first.
+ * they may have been a member before, so it is asked first.
  */
 export function undoAdd(): void {
   const sheet = peopleSheet();
@@ -2963,8 +2812,6 @@ async function openCreated(): Promise<void> {
     set({ projects: { ...state.projects, items: [project, ...state.projects.items] } });
     listChanged();
   }
-  const list = state.altitude.list;
-  if (list !== null && !list.some(item => item.project_id === project.project_id)) changeAltitudeList([project, ...list]);
   setNewProject({ opening: false, project, notice: undefined, hidden: true }, mine);
   void openProject(project);
   pumpNewProject();
@@ -3644,7 +3491,7 @@ function stillAsks(failed: NonNullable<AskState['failed']>): boolean {
   const built = 'turn' in failed.how ? failed.how.turn : failed.how.follows;
   const turn = built === null ? undefined : turnOf(built);
   // The thread it was to land in is still part of the conversation of the turn it builds on.
-  const landsThere = (thread: string) => turn !== undefined && chainOf(threadIdOf(turn))?.threads.some(each => each.id === thread) === true;
+  const landsThere = (thread: string) => turn !== undefined && chainOf(turn.thread)?.threads.some(each => each.id === thread) === true;
   return built === null || (turn !== undefined && (failed.thread === null || landsThere(failed.thread)));
 }
 
@@ -3728,27 +3575,24 @@ async function savePending(turn: PendingTurn, account: Expect): Promise<Result<R
 function keepTurns(given: readonly TimelineTurn[], known = false): void {
   const account = expect();
   if (!account || given.length === 0) return;
-  // A turn saved before threads is named when next saved; with no record of what it carried, it carried only its chain.
-  const named = given.map((turn): TimelineTurn => (turn.thread !== undefined ? turn
-    : { ...turn, thread: threadIdOf(turn), ...(turn.carried === undefined ? { carried: [] } : {}) }));
-  updateEntries(named, known);
+  updateEntries(given, known);
   // Said only while the same account is signed in: another's page never hears of it.
   const lost = () => { if (sameAccount(account)) set({ toast: TURN_NOT_SAVED }); };
-  for (const turn of named) {
+  for (const turn of given) {
     void rpc('timeline.put', { expect: account, turn, ...(known ? { known: true as const } : {}) }).then(result => { if (!result.ok) lost(); }, lost);
   }
 }
 
 /** The threads and conversations as last worked out, and the turns they came from: a change of a turn makes new lists. Never stored (ADR-0057). */
 let threadsFor: {
-  readonly turns: readonly TimelineTurn[]; readonly ids: ReadonlyMap<string, string>; readonly threads: readonly Thread[]; readonly chains: readonly Chain[];
+  readonly turns: readonly TimelineTurn[]; readonly threads: readonly Thread[]; readonly chains: readonly Chain[];
 } | null = null;
 
 function threadsAt(current: State): NonNullable<typeof threadsFor> {
   const { turns } = current.timeline;
   if (threadsFor?.turns !== turns) {
     const threads = threadsOf(turns);
-    threadsFor = { turns, ids: threadIds(turns), threads, chains: chainsOf(turns, threads) };
+    threadsFor = { turns, threads, chains: chainsOf(turns, threads) };
   }
   return threadsFor;
 }
@@ -3764,11 +3608,6 @@ export function chains(current: State = state): readonly Chain[] {
 
 function chainOf(thread: string | null | undefined, current: State = state): Chain | undefined {
   return thread == null ? undefined : chains(current).find(chain => chain.threads.some(each => each.id === thread));
-}
-
-/** The thread a turn belongs to (threadIds); one not kept yet starts its own. */
-function threadIdOf(turn: TimelineTurn, current: State = state): string {
-  return threadsAt(current).ids.get(turn.id) ?? turn.thread ?? turn.id;
 }
 
 function threadOf(id: string | null | undefined, current: State = state): Thread | undefined {
@@ -3790,7 +3629,7 @@ export function threadShown(current: State = state): Thread | undefined {
  * lives and for a turn asked there (homeTurns); otherwise none, and its answer starts a conversation of its own.
  */
 function chainAt(turn: TimelineTurn | null, scope: AskScope): Chain | undefined {
-  const chain = turn ? chainOf(threadIdOf(turn)) : undefined;
+  const chain = chainOf(turn?.thread);
   return turn && homeTurns(chain, scope).some(each => each.id === turn.id) ? chain : undefined;
 }
 
@@ -3882,7 +3721,7 @@ function checkTurns(turns: readonly TimelineTurn[], openingScope?: string, renew
 }
 
 interface Derived {
-  /** The earlier question that may go: the turn's own, or the person's typed words; undefined when neither may. */
+  /** The earlier question that may go: the turn's own, or the person's typed words; undefined for a replay whose live question may not. */
   readonly question: string | undefined;
   readonly choiceReadable: boolean;
   readonly checks: TurnChecks | null;
@@ -3891,27 +3730,25 @@ interface Derived {
 
 /** All turns that could have supplied these words. An incomplete or cyclic history cannot vouch for them. */
 function sourceTurns(roots: readonly string[], byId: ReadonlyMap<string, TimelineTurn>): TimelineTurn[] | null {
-  /** Whether a turn says what its question was written from: one that does not predates the record, so nothing a model wrote from it goes. */
-  const recorded = (each: TimelineTurn) => each.follows !== undefined && (each.thread === undefined || each.carried !== undefined);
   const informed = new Map<string, TimelineTurn>();
   let whole = true;
   // Walked depth first: each turn on the way down, with how many of the turns it names are walked. One named again while
   // still on the way down is a history that comes back on itself, which never ends at a first question; one walked
   // already is only reached twice, and counts once.
-  const down: { readonly id: string; readonly names: readonly (string | null | undefined)[]; walked: number }[] = [];
-  const reach = (id: string | null | undefined) => {
-    if (id == null) return;
+  const down: { readonly id: string; readonly names: readonly (string | null)[]; walked: number }[] = [];
+  const reach = (id: string | null) => {
+    if (id === null) return;
     const each = byId.get(id);
-    if (each === undefined || !recorded(each) || down.some(above => above.id === id)) whole = false;
+    if (each === undefined || down.some(above => above.id === id)) whole = false;
     else if (!informed.has(id)) {
       informed.set(id, each);
-      down.push({ id, names: [each.follows, ...(each.carried ?? [])], walked: 0 });
+      down.push({ id, names: [each.follows, ...each.carried], walked: 0 });
     }
   };
   for (const start of roots) {
     reach(start);
     for (let top = down.at(-1); top !== undefined; top = down.at(-1)) {
-      if (top.walked < top.names.length) reach(top.names[top.walked++]);
+      if (top.walked < top.names.length) reach(top.names[top.walked++]!);
       else down.pop();
     }
   }
@@ -3920,21 +3757,19 @@ function sourceTurns(roots: readonly string[], byId: ReadonlyMap<string, Timelin
 
 /** A preceding quote of the person's own words has no organization source to recheck. */
 function replayReadable(turn: TimelineTurn, known: TurnChecks | undefined): boolean {
-  const ownQuote = recallOnly(turn) && turn.answer.sources.length === 0 && !turn.subject_citations?.length && turn.typed !== undefined
+  const ownQuote = recallOnly(turn) && turn.answer.sources.length === 0 && !turn.subject_citations?.length
     && askText(turn.typed) === askText(turn.question);
   return ownQuote || turnReadable(turn, known);
 }
 
-/** The live question of a mixed reply. Earlier clients kept the full submission in question and the live goal in its sole part. */
 function liveReplayQuestion(turn: TimelineTurn, readable = false): string | undefined {
-  const live = turn.answer.parts.length === 1 ? turn.answer.parts[0]!.question : undefined;
-  if (!live || !turn.typed || turn.subject_citations?.length || live === askText(turn.typed).replace(/\s+/gu, ' ')) return undefined;
-  if (turn.question !== live && turn.question !== turn.typed) return undefined;
-  return readable || (turn.authored !== false && turn.typed.includes(live)) ? live : undefined;
+  const live = turn.answer.parts[0]?.question;
+  if (!live || turn.question !== live || turn.subject_citations?.length || live === askText(turn.typed).replace(/\s+/gu, ' ')) return undefined;
+  return readable || (turn.authored && turn.typed.includes(live)) ? live : undefined;
 }
 
 /** Check the prior question and, separately, the turns that supplied a quick reply. Both use the same access check. */
-async function questionOf(turn: TimelineTurn | null, riding: readonly TimelineTurn[] = [], offered: readonly string[] = [], replay?: 'again' | 'everywhere'): Promise<Derived> {
+async function questionOf(turn: TimelineTurn | null, riding: readonly TimelineTurn[] = [], offered: readonly string[] = [], replay = false): Promise<Derived> {
   const byId = new Map(state.timeline.turns.map(each => [each.id, each]));
   const context = turn ? sourceTurns([turn.id], byId) : null;
   const offer = offered.length === 1 && offered[0] === turn?.id ? context : offered.length ? sourceTurns(offered, byId) : null;
@@ -3943,15 +3778,14 @@ async function questionOf(turn: TimelineTurn | null, riding: readonly TimelineTu
   const checked = await checkTurns([...new Set([...prior, ...(offer ?? []), ...riding])]);
   const found = Date.now() - went < CHECK_FRESH_MS ? checked : null;
   const readable = (sources: TimelineTurn[] | null, check = turnReadable) => found !== null && sources !== null && sources.every(each => check(each, found[each.id]));
-  const own = turn?.follows === null && turn.typed !== undefined && askText(turn.typed) === askText(turn.question);
-  const words = turn?.recalled !== undefined && replay ? liveReplayQuestion(turn, replay === 'again' && readable(context, replayReadable))
-    : turn && (own || readable(context)) ? turn.question : turn?.typed;
+  const words = turn?.recalled !== undefined && replay ? liveReplayQuestion(turn, readable(context, replayReadable))
+    : turn && readable(context) ? turn.question : turn?.typed;
   return { question: words === undefined ? undefined : askText(words), choiceReadable: readable(offer), checks: turn ? found?.[turn.id] ?? null : null, found };
 }
 
-/** Ordinary asks have a typed fallback. A mixed reply can refresh only its verified live question. */
+/** A mixed reply can refresh only its verified live question. */
 export function askAgainOffered(turn: TimelineTurn, current: State = state): boolean {
-  if (turn.recalled === undefined) return turn.typed !== undefined;
+  if (turn.recalled === undefined) return true;
   if (liveReplayQuestion(turn)) return true;
   if (!liveReplayQuestion(turn, true)) return false;
   const context = sourceTurns([turn.id], new Map(current.timeline.turns.map(each => [each.id, each])));
@@ -4000,7 +3834,7 @@ function newAsk(thread: OpenThread | null): AskState {
 /** Opening the transcript restores its last unanswered prompt. A new submission from Home or a topic pick starts separately. */
 function scopeAsk(entries: readonly TimelineEntry[]): AskState {
   const latest = entries.findLast(isAnswered);
-  const view = newAsk(latest ? { id: threadIdOf(latest), entered: false } : null);
+  const view = newAsk(latest ? { id: latest.thread, entered: false } : null);
   const last = entries.at(-1);
   if (last && !isAnswered(last) && last.needs_clarification) {
     view.clarify = { kind: 'saved', id: last.id };
@@ -4024,10 +3858,7 @@ export function ask(question: string, scope: AskScope = state.barScope, suggeste
   if (open?.fresh) return askAs({ ...asNew(words), suggested }, scope);
   const waiting = open?.clarify && pendingTurn(open.clarify.id);
   if (waiting && sameScope(waiting.scope, scope)) {
-    const previous = waiting.clarification;
-    const known = waiting.clarification_breaks ?? (previous?.includes('\n') ? undefined : []);
-    const cuts = previous && known ? [...known, previous.length] : words.includes('\n') ? known : undefined;
-    const reply = { ...waiting, clarification: [previous, words].filter(Boolean).join('\n'), ...(cuts ? { clarification_breaks: cuts } : {}) };
+    const reply = { ...waiting, clarification: [...(waiting.clarification ?? []), words] };
     const prompt = open.clarify;
     const live = prompt && prompt.kind !== 'saved' ? prompt.how : typedPending(reply);
     // A typed detail can correct an automatic match. An explicit topic stays fixed.
@@ -4046,41 +3877,36 @@ export function ask(question: string, scope: AskScope = state.barScope, suggeste
 /** Persist the submission, check its prior sources, then run research. Retries and resolver continuations reuse the original row. */
 async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promise<void> {
   const authored = pending ? pending.authored : how.kind === 'typed' && !how.suggested;
-  const detail = pending?.clarification === undefined ? {} : { clarification: pending.clarification,
-    ...(pending.clarification_breaks ? { clarification_breaks: pending.clarification_breaks } : {}) };
+  const detail = pending?.clarification === undefined ? {} : { clarification: pending.clarification };
   const started = pending ? Date.parse(pending.asked_at) : Date.now();
   const account = expect();
   if (!account || askBusy()) return;
   const subjects = how.researchSubjects;
   const fromId = 'turn' in how ? how.turn : how.follows;
   const built = fromId === null ? null : turnOf(fromId) ?? null;
-  // Own words and choices continue a turn only in its conversation's home; Ask again and everywhere use the turn itself.
-  const chain = how.kind === 'everywhere' ? undefined : chainAt(built, scope);
+  // Own words and choices continue a turn only in its conversation's home; Ask again uses the turn itself.
+  const chain = chainAt(built, scope);
   const from = 'follows' in how && !chain ? null : built;
   const home = from && (how.kind === 'typed' || (how.kind === 'choice' && how.placed)) ? homeTurns(chain, scope) : [];
   const older = from ? earlierTurns(home, from) : [];
   let derived: Derived | null = null;
-  let text: string | null = how.kind === 'typed' ? how.question : null;
-  let typed: string | null = text;
-  if (how.kind !== 'typed') {
+  let text: string | undefined;
+  let typed: string;
+  if (how.kind === 'typed') text = typed = how.question;
+  else {
     if (!from && how.kind !== 'choice') return;
     const [before, read] = [state.ask?.seq, timelineSeq];
-    derived = await questionOf(from, older, how.kind === 'choice' ? how.carried : [], how.kind === 'choice' ? undefined : how.kind);
+    derived = await questionOf(from, older, how.kind === 'choice' ? how.carried : [], how.kind === 'again');
     // Asked meanwhile, Ask closed or moved to another thread, the timeline forgotten, or another account: this one is not asked.
     if (state.ask?.seq !== before || read !== timelineSeq || askBusy() || !sameAccount(account)) return;
-    typed = how.kind === 'choice' ? how.typed : from?.typed ?? null;
+    typed = how.kind === 'choice' ? how.typed : from!.typed;
     if (how.kind === 'choice' && !derived.choiceReadable) {
       text = typed;
       // Only the wording lost its source. Keep the live topic, placement, and links for this request and its retry.
-      if (typed !== null) how = { kind: 'typed', question: typed, follows: how.follows, placed: how.placed, candidate: how.candidate, links: how.links, researchSubjects: subjects };
-    } else text = how.kind === 'choice' ? how.question : derived.question ?? null;
-    if (how.kind === 'everywhere' && from?.recalled !== undefined) typed = text;
+      how = { kind: 'typed', question: typed, follows: how.follows, placed: how.placed, candidate: how.candidate, links: how.links, researchSubjects: subjects };
+    } else text = how.kind === 'choice' ? how.question : derived.question;
   }
-  if (!text) {
-    if (how.kind === 'choice' && state.ask) set({ ask: { ...state.ask, clarify: null } });
-    if (from?.recalled !== undefined && (how.kind === 'again' || how.kind === 'everywhere')) set({ toast: 'The live question could not be verified.' });
-    return;
-  }
+  if (!text) { set({ toast: 'The live question could not be verified.' }); return; }
   const again = how.kind === 'again';
   if (!state.ask) void checkTimeline();
   const page = state.ask ? undefined : meetingPage();
@@ -4102,10 +3928,10 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   });
   // Commit the person's submission before starting research. A retry replaces the same row.
   // A clicked choice may name a private source. Its original pending row can regenerate the choices under current access on restart.
-  if (typed !== null && how.kind !== 'choice' && (!subjects || pending?.clarification !== pendingTurn(id)?.clarification)) {
+  if (how.kind !== 'choice' && (!subjects || pending?.clarification !== pendingTurn(id)?.clarification)) {
     pending = { id, asked_at: new Date(started).toISOString(), text: pending?.text ?? typed, scope, follows: from?.id ?? null,
-      ...(authored === undefined ? {} : { authored }),
-      ...(how.kind === 'again' || how.kind === 'everywhere' ? { action: how.kind } : {}),
+      authored,
+      ...(how.kind === 'again' ? { action: how.kind } : {}),
       ...(how.kind === 'typed' && !how.placed ? { fixed: true } : {}),
       ...(how.kind === 'typed' && how.candidate ? { candidate: true } : {}),
       ...detail };
@@ -4129,12 +3955,12 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
       how = { ...own, kind: 'choice', question: text, typed, carried: selection.carried };
     } else how = own;
   }
-  // Ask everywhere carries nothing: its turn is in another scope. A typed follow-up names its conversation's label (R2).
-  const previous = !from || how.kind === 'everywhere' || derived?.question === undefined ? null
+  // A typed follow-up names its conversation's label.
+  const previous = !from || derived?.question === undefined ? null
     : previousOf(from, again ? 'ask_again' : 'follow_up', derived.checks, askText(text), scope, derived.question, how.kind === 'typed' ? chain?.sent : undefined,
       'candidate' in how ? how.candidate : undefined, subjects);
-  // Placed among all conversations but the one it continues; a follow-up none of whose turn may go stays where it was typed.
-  const toPlace = (how.kind === 'typed' || how.kind === 'choice') && how.placed && (from === null || previous !== null);
+  // Placed among all conversations but the one it continues.
+  const toPlace = (how.kind === 'typed' || how.kind === 'choice') && how.placed;
   const carries = askCarries(askText(text), scope, previous, from ? earlierOf(home, from, derived?.found ?? null) : [],
     toPlace ? otherChains(chains(), scope, target?.id ?? null) : null, subjects,
     from && previous?.purpose === 'follow_up' ? messagesThrough(homeTurns(chain, scope), from, state.timeline.entries, pending?.id) : undefined,
@@ -4204,16 +4030,14 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   const joins = [...(goesOn !== null && landed === id ? [goesOn] : []), ...linked.map(other => other.newest.id)];
   // Its conversation's label is kept only when every word of it was typed there (R2): in the conversation it goes on,
   // in those it joins, or as this question.
-  const words = [...(chainOf(goesOn)?.questions ?? []), ...linked.flatMap(other => other.questions), ...(typed === null ? [] : [askText(typed)])];
+  const words = [...(chainOf(goesOn)?.questions ?? []), ...linked.flatMap(other => other.questions), askText(typed)];
   const question = subjects && pending ? clarifiedWords(pending) : full ?? text;
   const dependencies = subjects?.map(subject => subjectCitation(subject.citation));
   const quoted = again ? from?.recalled : recalled?.map(index => carries.messages![index]!);
   const turn: TimelineTurn = {
-    id, asked_at: new Date(started).toISOString(), text: pending?.text ?? text, question, scope, answer: kept,
-    ...(authored === undefined ? {} : { authored }),
+    id, asked_at: new Date(started).toISOString(), text: pending?.text ?? typed, question, scope, answer: kept, authored,
     ...(dependencies ? { subject_citations: dependencies } : {}), ...(quoted === undefined ? {} : { recalled: quoted }),
-    ...detail, citations_complete: true,
-    ...(typed === null ? {} : { typed: pending ? clarifiedWords(pending) : typed }), follows: from?.id ?? null,
+    ...detail, typed: pending ? clarifiedWords(pending) : typed, follows: from?.id ?? null,
     ...(since === undefined ? {} : { since }), ...(how.kind === 'again' ? { again_of: how.turn } : {}), thread: landed, carried,
     ...(joins.length === 0 ? {} : { continues: joins }), ...(labelOf([{ label }], words) === undefined ? {} : { label }),
   };
@@ -4264,7 +4088,7 @@ export function askProgress(notice: AskProgressNotice): void {
  */
 export function askAgain(id: string): void {
   const turn = turnOf(id);
-  if (!turn || askBusy() || (turn.recalled !== undefined && !askAgainOffered(turn))) return;
+  if (!turn || askBusy() || !askAgainOffered(turn)) return;
   void askAs({ kind: 'again', turn: id }, turn.scope);
 }
 
@@ -4284,12 +4108,6 @@ export function chooseClarified(choice: AskChoice): void {
   void askAs({ ...how, kind: 'choice', question: choice.question, typed, carried, placed: alternatives }, clarify.scope, pendingTurn(clarify.id));
 }
 
-/**
- * What a line or a quick reply calls a conversation none of whose turns kept the person's words: never its first
- * heading, which a model may have written (R2). Only the door lists one by that heading.
- */
-const UNNAMED_CONVERSATION = 'an earlier conversation';
-
 interface ThreadChoice {
   readonly id: string;
   readonly name: string;
@@ -4300,7 +4118,7 @@ export function clarifyThreads(current: State = state): ThreadChoice[] {
   const clarify = current.ask?.clarify;
   if (clarify?.kind !== 'threads') return [];
   return [...new Set(clarify.threads.flatMap(id => chainOf(id, current) ?? []))]
-    .filter(chain => sameScope(chain.home, clarify.scope)).map(chain => ({ id: chain.id, name: chain.own ?? UNNAMED_CONVERSATION }));
+    .filter(chain => sameScope(chain.home, clarify.scope)).map(chain => ({ id: chain.id, name: chain.label }));
 }
 
 export async function chooseThread(id: string): Promise<void> {
@@ -4335,7 +4153,7 @@ async function markClarification(row: PendingTurn, account: Expect): Promise<voi
 }
 
 function clarifiedWords(turn: PendingTurn): string {
-  return turn.clarification ? [turn.text, turn.clarification].join('\n') : turn.text;
+  return [turn.text, ...(turn.clarification ?? [])].join('\n');
 }
 
 function typedPending(row: PendingTurn): Extract<AskHow, { kind: 'typed' }> {
@@ -4370,7 +4188,7 @@ export function toggleTurn(id: string, anchor = false): void {
   const turn = turnOf(id);
   if (!view || !turn) return;
   const opened = view.opened === id && (!anchor || (!view.clarify && view.openedAt === view.asked.length)) ? null : id;
-  const thread = opened !== null && view.thread?.id === threadIdOf(turn) ? { ...view.thread, entered: true } : view.thread;
+  const thread = opened !== null && view.thread?.id === turn.thread ? { ...view.thread, entered: true } : view.thread;
   set({ ask: { ...view, thread, opened, openedAt: view.asked.length, focus: null, ...(opened ? { fresh: false } : {}), ...(anchor && opened ? { clarify: null } : {}) } });
   const sources = state.sources;
   if (sources?.open != null && !shownTurns().some(turn => turn.id === sources.turn)) {
@@ -4390,7 +4208,7 @@ function openTurn(id: string): void {
   const turn = turnOf(id);
   if (!turn || !expect()) return;
   emptyBar();
-  void openThread(threadIdOf(turn), id);
+  void openThread(turn.thread, id);
 }
 
 /** Open this scope’s transcript, including any interrupted turn. */
@@ -4448,7 +4266,7 @@ function goToHome(home: AskScope, project: ProjectSummary | undefined): void {
 function showThread(id: string, at: string | null, entered: boolean): void {
   const view = newAsk({ id, entered });
   const turn = turnOf(at);
-  const opened = turn !== undefined && threadIdOf(turn) === id && sameScope(turn.scope, state.barScope) ? turn.id : null;
+  const opened = turn !== undefined && turn.thread === id && sameScope(turn.scope, state.barScope) ? turn.id : null;
   set({ ask: { ...view, opened, focus: opened } });
   startSources(opened ?? undefined);
   void checkTimeline(turnOf(opened));
@@ -4589,8 +4407,8 @@ export function answerOfTask(itemId: string, current: State = state): TimelineTu
 export function openAnswerOfTask(itemId: string): void {
   const turn = answerOfTask(itemId);
   if (!turn || askBusy()) return;
-  if (sameScope(turn.scope, state.barScope)) showThread(threadIdOf(turn), turn.id, true);
-  else void openThread(threadIdOf(turn), turn.id);
+  if (sameScope(turn.scope, state.barScope)) showThread(turn.thread, turn.id, true);
+  else void openThread(turn.thread, turn.id);
 }
 
 function activeTurn(current: State = state): TimelineTurn | undefined {
@@ -4697,9 +4515,9 @@ export function openFullPage(): void {
 
 /**
  * Open, on a project Ask cited (research tool contract v1): the project, in
- * place of Ask, as the sidebar opens it, from its row there. One past the
- * sidebar's pages is read on its own first, as the project on screen is, and
- * Ask stays until it is: one you can no longer open says so, by the name Ask
+ * place of Ask, as the sidebar opens it, from its row there. One not on your
+ * lists as they were last read is read on its own first, and Ask stays until
+ * it is: one you can no longer open says so, by the name Ask
  * cited it by, as the sidebar says it of the project on screen, and any other
  * failure says why, over the answer, which stays. A reply that lands once you
  * left that answer, or asked again, is dropped.
@@ -5754,54 +5572,9 @@ const SETTLE_MS = 1_500;
 /** Your projects have been read since this account signed in: until then a remembered project is not "gone". */
 let projectsKnown = false;
 
-/** Your projects as Home's altitudes see them: the sidebar's list when it holds them all, else every page, read for Home. */
-export function altitudeProjects(current: State = state): readonly ProjectSummary[] {
-  return current.projects.next === null ? current.projects.items : current.altitude.list ?? current.projects.items;
-}
-
-let listToken = 0;
-/** The token of the read of every page on its way; it still counts while it is `listToken`. */
-let listReading: number | null = null;
-
-/** Every page of your projects, read for Home; a failure is kept to say so. False when a newer read or another account took over. */
-async function readWholeList(account: Expect, current: () => boolean): Promise<boolean> {
-  const token = ++listToken;
-  listReading = token;
-  const still = () => token === listToken && current();
-  const read = await readProjectPages(account, 'active', Number.POSITIVE_INFINITY, still);
-  if (listReading === token) listReading = null;
-  if (!still() || read === null) return false;
-  set({ altitude: read.ok
-    ? { ...state.altitude, list: read.pages.flatMap(page => page.items), listFailure: null, listStale: false }
-    : { ...state.altitude, listFailure: read.failure } });
-  return true;
-}
-
-/** Your projects moved while the sidebar shows only its first pages: Home's whole list again, then what it changed. */
-async function readAltitudeList(): Promise<void> {
-  const account = expect();
-  if (!account || !(await readWholeList(account, () => sameAccount(account)))) return;
-  if (followFocus() || altitudeProjects().some(project => !state.altitude.reads[project.project_id])) void loadAltitude(false);
-}
-
-/**
- * Home's copy of every page, with a change made here (a project renamed, made,
- * restored, archived or left). A read of every page on its way may predate the
- * change, so it no longer counts; what else it carried (a project you joined
- * meanwhile) is read again, as a change to your projects is: now on Home, else
- * on Home's next load.
- */
-function changeAltitudeList(list: ProjectSummary[] | null): void {
-  const overtaken = listReading === listToken;
-  listToken += 1;
-  set({ altitude: { ...state.altitude, list, ...(overtaken && list !== null && state.route.page !== 'home' ? { listStale: true } : {}) } });
-  if (overtaken && state.route.page === 'home') void readAltitudeList();
-}
-
 /**
  * A project left your list here (you left or archived it): it goes from what
- * Home read and from its copy of your projects, and Home zoomed on it goes to
- * My projects.
+ * Home read, and Home zoomed on it goes to My projects.
  */
 function projectLeftHere(projectId: string): void {
   const { [projectId]: _left, ...reads } = state.altitude.reads;
@@ -5810,21 +5583,12 @@ function projectLeftHere(projectId: string): void {
     ...state.altitude, reads,
     ...(focus ? { project_id: null, level: state.altitude.level === 'project' ? 'projects' as const : state.altitude.level } : {}),
   } });
-  // A read of every page already on its way may still hold this project.
-  changeAltitudeList(state.altitude.list?.filter(project => project.project_id !== projectId) ?? null);
-}
-
-/** Your whole list, once Home knows it: only a project missing from the whole list is gone. */
-function wholeList(): readonly ProjectSummary[] | null {
-  if (!projectsKnown) return null;
-  return state.projects.next === null ? state.projects.items : state.altitude.list;
 }
 
 /** Zoomed on a project no longer on your list, Home goes to My projects (zoomed on a person, it forgets it). True when it moved. */
 function followFocus(): boolean {
-  const list = wholeList();
   const { project_id } = state.altitude;
-  if (list === null || project_id === null || list.some(project => project.project_id === project_id)) return false;
+  if (!projectsKnown || project_id === null || state.projects.items.some(project => project.project_id === project_id)) return false;
   set({ altitude: { ...state.altitude, project_id: null, level: state.altitude.level === 'project' ? 'projects' as const : state.altitude.level } });
   return true;
 }
@@ -5880,9 +5644,8 @@ function settle(): void {
  * the change. A local change reads rows and counts for the affected projects.
  * A zoom reads projects not read yet and the project zoomed into, which reads all its follow-ups,
  * then its waiting ones live; a person's are read live one by one, every
- * one, a few at a time, from projects still on your list. When the sidebar shows
- * only its first pages, Home reads every page. A newer load, or another
- * account, stops an older one at its next project.
+ * one, a few at a time, from projects still on your list. A newer load, or
+ * another account, stops an older one at its next project.
  */
 export function loadAltitude(fresh = true, projects?: readonly string[]): Promise<void> {
   const account = expect();
@@ -5892,7 +5655,7 @@ export function loadAltitude(fresh = true, projects?: readonly string[]): Promis
   altitudeOwed ||= fresh;
   const again = altitudeOwed;
   // A load on its way is joined only for the same zoom over the same projects: one that just joined your list is read.
-  const key = [level, project_id, membership_id, ...altitudeProjects().map(project => project.project_id)].join(' ');
+  const key = [level, project_id, membership_id, ...state.projects.items.map(project => project.project_id)].join(' ');
   if (!again && !projects && altitudeLoading?.key === key) return altitudeLoading.done;
   const changed = new Set(altitudeLoading?.changed);
   for (const id of projects ?? []) changed.add(id);
@@ -5900,12 +5663,7 @@ export function loadAltitude(fresh = true, projects?: readonly string[]): Promis
   const token = ++altitudeToken;
   const mine = () => token === altitudeToken && sameAccount(account);
   const run = async () => {
-    if (state.projects.next !== null && (again || state.altitude.list === null || state.altitude.listStale)) {
-      await readWholeList(account, mine);
-      if (!mine()) return;
-      followFocus();
-    }
-    const listed = altitudeProjects().map(project => project.project_id);
+    const listed = state.projects.items.map(project => project.project_id);
     if (listed.length > 0 && !state.altitude.settled && settleTimer === null) settleTimer = setTimeout(settle, SETTLE_MS);
     const zoomed = state.altitude.level === 'project' ? state.altitude.project_id : null;
     const due = listed.filter(id => {
@@ -7497,7 +7255,7 @@ async function searchOwners(query: string, picker: () => OwnerPicker | null, put
     accountLost(result.failure);
     return;
   }
-  put({ ...current, loading: false, results: result.value.items });
+  put({ ...current, loading: false, results: result.value });
 }
 
 /**

@@ -46,8 +46,6 @@ export interface PersonCitedRecordV1 {
   readonly all_day: boolean;
   readonly approved_by?: string;
   readonly participants: readonly string[];
-  /** Always false: every participant is named. Kept for the contract's shape. */
-  readonly participants_more: boolean;
   readonly decisions: PersonCitedRecordSectionV1;
   readonly actions: PersonCitedRecordSectionV1;
   readonly rationales: PersonCitedRecordSectionV1;
@@ -118,7 +116,7 @@ function validSection(value: unknown, kind: Kind): PersonCitedRecordSectionV1 {
 export function validatePersonCitedRecordV1(value: unknown): PersonCitedRecordV1 {
   const input = asRecord(value, 'Person cited record');
   const optionalKeys = ['title', 'approved_at', 'started_at', 'timezone', 'approved_by'].filter((key) => Object.hasOwn(input, key));
-  assertExactKeys(input, ['schema_version', 'kind', 'record_sha256', 'policy_id', 'all_day', 'participants', 'participants_more', 'decisions', 'actions', 'rationales', ...optionalKeys],
+  assertExactKeys(input, ['schema_version', 'kind', 'record_sha256', 'policy_id', 'all_day', 'participants', 'decisions', 'actions', 'rationales', ...optionalKeys],
     'Person cited record');
   if (input.schema_version !== 1 || input.kind !== PERSON_CITED_RECORD_KIND_V1) fail('Person cited record is invalid');
   assertDigest(input.record_sha256, 'Person cited record record_sha256');
@@ -134,7 +132,7 @@ export function validatePersonCitedRecordV1(value: unknown): PersonCitedRecordV1
     ...optional('timezone', input.timezone as string | undefined),
     all_day: validFlag(input.all_day, 'Person cited record all_day'),
     ...optional('approved_by', Object.hasOwn(input, 'approved_by') ? validText(input.approved_by, 'Person cited record approved_by') : undefined),
-    participants: Object.freeze(participants), participants_more: validFlag(input.participants_more, 'Person cited record participants_more'),
+    participants: Object.freeze(participants),
     decisions: validSection(input.decisions, 'decision'), actions: validSection(input.actions, 'action'), rationales: validSection(input.rationales, 'rationale'),
   });
 }

@@ -51,12 +51,12 @@ The shared implementation packages are `packages/organization-processing` and
 | Workspace | Scope |
 | --- | --- |
 | `providers/openrouter` | OpenRouter processing, generation and model vocabulary |
-| `providers/granola` | Person-bound Granola MCP connection, live historical meeting search, independent project-folder mappings, opt-in extraction source and normalizer |
-| `providers/jira` | Person-bound Jira Nango connection store and HTTP application, and gated live reader; [authentication and support boundary](../../providers/jira/README.md) |
-| `providers/jira/client` | Jira connection wire contracts and shared Person tool commands; no server dependencies |
-| `providers/shared` | Reusable Nango [personal connection lifecycle](../architecture/connector-contracts.md#reusing-the-personal-connection-lifecycle), local ownership state, HTTP routes, and bounded JSON transport; product grants and readers remain separate |
-| `providers/confluence` | Person-bound Confluence connection, project-space mapping, live page discovery and section reader; no retained page content |
-| `providers/confluence/client` | Confluence connection and project-space wire contracts and Person tool commands; no server dependencies |
+| `providers/granola` | Person-bound Granola MCP connection, live historical meeting search, folder visibility check, opt-in extraction source and normalizer |
+| `providers/jira` | Person-bound Jira connection, project visibility check, and gated live reader; [authentication and support boundary](../../providers/jira/README.md) |
+| `providers/jira/client` | Selects the shared Person tool commands for Jira; no server dependencies |
+| `providers/shared` | Reusable Nango [personal connection lifecycle](../architecture/connector-contracts.md#reusing-the-personal-connection-lifecycle), local ownership state, what a project reads from a tool, HTTP routes, and bounded JSON transport; product grants and readers remain separate |
+| `providers/confluence` | Person-bound Confluence connection, space visibility check, live page discovery and section reader; no retained page content |
+| `providers/confluence/client` | Selects the shared Person tool commands for Confluence; no server dependencies |
 | `providers/synthetic-demo` | Fixed synthetic source, the staging synthetic personal meeting provider and the extraction evaluator |
 | `providers/slack/client` | Client contracts and Person commands |
 | `providers/slack/server` | Server identity, the approval presenter and click handling, connection/setup and assets |

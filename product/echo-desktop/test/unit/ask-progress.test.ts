@@ -22,7 +22,7 @@ const answer = (): Answer => ({
     blocks: [{ kind: 'text', statements: [0] }] }],
   receipt,
 });
-const record = { title: 'Tuesday sync', all_day: false, participants: [], participants_more: false, visibility: 'project',
+const record = { title: 'Tuesday sync', all_day: false, participants: [], visibility: 'project',
   decisions: { items: [{ text: 'Ship it.', excerpts: [], atom_id: sha('1') }] }, actions: { items: [] }, rationales: { items: [] } };
 
 let held: Held;

@@ -71,8 +71,9 @@ it('catalogs, connects, maps, cites, and disconnects historical Granola evidence
     const project_id = created.body.project_id as string;
     const mappingRead = { schema_version: 1, project_id };
     expect(await post('/v1/person/tools/granola/project/read', mappingRead)).toMatchObject({ status: 200, body: { mapping: null, revision: null } });
-    const mapped = await post('/v1/person/tools/granola/project/set', { ...mappingRead, request_id: randomUUID(), expected_revision: null, folder_ids: [FOLDER] });
-    expect(mapped).toMatchObject({ status: 200, body: { mapping: { cloud_id: CLOUD, folder_ids: [FOLDER] } } });
+    expect(await post('/v1/person/tools/granola/project/choices', { schema_version: 1 })).toMatchObject({ status: 200, body: { items: [{ id: FOLDER, name: 'Interviews' }], next_cursor: null } });
+    const mapped = await post('/v1/person/tools/granola/project/set', { ...mappingRead, expected_revision: null, containers: [FOLDER] });
+    expect(mapped).toMatchObject({ status: 200, body: { mapping: { scope_id: CLOUD, containers: [{ id: FOLDER, key: null }] } } });
     const answer = await post('/v7/person/ask', { schema_version: 3, question: 'What did the interview say about the pilot?', project_id });
     expect(answer.status, JSON.stringify({ body: answer.body, tools: mcpCalls.map(call => call.name), generations: generate.mock.calls.length })).toBe(200);
     const checked = validatePersonAnswerResponseV8(answer.body);

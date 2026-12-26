@@ -206,7 +206,7 @@ describe("Person V4 record read route", () => {
           // No approver projector is composed here, so no name resolves.
           cited: {
             schema_version: 1, kind: "echo-person-cited-record-v1", record_sha256: record.record_sha256, policy_id: "project-members-readable-person-v1",
-            approved_at: "2026-08-21T12:02:00.000Z", all_day: false, participants: [], participants_more: false,
+            approved_at: "2026-08-21T12:02:00.000Z", all_day: false, participants: [],
             decisions: { items: [{ atom_id: atom("decision-approval-7-0"), text: "Decision 0", status: "decided", quotes: [] }] }, actions: none, rationales: none,
           },
         },
@@ -296,7 +296,7 @@ describe("a listed record as Ask cites it", () => {
     expect(item.cited).toEqual({
       schema_version: 1, kind: "echo-person-cited-record-v1", record_sha256: mine.record_sha256, policy_id: "restricted-reviewer-person-v2",
       title: "Tuesday sync", approved_at: "2026-08-21T12:02:00.000Z", started_at: "2026-09-15T17:00:00.000Z", timezone: "America/Los_Angeles", all_day: false,
-      participants: ["Maya Chen", "Ari"], participants_more: false,
+      participants: ["Maya Chen", "Ari"],
       decisions: { items: [{ atom_id: atom("d1", mine), text: "Ship annual plans first.", status: "proposed",
         quotes: [{ quote: "Annual first.", started_at: "2026-09-15T17:12:00.000Z" }, { quote: "Two" }] }] },
       actions: { items: [{ atom_id: atom("a1", mine), text: "Update pricing.", quotes: [] }] },

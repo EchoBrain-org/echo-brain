@@ -4,7 +4,7 @@ import type { ProjectSummary } from '../../shared/protocol.js';
 import { dateTime } from '../format.js';
 import { dueOnWords } from '../needs.js';
 import {
-  decide, destinationFrom, keptItems, loadProjects, lockDecisionRoute, lockDecisionRoutes, ONLY_ME, retryImpact,
+  decide, destinationFrom, keptItems, lockDecisionRoute, lockDecisionRoutes, ONLY_ME, retryImpact,
   setDecisionOwner, setDecisionRoute, setDecisionRoutes, tickDecisionRoute, tickDecisionRoutes, type DecisionState, type Destination,
   type State,
 } from '../store.js';
@@ -125,9 +125,9 @@ function short(text: string): string {
   return text.length > 80 ? `${text.slice(0, 79)}…` : text;
 }
 
-function Where({ label, shown, lock, readers, readersId, projects, state, frozen, name, lockName, testid, lockTestid, onTick, onNoProject, onDrop, onLock }: {
+function Where({ label, shown, lock, readers, readersId, projects, frozen, name, lockName, testid, lockTestid, onTick, onNoProject, onDrop, onLock }: {
   label: string; shown: Shown; lock: LockShown | null; readers: string | null; readersId?: string; projects: readonly ProjectSummary[];
-  state: State; frozen: boolean; name: string; lockName: string; testid: string; lockTestid: string;
+  frozen: boolean; name: string; lockName: string; testid: string; lockTestid: string;
   onTick(projectId: string): void; onNoProject(): void; onDrop(): void; onLock(): void;
 }) {
   const described = readers !== null && readersId !== undefined ? readersId : undefined;
@@ -154,8 +154,7 @@ function Where({ label, shown, lock, readers, readersId, projects, state, frozen
         {open && (
           <div class="menu route-menu" role="group" aria-label={name} data-testid="route-menu">
             <div class="menu-label">Projects</div>
-            <ProjectPicker projects={projects} ticked={shown.ticked} partly={shown.partly} onTick={onTick} disabled={frozen}
-              more={state.projects.next !== null && !state.projects.loading} onMore={() => void loadProjects(true)} />
+            <ProjectPicker projects={projects} ticked={shown.ticked} partly={shown.partly} onTick={onTick} disabled={frozen} />
             <div class="menu-rule" />
             <div class="menu-choices" role="radiogroup" aria-label="Not in a project">
               <button type="button" class="menu-item" role="radio" aria-checked={shown.noProject} onClick={choose(onNoProject)}>No project <span class="menu-hint">only you</span></button>
@@ -176,13 +175,13 @@ function Where({ label, shown, lock, readers, readersId, projects, state, frozen
   );
 }
 
-function ItemRoute({ item, decision, state, projects, names, frozen }: {
-  item: Item; decision: DecisionState; state: State; projects: readonly ProjectSummary[]; names: ReadonlyMap<string, string>; frozen: boolean;
+function ItemRoute({ item, decision, projects, names, frozen }: {
+  item: Item; decision: DecisionState; projects: readonly ProjectSummary[]; names: ReadonlyMap<string, string>; frozen: boolean;
 }) {
   const destination = decision.routes[item.signal_id] ?? null;
   return <Where label={placeLabel(destination, names)} shown={shownOf(destination)} lock={lockOf(destination)} readers={readersOf(destination)}
     readersId={`route-readers-${item.signal_id}`}
-    projects={projects} state={state} frozen={frozen} name={`Where it goes: ${short(item.text)}`} lockName={`Only me: ${short(item.text)}`}
+    projects={projects} frozen={frozen} name={`Where it goes: ${short(item.text)}`} lockName={`Only me: ${short(item.text)}`}
     testid="route-chip" lockTestid="route-lock" onTick={id => tickDecisionRoute(item.signal_id, id)} onNoProject={() => setDecisionRoute(item.signal_id, ONLY_ME)}
     onDrop={() => setDecisionRoute(item.signal_id, null)} onLock={() => lockDecisionRoute(item.signal_id)} />;
 }
@@ -229,7 +228,7 @@ function Proposal({ state, decision }: { state: State; decision: DecisionState }
   const approvable = !decision.busy && keptItems(decision).length > 0;
   const quotes = notesOf(open.items);
   const holds = counts(open.items);
-  const route = (item: Item) => <ItemRoute item={item} decision={decision} state={state} projects={projects} names={names} frozen={frozen} />;
+  const route = (item: Item) => <ItemRoute item={item} decision={decision} projects={projects} names={names} frozen={frozen} />;
   return (
     <div class="card-page" data-testid="decision">
       <article class="card-main" aria-labelledby="decision-ask">
@@ -258,7 +257,7 @@ function Proposal({ state, decision }: { state: State; decision: DecisionState }
         <section class="card-panel" aria-labelledby="decision-route">
           <div class="route-all">
             <div class="section-label" id="decision-route">All items</div>
-            <Where label={allPlace(decision, names)} shown={allShown(decision)} lock={allLock(decision)} readers={null} projects={projects} state={state}
+            <Where label={allPlace(decision, names)} shown={allShown(decision)} lock={allLock(decision)} readers={null} projects={projects}
               frozen={frozen} name="Where all items go" lockName="Only me: all items" testid="route-all" lockTestid="route-all-lock" onTick={tickDecisionRoutes}
               onNoProject={() => setDecisionRoutes(ONLY_ME)} onDrop={() => setDecisionRoutes(null)} onLock={lockDecisionRoutes} />
           </div>

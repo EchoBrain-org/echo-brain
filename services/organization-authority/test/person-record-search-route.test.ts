@@ -10,17 +10,17 @@ import {
 } from "@echo-brain/federation-protocol";
 import { approvalRecordIdV2 } from "@echo-brain/organization-protocol";
 import {
-  applyOrganizationRecordLogBaselineV6,
+  applyOrganizationRecordLogBaseline,
   openOrganizationRecordDatabase,
 } from "@echo-brain/organization-record/organization-record-api-v1";
 import {
   buildReadableSearchGenerationV1,
   searchReadableSearchGenerationV1,
   PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID_V1,
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
+  READABLE_SEARCH_LEXICAL_BASELINE,
   readableSearchPlaneBaselineSha256,
   RESTRICTED_REVIEWER_PERSON_POLICY_ID_V2,
   warmReadableSearchActiveGenerationV1,
@@ -106,7 +106,7 @@ function realGenerationInput(
   const plane = (
     role: string,
     schema_sha256: Sha256Digest,
-    database_schema_version: 1 | 2 | 3 = 1,
+    database_schema_version: 1 | 2 | 4 = 1,
   ) => {
     const manifest_json = canonicalJson({
       schema_version: 1,
@@ -136,16 +136,16 @@ function realGenerationInput(
       planes: {
         facts: plane(
           "retrieval-facts",
-          readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE_V3),
-          READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
+          readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE),
+          READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
         ),
         content: plane(
           "retrieval-content",
-          readableSearchPlaneBaselineSha256(READABLE_SEARCH_CONTENT_BASELINE_V2), 2,
+          readableSearchPlaneBaselineSha256(READABLE_SEARCH_CONTENT_BASELINE), 2,
         ),
         lexical: plane(
           "retrieval-lexical",
-          readableSearchPlaneBaselineSha256(READABLE_SEARCH_LEXICAL_BASELINE_V2), 2,
+          readableSearchPlaneBaselineSha256(READABLE_SEARCH_LEXICAL_BASELINE), 2,
         ),
       },
     },
@@ -282,7 +282,7 @@ function setup(pointer = true) {
       "2026-08-22T11:00:00.000Z",
     );
   const record = openOrganizationRecordDatabase(":memory:");
-  applyOrganizationRecordLogBaselineV6(record);
+  applyOrganizationRecordLogBaseline(record);
   if (pointer) pointAt(authority, { generation_id: digest("generation"), manifest_sha256: digest("manifest"), exact_head: HEAD });
   return { authority, record, state_directory: root() };
 }
@@ -335,7 +335,6 @@ describe("Person Layer 2 route", () => {
     const lead = readerAuthorization({ principal_id: "principal_owner", membership_id: "membership_owner", membership_type: "owner" });
     addMembership(value.authority, reader, "Reader", "reader@example.test");
     addMembership(value.authority, lead, "Lead", null);
-    value.authority.prepare("INSERT INTO authority_project_authorization_state_v1(organization_id,revision,updated_at) VALUES (?,0,?)").run(reader.organization_id, reader.checked_at);
     const repository = new SqliteProjectContextRepositoryV1(value.authority, () => reader.checked_at);
     const projects = createProjectContextApplicationV1({ repository, authenticate: token => token === "lead" ? lead : reader });
     const created = projects.createProject("lead", { schema_version: 1, kind: "echo-project-create-v1", request_id: randomUUID(), name: "Launch" });
@@ -1086,10 +1085,10 @@ describe("Person Layer 2 route: readable decisions for open items (open items an
         expect([...inside.entries()]).toEqual([...outside.entries()].map(([record, decision]) => [record, { project_ids: decision.project_ids }]));
         expect(auditCount(w.authority)).toBe(before);
       }
-      // The change view lists every project the V2 list pages through, active and archived, with no audit row.
+      // The change view lists every project of the V2 list, active and archived, with no audit row.
       const projects = createProjectContextApplicationV1({ authenticate: (access_token) => w.sessions.authenticateAccess({ access_token }), repository });
       projects.archiveProject("owner", { schema_version: 1, kind: "echo-project-archive-v1", request_id: randomUUID(), project_id: SHARED, archived: true });
-      const listed = (["active", "archived"] as const).flatMap((status) => projects.listProjectsV2("owner", { limit: 10, status }).items
+      const listed = (["active", "archived"] as const).flatMap((status) => projects.listProjectsV2("owner", { status }).items
         .map(({ project_id, name, status: listedStatus, role }) => ({ project_id, name, status: listedStatus, role })));
       const audits = () => [auditCount(w.authority), w.authority.prepare("SELECT count(*) FROM authority_project_read_audit_v1").pluck().get()];
       const before = audits();
@@ -1102,7 +1101,7 @@ describe("Person Layer 2 route: readable decisions for open items (open items an
       ]);
       expect(audits()).toEqual(before);
       // The list itself is audited, as ever.
-      projects.listProjectsV2("owner", { limit: 10, status: "archived" });
+      projects.listProjectsV2("owner", { status: "archived" });
       expect(audits()[1]).toBe((before[1] as number) + 1);
     } finally { w.close(); }
   });

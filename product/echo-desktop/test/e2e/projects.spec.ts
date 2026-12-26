@@ -157,7 +157,7 @@ test('a lead adds someone at once, Undo removes only them, and making a lead or 
   await expect(page.getByTestId('candidate-row')).toHaveText(['RKRaj KumarAdd', 'AMAna MillsAdd']);
   await page.getByTestId('people-find').fill('raj');
   await expect(page.getByTestId('candidate-row')).toHaveText(['RKRaj KumarAdd']);
-  expect(run.calls().filter(call => call.path === '/v1/person/directory').at(-1)!.body).toEqual({ limit: 10, query: 'raj' });
+  expect(run.calls().filter(call => call.path === '/v1/person/directory').at(-1)!.body).toEqual({ query: 'raj' });
 
   await page.getByTestId('candidate-add').click();
   await expect(page.getByTestId('people-added')).toContainText('Added Raj Kumar.');

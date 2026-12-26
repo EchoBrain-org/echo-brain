@@ -1,28 +1,22 @@
-import { canonicalJson, sha256Digest, type JsonObject, type Sha256Digest } from "@echo-brain/federation-protocol";
-import {
-  APPROVAL_DECISION_SNAPSHOT_SURFACE_V1,
-  type OrganizationRecordDecisionBriefV1,
-} from "@echo-brain/organization-protocol";
+import { canonicalJson, canonicalSha256, sha256Digest, type JsonObject, type Sha256Digest } from "@echo-brain/federation-protocol";
+import type { OrganizationRecordDecisionBriefV1 } from "@echo-brain/organization-protocol";
 import {
   RecordRetrievalSourceSnapshotPortV1,
   type OrganizationRecordAppenderV4,
   type V4RecordEnvelopeView,
 } from "@echo-brain/organization-record/organization-record-api-v1";
 import {
-  READABLE_SEARCH_CONTENT_BASELINE_V2,
-  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3,
-  READABLE_SEARCH_FACTS_BASELINE_V3,
-  READABLE_SEARCH_LEXICAL_BASELINE_V2,
+  READABLE_SEARCH_CONTENT_BASELINE,
+  READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION,
+  READABLE_SEARCH_FACTS_BASELINE,
+  READABLE_SEARCH_LEXICAL_BASELINE,
   buildReadableSearchGenerationV1,
   readableSearchPlaneBaselineSha256,
   warmReadableSearchActiveGenerationV1,
   type ReadableSearchActiveGenerationV1,
 } from "@echo-brain/organization-retrieval/readable-search-engine-v1";
 import type Database from "better-sqlite3";
-import {
-  approvedDecisionSnapshotV2Sha256,
-  validateApprovedDecisionSnapshotV2,
-} from "../../../../packages/organization-protocol/src/approved-decision-snapshot-v2.js";
+import { validateApprovedDecisionSnapshotV2 } from "../../../../packages/organization-protocol/src/approved-decision-snapshot-v2.js";
 import {
   createOrganizationRecordEnvelopeV4,
   verifyOrganizationRecordEnvelopeV4,
@@ -84,11 +78,8 @@ export async function appendSignedApprovalV1(
   const coordinates = input.coordinates ?? COORDINATES;
   const final_approver = { principal_id: input.final_approver.principal_id, membership_id: input.final_approver.membership_id };
   const issued_at = input.issued_at ?? SIGNED_APPROVAL_ISSUED_AT;
-  const transform = (snapshot: ReturnType<typeof validateApprovedDecisionSnapshotV2>, surface?: string) => validateApprovedDecisionSnapshotV2({
-    ...snapshot, approved_payload: { ...snapshot.approved_payload, ...(surface === undefined ? {} : { surface }),
-      brief: input.brief === undefined ? snapshot.approved_payload.brief : input.brief(snapshot.approved_payload.brief) },
-  });
-  const shaped = transform(approvedSnapshot(approval_id, 1, input.signals), APPROVAL_DECISION_SNAPSHOT_SURFACE_V1);
+  const base = approvedSnapshot(approval_id, 1, input.signals);
+  const shaped = validateApprovedDecisionSnapshotV2({ ...base, approved_payload: { ...base.approved_payload, brief: input.brief?.(base.approved_payload.brief) ?? base.approved_payload.brief } });
   // The fixture's reasons support nothing, and a destination group holds only reasons for its items (an unsupported one
   // goes to Only me alone): each supports the first item, so every record keeps every signal it is given.
   const first = [...shaped.approved_payload.brief.decisions, ...shaped.approved_payload.brief.actions][0]?.id;
@@ -105,7 +96,7 @@ export async function appendSignedApprovalV1(
   const command_id = `${surface === "slack" ? "slack:" : ""}${SIGNED_APPROVAL_PRIVATE_MARKER}-${approval_id}`;
   const projects = [...input.projects];
   const body: ApprovalDecisionBodyV1 = {
-    request: { approval_id, command_id, snapshot_sha256: approvedDecisionSnapshotV2Sha256(snapshot), action: "approve",
+    request: { approval_id, command_id, snapshot_sha256: canonicalSha256(snapshot), action: "approve",
       routes: [...brief.decisions, ...brief.actions].map((signal) => ({ signal_id: signal.id, project_ids: projects, ...(input.private === true ? { private: true as const } : {}) })),
       owners: input.action_owners ?? [] },
     surface, actor: { organization_id: coordinates.organization_id, ...final_approver },
@@ -120,26 +111,23 @@ export async function appendSignedApprovalV1(
   const lineage = { authority_id: coordinates.authority_id, organization_id: coordinates.organization_id, state_lineage_id: coordinates.state_lineage_id };
   await app.append({
     approval_id: built!.approval_id, action: "approve", semantic_idempotency_key: built!.semantic_idempotency_key,
-    receipt_issued_at: issued_at, authorization_witness: built!.authorization_witness,
+    approved_at: issued_at, authorization_witness: built!.authorization_witness,
     envelope_factory: {
-      create: async (allocation) => createOrganizationRecordEnvelopeV4({
+      create: (allocation) => createOrganizationRecordEnvelopeV4({
         envelope_id: `envelope-${approval_id}`, issued_at,
         predecessor_position: allocation.predecessor_position,
         predecessor_record_sha256: allocation.predecessor_record_sha256,
         human_act_record_input,
         source_provenance: { ...sourceProvenance(), ...lineage },
         processor_provenance: { ...processorProvenance(), ...lineage },
-      }, authority.pinned, coordinates.state_lineage_id, authority.sign, SIGNED_APPROVAL_CODECS) as unknown as JsonObject,
-      verify: (value) => verifyOrganizationRecordEnvelopeV4(
-        value, authority.pinned, coordinates.state_lineage_id, SIGNED_APPROVAL_CODECS,
-      ) as unknown as V4RecordEnvelopeView & JsonObject,
+      }, authority.pinned, coordinates.state_lineage_id, authority.sign, SIGNED_APPROVAL_CODECS) as unknown as V4RecordEnvelopeView & JsonObject,
     },
     receipt_factory: receiptFactory(authority, { sign_calls: { value: 0 }, state_lineage_id: coordinates.state_lineage_id }, SIGNED_APPROVAL_CODECS),
   });
   return built!.approval_id;
 }
 
-function plane(role: string, schema_sha256: Sha256Digest, database_schema_version: 1 | 2 | 3) {
+function plane(role: string, schema_sha256: Sha256Digest, database_schema_version: 1 | 2 | 4) {
   const manifest_json = canonicalJson({
     schema_version: 1, kind: "echo-state-lineage-database-manifest-v1", role, ...COORDINATES,
     database_schema_version, schema_sha256, created_at: "2026-08-21T12:00:00.000Z", creating_artifact_revision: "test",
@@ -168,9 +156,9 @@ export function generationFromRecordDatabase(input: {
   const built = buildReadableSearchGenerationV1({
     state_directory: input.state_directory,
     lineage: { ...COORDINATES, planes: {
-      facts: plane("retrieval-facts", readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE_V3), READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION_V3),
-      content: plane("retrieval-content", readableSearchPlaneBaselineSha256(READABLE_SEARCH_CONTENT_BASELINE_V2), READABLE_SEARCH_CONTENT_BASELINE_V2.schema_version),
-      lexical: plane("retrieval-lexical", readableSearchPlaneBaselineSha256(READABLE_SEARCH_LEXICAL_BASELINE_V2), READABLE_SEARCH_LEXICAL_BASELINE_V2.schema_version),
+      facts: plane("retrieval-facts", readableSearchPlaneBaselineSha256(READABLE_SEARCH_FACTS_BASELINE), READABLE_SEARCH_FACTS_BASELINE_SCHEMA_VERSION),
+      content: plane("retrieval-content", readableSearchPlaneBaselineSha256(READABLE_SEARCH_CONTENT_BASELINE), READABLE_SEARCH_CONTENT_BASELINE.schema_version),
+      lexical: plane("retrieval-lexical", readableSearchPlaneBaselineSha256(READABLE_SEARCH_LEXICAL_BASELINE), READABLE_SEARCH_LEXICAL_BASELINE.schema_version),
     } },
     exact_head: { ...COORDINATES, position: head.position, record_sha256: head.record_sha256 },
     retrieval_contract_sha256: contract.retrieval_contract_sha256,

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  confluenceSpacesView, granolaFoldersView, projectConfluenceMappingView, projectGranolaMappingView,
+  projectToolView, toolChoicesView,
   abandonView, answerView, askCheckView, askStepView, changeView, createdView, directoryView, employeesView, evidenceView, failureView, homeView, invitationView, listView, membersView,
   noteTitle, openItemsView, openItemView, openView, revokedView, projectActivityView, projectView, receiptView, recordRead, recordView,
   savedOriginalView, statusView, toolAttemptStatusView, toolAttemptView, toolsView, ViewError, writeStatusView,
 } from '../../src/host/views.js';
 import { personRecordAtomIdV1, type PersonCitedRecordItemV1, type PersonCitedRecordV1 } from '@echo-brain/organization-api';
-import { checkOf } from '../../src/shared/protocol.js';
+import { checkOf, type AskPrevious } from '../../src/shared/protocol.js';
 import { askText } from '../../src/shared/query.js';
 import { blocksAnswer } from '../fixtures/authority.js';
 import { askLine } from './ask-line.js';
@@ -68,7 +68,7 @@ describe('view models copy only what the renderer may see', () => {
     const decision = { approval_id: 'apr_1', record_sha256: sha('2'), title: 'Pilot planning', first_line: null, approved_at: '2026-10-07T10:00:00.000Z', project_ids: [] };
     const base = {
       item_id: 'itm_00000001', run_id: 'run_00000001', kind: 'ticket', relation: 'conflicts', expected: 'launch next week', approver: person,
-      owner: { ...person, match: 'jira_account' }, waits_on: 'owner', state: 'open', created_at: '2026-10-07T10:05:00.000Z', sent_at: '2026-10-07T11:00:00.000Z',
+      owner: { ...person, match: 'matched' }, waits_on: 'owner', state: 'open', created_at: '2026-10-07T10:05:00.000Z', sent_at: '2026-10-07T11:00:00.000Z',
       state_set_at: '2026-10-07T11:00:00.000Z', state_set_by: person, owner_set_at: '2026-10-07T12:00:00.000Z', owner_set_by: person, send_included: true,
       due_on: null, can: { set_state: true, assign: true, edit: false, send: false }, reach: 'no_access',
     } as const;
@@ -191,13 +191,12 @@ describe('view models copy only what the renderer may see', () => {
     const answer = answerView(askLine({
       schema_version: 8, kind: 'echo-clean-person-answer-v8', scope: { kind: 'global' }, outcome: 'partial',
       citations: [{ citation, kind: 'decision', label: 'Project review', visibility: 'project' }],
-      direct: { text: 'A summary.', citation_indexes: [0], private: false },
       parts: [{ question: 'What changed?', status: 'records_only', statements: [], gap: 'No prose was available.',
         records: [{ text: 'Exact\n  fallback', citation_indexes: [0], private: false }] }],
       notice: 'Meeting records were unavailable.',
     }), { kind: 'global' });
     expect(answer).toMatchObject({ outcome: 'partial',
-      direct: { private: false, citation_indexes: [0] }, parts: [{ status: 'records_only', records: [{ text: 'Exact\n  fallback' }] }],
+      parts: [{ status: 'records_only', records: [{ text: 'Exact\n  fallback' }] }],
       sources: [{ kind: 'record', label: 'Project review', record: { policy_id: 'project-members-readable-person-v1' } }],
     });
     expect(answer).not.toHaveProperty('notice');
@@ -235,11 +234,9 @@ describe('view models copy only what the renderer may see', () => {
   });
 
   it('reads a stored note or saved document as saved, anything else as unknown', () => {
-    expect(writeStatusView({ kind: 'echo-person-update-status-v3', status: 'stored' }, 'note')).toEqual({ state: 'saved' });
-    // After leaving a project the note names, the Authority returns only the saved proof (ADR-0023).
     expect(writeStatusView({ kind: 'echo-person-update-saved-v3', status: 'stored' }, 'note')).toEqual({ state: 'saved' });
     expect(writeStatusView({ ok: true, result: { state: 'saved' } }, 'document')).toEqual({ state: 'saved' });
-    expect(writeStatusView({ kind: 'echo-person-update-status-v3', status: 'pending' }, 'note')).toEqual({ state: 'unknown' });
+    for (const other of [{ kind: 'echo-person-update-saved-v3', status: 'pending' }, { kind: 'echo-person-update-receipt-v3', status: 'stored' }]) expect(writeStatusView(other, 'note')).toEqual({ state: 'unknown' });
   });
 });
 
@@ -385,7 +382,7 @@ describe('an approved record shows only what the source pane or the reader needs
   /** What `person records --record-sha256 --brief` prints for one listed record: its cited part. */
   const reply = (cited: Partial<PersonCitedRecordV1>): { readonly ok: true; readonly result: PersonCitedRecordV1 } => ({ ok: true, result: {
     schema_version: 1, kind: 'echo-person-cited-record-v1', record_sha256: sha('5') as `sha256:${string}`, policy_id: 'project-members-readable-person-v1',
-    approved_at: APPROVED, all_day: false, participants: [], participants_more: false,
+    approved_at: APPROVED, all_day: false, participants: [],
     decisions: { items: [] }, actions: { items: [] }, rationales: { items: [] }, ...cited,
   } });
 
@@ -398,7 +395,7 @@ describe('an approved record shows only what the source pane or the reader needs
       rationales: { items: [item('r1', 'It funds the launch.')] },
     }), asked)).toEqual({
       title: 'Tuesday sync', approved_at: APPROVED, started_at: '2026-09-15T17:00:00Z', timezone: 'America/Los_Angeles', all_day: false, approved_by: 'Maya Chen',
-      participants: ['Maya Chen', 'Ari'], participants_more: false, visibility: 'project',
+      participants: ['Maya Chen', 'Ari'], visibility: 'project',
       decisions: { items: [
         { text: 'Ship annual plans first.', status: 'proposed', excerpts: [{ quote: 'Annual first.', at: '2026-09-15T17:12:00Z' }, { quote: 'Two' }], atom_id: atom('d1') },
         { text: 'Keep monthly plans.', excerpts: [], atom_id: atom('d2') },
@@ -416,7 +413,6 @@ describe('an approved record shows only what the source pane or the reader needs
     expect(view.decisions.items.map(entry => entry.atom_id)).toEqual(decisions.map(entry => entry.atom_id));
     expect(view.decisions.items[0]!.text).toBe('x'.repeat(25_000));
     expect(view.participants).toHaveLength(40);
-    expect(view.participants_more).toBe(false);
   });
 
   it('for the reader, asked by its digest alone, under either policy: every item, each text whole, its approval time, and no quote (ADR-0024)', () => {
@@ -466,9 +462,9 @@ describe('documents, members and project changes', () => {
   });
 
   it('members are only for the project asked for, and a project read only that project', () => {
-    const members = { schema_version: 1, kind: 'echo-project-members-v1', project_id: PROJECT, next_cursor: null,
+    const members = { schema_version: 1, kind: 'echo-project-members-v1', project_id: PROJECT,
       items: [{ membership_id: MEMBERSHIP('1'), display_name: 'Ari', role: 'lead' }] };
-    expect(membersView(members, PROJECT).items).toEqual([{ membership_id: MEMBERSHIP('1'), display_name: 'Ari', role: 'lead' }]);
+    expect(membersView(members, PROJECT)).toEqual([{ membership_id: MEMBERSHIP('1'), display_name: 'Ari', role: 'lead' }]);
     expect(() => membersView(members, OTHER)).toThrow(ViewError);
     const summary = { schema_version: 2, kind: 'echo-project-summary-v2', project_id: PROJECT, name: 'Apollo', created_at: AT, role: 'member', status: 'active' };
     expect(projectView(summary, PROJECT)).toEqual({ project_id: PROJECT, name: 'Apollo', created_at: AT, role: 'member', status: 'active' });
@@ -476,9 +472,9 @@ describe('documents, members and project changes', () => {
   });
 
   it('the organization directory is a name and a membership id for each person', () => {
-    const people = { schema_version: 1, kind: 'echo-organization-directory-v1', next_cursor: 'AQ', items: [{ membership_id: MEMBERSHIP('2'), display_name: 'Raj' }] };
-    expect(directoryView(people)).toEqual({ items: [{ membership_id: MEMBERSHIP('2'), display_name: 'Raj' }], next_cursor: 'AQ' });
-    expect(directoryView({ ...people, items: [], next_cursor: null })).toEqual({ items: [], next_cursor: null });
+    const people = { schema_version: 1, kind: 'echo-organization-directory-v1', items: [{ membership_id: MEMBERSHIP('2'), display_name: 'Raj' }] };
+    expect(directoryView(people)).toEqual([{ membership_id: MEMBERSHIP('2'), display_name: 'Raj' }]);
+    expect(directoryView({ ...people, items: [] })).toEqual([]);
   });
 
   it('a change is made only by the receipt for exactly that request and change', () => {
@@ -648,12 +644,11 @@ describe('your workspace and your tools\' containers in an answer and its progre
 });
 
 describe('a streamed answer\'s receipt (ADR-0039, ADR-0040, ADR-0043)', () => {
-  it('takes the receipt as how many items the answer looked through, and nothing it searched or read', () => {
-    const receipt = { looked_through: 14, elapsed_ms: 48_000, rows: [{ type: 'searched', sources: [{ kind: 'meetings' }], found: 6 }, { type: 'read', items: [named] }] };
-    expect(answerView(askLine(v8([named]), receipt), { kind: 'global' }).receipt).toStrictEqual({ looked_through: 14 });
+  it('takes the receipt as how many items the answer looked through', () => {
+    expect(answerView(askLine(v8([named]), { looked_through: 14 }), { kind: 'global' }).receipt).toStrictEqual({ looked_through: 14 });
   });
 
-  // What the result line may hold (V8 only, a receipt that covers its rows) is the contract's to test (organization-api
+  // What the result line may hold (V8 only, a receipt that is one count) is the contract's to test (organization-api
   // person-ask-progress-v3 and person-answer-v8): here, that the view reads it through the contract.
   it('comes with every answer, and never with an answer from before V8', () => {
     expect(() => answerView({ ok: true, result: v8([named]) }, { kind: 'global' })).toThrow(ViewError);
@@ -692,6 +687,7 @@ describe('an answer on the Ask timeline, and the two reads beside it (ADR-0047)'
     section_id: 'summary', version: '3', permalink: 'https://example.atlassian.net/wiki/pages/viewpage.action?pageId=31010', text_sha256: sha('9') } };
   const note = { citation: passage('a'), kind: 'note', label: 'Launch notes', visibility: 'team' };
   const line = (fields: Record<string, unknown>) => askLine({ ...v8([ticket]), ...fields });
+  const previousTurn = (purpose: AskPrevious['purpose']): AskPrevious => ({ purpose, question: 'Who owns it?', asked_at: AT, statements: [], citations: [] });
 
   it('keeps every source\'s citation as the answer carried it, and the evidence citation of each that can change or go', () => {
     const cited = [named, ticket, followUp, page, note, project, person, tool, container];
@@ -725,11 +721,12 @@ describe('an answer on the Ask timeline, and the two reads beside it (ADR-0047)'
   it('reads "Which one?": its choices and the question asked, and no part', () => {
     const choices = [{ label: 'THERM-482 · Sensor drift', question: 'Who owns THERM-482?' }, { label: 'THERM-490 · DVT retest', question: 'Who owns THERM-490?' }];
     const clarify = line({ outcome: 'clarify', citations: [], parts: [], question: 'Who owns it?', choices });
-    expect(answerView(clarify, scope, undefined, true)).toEqual({ scope, sources: [], parts: [], outcome: 'clarify', receipt: { looked_through: 0 }, question: 'Who owns it?', choices });
+    expect(answerView(clarify, scope, undefined, previousTurn('follow_up'))).toEqual({ scope, sources: [], parts: [], outcome: 'clarify', receipt: { looked_through: 0 }, question: 'Who owns it?', choices });
     const researchChoices = choices.map((choice, index) => ({ ...choice, citation: index === 0 ? ticket.citation : record }));
     const first = line({ outcome: 'clarify', citations: [], parts: [], question: 'Who owns it?', choices: researchChoices });
-    expect(answerView(first, scope, 0, false, true, true).choices).toEqual(researchChoices);
-    expect(() => answerView(first, scope, 0, false, true)).toThrow(ViewError);
+    expect(answerView(first, scope, 0).choices).toEqual(researchChoices);
+    expect(answerView(first, scope, undefined, previousTurn('follow_up')).choices).toEqual(researchChoices);
+    expect(() => answerView(first, scope, undefined, previousTurn('ask_again'))).toThrow(ViewError);
   });
 
   it('reads where an answer says the question belongs among the threads the Ask sent, and refuses one that does not fit what it sent (ADR-0056, T2)', () => {
@@ -758,21 +755,22 @@ describe('an answer on the Ask timeline, and the two reads beside it (ADR-0047)'
       [line({}), 0, true, null], [line({}), 3, true, null], [line({}), 0, false, null], [line({}), 3, false, null],
       [line({ question }), 3, false, null], [line({ question }), 0, false, null], [line({ question, merge: [0] }), 3, false, null],
     ] as const) {
-      if (read === null) expect(() => answerView(answer, scope, threads, continued), JSON.stringify([answer, threads, continued])).toThrow(ViewError);
+      const previous = continued ? previousTurn('follow_up') : undefined;
+      if (read === null) expect(() => answerView(answer, scope, threads, previous), JSON.stringify([answer, threads, continued])).toThrow(ViewError);
       else {
-        const view = answerView(answer, scope, threads, continued);
+        const view = answerView(answer, scope, threads, previous);
         expect(view).toMatchObject(read);
         for (const key of ['question', 'thread', 'merge'] as const) if (!(key in read)) expect(view).not.toHaveProperty(key);
       }
     }
   });
 
-  it('passes a label on only to an Ask that read labels and carried a previous turn, and refuses one it did not ask for (ADR-0057, T2)', () => {
+  it('passes a label on only to a follow-up, and refuses one beside an Ask again or no previous turn (ADR-0057, T2)', () => {
     const question = 'did the pilot date move?';
     const labelled = line({ question, label: 'pilot: start, date' });
-    for (const threads of [undefined, 2]) expect(answerView(labelled, scope, threads, true, true)).toMatchObject({ question, label: 'pilot: start, date' });
-    expect(answerView(line({ question }), scope, 2, true, true)).not.toHaveProperty('label');
-    for (const [continued, labels] of [[true, false], [false, true]] as const) expect(() => answerView(labelled, scope, undefined, continued, labels)).toThrow(ViewError);
+    for (const threads of [undefined, 2]) expect(answerView(labelled, scope, threads, previousTurn('follow_up'))).toMatchObject({ question, label: 'pilot: start, date' });
+    expect(answerView(line({ question }), scope, 2, previousTurn('follow_up'))).not.toHaveProperty('label');
+    for (const previous of [previousTurn('ask_again'), undefined]) expect(() => answerView(labelled, scope, undefined, previous)).toThrow(ViewError);
   });
 
   it('reads a source check (C1): a state per item asked, in order; anything else is not its output', () => {
@@ -795,15 +793,21 @@ describe('an answer on the Ask timeline, and the two reads beside it (ADR-0047)'
   });
 });
 
-describe('tool mappings and pickers', () => {
-  it('takes a mapping and a picker page of any length the Authority sends', () => {
-    const project = 'prj_11111111-1111-4111-8111-111111111111';
-    const revision = '11111111-1111-4111-8111-111111111112';
-    const folders = Array.from({ length: 25 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`);
-    const spaces = Array.from({ length: 25 }, (_, index) => String(index + 1));
-    expect(projectGranolaMappingView({ ok: true, result: { schema_version: 1, project_id: project, revision, mapping: { folder_ids: folders } } }, project).mapping?.folder_ids).toHaveLength(25);
-    expect(projectConfluenceMappingView({ ok: true, result: { schema_version: 1, project_id: project, revision, mapping: { space_ids: spaces } } }, project).mapping?.space_ids).toHaveLength(25);
-    expect(granolaFoldersView({ ok: true, result: { schema_version: 1, items: folders.map(id => ({ id, key: id, name: 'Folder' })), next_cursor: null } }).items).toHaveLength(25);
-    expect(confluenceSpacesView({ ok: true, result: { schema_version: 1, items: spaces.map(id => ({ id, key: `K${id}`, name: 'Space' })), next_cursor: null } }).items).toHaveLength(25);
+describe('what a project reads from a tool', () => {
+  const project = 'prj_11111111-1111-4111-8111-111111111111', revision = '11111111-1111-4111-8111-111111111112';
+  const setting = (mapping: unknown) => ({ ok: true, result: { schema_version: 1, project_id: project, revision, mapping } });
+
+  it('takes a mapping and a page of choices of any length, without the tool\'s site, and only for the project asked for', () => {
+    const containers = Array.from({ length: 25 }, (_, index) => ({ id: `container-${index}`, key: index === 0 ? 'ECHO' : null }));
+    expect(projectToolView(setting({ scope_id: 'scope-1', containers }), project)).toEqual({ revision, containers });
+    expect(projectToolView(setting(null), project)).toEqual({ revision, containers: [] });
+    expect(() => projectToolView(setting({ scope_id: 'scope-1', containers }), 'prj_22222222-2222-4222-8222-222222222222')).toThrow(ViewError);
+    const items = containers.map(({ id }) => ({ id, key: id, name: 'Space' }));
+    expect(toolChoicesView({ ok: true, result: { schema_version: 1, items, next_cursor: 'next' } })).toEqual({ items, next_cursor: 'next' });
+  });
+
+  it('refuses a mapping or a page the contract refuses', () => {
+    expect(() => projectToolView(setting({ scope_id: 'scope-1', containers: [] }), project)).toThrow(ViewError);
+    expect(() => toolChoicesView({ ok: true, result: { schema_version: 1, items: [{ id: '../1', key: 'K', name: 'Space' }], next_cursor: null } })).toThrow(ViewError);
   });
 });
