@@ -115,6 +115,15 @@ out as a `CI tested tree` notice annotation, and the plan trusts a green
 result only for that tree. A green parent pull request cannot justify a skip
 if its tested merge tree differs from the tree at the parent branch tip.
 
+The [merge planner](../../tools/verification-plan.mjs) runs with Node and Git.
+Another runner can call `planTestedMerge` with `gitIn(checkout)` as `git`, the
+checked-out merge SHA as `sha`, the expected `head` and `expectedBase` commit
+IDs, and a trusted `verifyBase(commit, tree)` callback. Return `"passed"` only
+for an independently verified success on that commit and tree. Never take
+this result from the pull request. Without proof the planner selects every
+job. A runner must also build the Authority container on every run. GitHub
+still owns check lookup, retry permissions, and the required status.
+
 The aggregate uses `if: always()` and succeeds only when the plan succeeded,
 every selected job's result equals `success`, and every deselected job's
 result equals `skipped`. A failed or cancelled plan, or a missing plan output,

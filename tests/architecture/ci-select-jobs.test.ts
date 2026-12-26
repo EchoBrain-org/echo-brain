@@ -4,14 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import {
-  JOB_INPUTS,
-  JOB_OUTPUTS,
-  REQUIRED_CHECK,
-  TESTED_TREE,
-  gitIn,
-  selectJobs,
-} from "../../tools/ci-select-jobs.mjs";
+import { JOB_OUTPUTS, REQUIRED_CHECK, TESTED_TREE, selectJobs } from "../../tools/ci-select-jobs.mjs";
+import { JOB_INPUTS, gitIn, planTestedMerge } from "../../tools/verification-plan.mjs";
 
 const REPO = resolve(import.meta.dirname, "../..");
 const WORKFLOW = readFileSync(resolve(REPO, ".github/workflows/ci.yml"), "utf8");
@@ -140,7 +134,6 @@ function stackedEvent(merge: Merge) {
   };
 }
 
-// Selects for a merge whose base passed, unless `change` alters that.
 async function selectFor(merge: Merge, change: (fixture: Fixture) => void = () => {}, input: Record<string, unknown> = {}) {
   const fixture = greenCheck(merge.base, merge.baseTree);
   change(fixture);
@@ -153,9 +146,24 @@ async function selectFor(merge: Merge, change: (fixture: Fixture) => void = () =
   return { selection, requested: github.requested, delays: github.delays };
 }
 
+describe("tested merge verification without a CI provider", () => {
+  it("runs every job without a trusted result for the base tree", async () => {
+    const { git, sha, head, base } = authorityOnly();
+    const candidate = { git, sha, head };
+    const verifyBase = async () => "passed";
+    for (const input of [
+      candidate,
+      { ...candidate, verifyBase: async () => "another tree" },
+      { ...candidate, verifyBase: async () => { throw new Error("proof unavailable"); } },
+      { ...candidate, expectedBase: head, verifyBase },
+      { ...candidate, head: base, verifyBase },
+    ]) {
+      expect(await planTestedMerge(input)).toMatchObject({ mode: "full", jobs: EVERY_JOB });
+    }
+  });
+});
+
 describe("pull-request job selection", () => {
-  // Changed paths and the jobs they select. Skipping a job reads the base's
-  // required check and the tree it tested; selecting every job reads nothing.
   const pullRequestJobs: Array<[string, string[], typeof EVERY_JOB]> = [
     ["an Authority-only change skips the desktop and Person-client package jobs (#277)", [
       "docs/architecture/connector-contracts.md",
@@ -173,10 +181,20 @@ describe("pull-request job selection", () => {
   it.each(pullRequestJobs)("%s", async (_name, changed, jobs) => {
     const merge = pullRequestMerge(changed);
     const skipsAJob = !jobs.desktop_app || !jobs.person_client_package;
+    const proofs: string[][] = [];
+    const plan = await planTestedMerge({
+      git: merge.git, sha: merge.sha, head: merge.head,
+      async verifyBase(base, tree) {
+        proofs.push([base, tree]);
+        return "passed";
+      },
+    });
+    expect(plan).toMatchObject({ mode: "pull-request", jobs });
+    expect(proofs).toEqual(skipsAJob ? [[merge.base, merge.baseTree]] : []);
     for (const event of [merge.event, stackedEvent(merge)]) {
       const { selection, requested, delays } = await selectFor(merge, undefined, { event });
-      expect(selection.jobs).toEqual(jobs);
-      expect(selection.mode).toBe("pull-request");
+      expect(selection.jobs).toEqual(plan.jobs);
+      expect(selection.mode).toBe(plan.mode);
       expect(requested.sort()).toEqual(skipsAJob ? Object.keys(greenCheck(merge.base, merge.baseTree)).sort() : []);
       expect(delays).toEqual([]);
     }
@@ -193,6 +211,7 @@ describe("pull-request job selection", () => {
     ["services/organization-authority/.gitignore", true, true],
     [".github/workflows/ci.yml", true, true],
     ["tools/ci-select-jobs.mjs", true, true],
+    ["tools/verification-plan.mjs", true, true],
     ["tools/ci-runner-info.mjs", true, false],
     ["tools/clean-v1-release.mjs", true, true],
     ["deploy/release/release-artifact-validation.mjs", true, true],
@@ -236,7 +255,7 @@ describe("pull-request job selection", () => {
 
   it.each(["base", "head"] as const)("rejects a stacked %s from another repository or commit", async (side) => {
     const merge = authorityOnly();
-    for (const change of [{ repo: { full_name: "other/echo-brain" } }, { sha: "f".repeat(40) }]) {
+    for (const change of [{ repo: { full_name: "other/echo-brain" } }, { sha: "f".repeat(40) }, { sha: undefined }]) {
       const event = stackedEvent(merge);
       Object.assign(event.pull_request[side], change);
       const { selection, requested } = await selectFor(merge, undefined, { event });
@@ -521,6 +540,7 @@ describe("job input closures", () => {
       for (const path of [
         ".github/workflows/ci.yml",
         "tools/ci-select-jobs.mjs",
+        "tools/verification-plan.mjs",
         "package.json",
         "npm-shrinkwrap.json",
         "tsconfig.build.json",
