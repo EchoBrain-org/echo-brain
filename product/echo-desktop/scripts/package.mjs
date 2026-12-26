@@ -6,10 +6,11 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readValidatedPersonClientReleaseArtifact, sha256File } from '../../../deploy/release/release-artifact-validation.mjs';
 import { canonicalJson, readCleanV1Release } from '../../../tools/clean-v1-release.mjs';
+import { sanitizedGitEnv, verifyWorktreeRoot } from '../../../tools/lib/git-env.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repository = resolve(root, '..', '..');
-const run = (command, args, cwd = root) => execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+const run = (command, args, cwd = root) => execFileSync(command, args, { cwd, encoding: 'utf8', env: sanitizedGitEnv(), stdio: ['ignore', 'pipe', 'inherit'] });
 const fail = message => { throw new Error(`Release packaging: ${message}`); };
 const RELEASE_INPUTS = ['--release', '--artifact', '--update-config'];
 
@@ -48,7 +49,8 @@ async function main(args) {
   if (!['darwin', 'linux'].includes(platform)) throw new Error('Supported package targets: --mac or --linux.');
   const linux = platform === 'linux';
 
-  if (run('git', ['status', '--porcelain'], repository).trim() !== '') {
+  verifyWorktreeRoot(repository, { exactRoot: true, fail });
+  if (run('git', ['-C', repository, 'status', '--porcelain'], repository).trim() !== '') {
     console.error('Refusing to package: commit your changes first.');
     process.exit(1);
   }
@@ -81,7 +83,8 @@ async function main(args) {
 
 async function readRelease({ '--release': releasePath, '--artifact': artifactPath, '--update-config': configPath }) {
   const record = readCleanV1Release(releasePath);
-  if (run('git', ['rev-parse', 'HEAD'], repository).trim() !== record.source_sha) fail('HEAD must be the release source_sha');
+  verifyWorktreeRoot(repository, { exactRoot: true, fail });
+  if (run('git', ['-C', repository, 'rev-parse', 'HEAD'], repository).trim() !== record.source_sha) fail('HEAD must be the release source_sha');
   for (const [path, name] of [[artifactPath, 'client artifact'], [configPath, 'update config']]) {
     if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) fail(`${name} must be a regular file`);
   }
@@ -98,7 +101,7 @@ async function readRelease({ '--release': releasePath, '--artifact': artifactPat
   });
   // Packing a client rebuilds the gitignored workspace dist that host.mjs bundles, and a release packs none: without this an
   // older commit's build could ship under this identity. stdout carries the result line, so tsc's output goes to stderr.
-  try { execFileSync(process.execPath, [join(repository, 'tools', 'build.mjs'), '--person-client'], { cwd: repository, stdio: ['ignore', 2, 'inherit'] }); } catch { fail('the Person client did not build from HEAD'); }
+  try { execFileSync(process.execPath, [join(repository, 'tools', 'build.mjs'), '--person-client'], { cwd: repository, env: sanitizedGitEnv(), stdio: ['ignore', 2, 'inherit'] }); } catch { fail('the Person client did not build from HEAD'); }
   let built;
   try { built = JSON.parse(readFileSync(join(repository, 'src', 'product', 'person-client', 'dist', 'build-identity.v1.json'), 'utf8')); } catch { fail('the rebuilt Person client has no build identity'); }
   requireReleaseClientBuild(built, record);

@@ -4,8 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { deflateSync } from 'node:zlib';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sanitizedGitEnv, verifyWorktreeRoot } from '../../../tools/lib/git-env.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'build');
@@ -50,7 +51,9 @@ for (const family of ['geist', 'geist-mono']) {
 }
 
 // Dirty anywhere in the repository counts: the host bundles the organization API, and the app ships the person client.
-const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+const repository = resolve(root, '..', '..');
+verifyWorktreeRoot(repository, { exactRoot: true });
+const git = args => execFileSync('git', ['-C', repository, ...args], { cwd: repository, encoding: 'utf8', env: sanitizedGitEnv() }).trim();
 writeFileSync(join(out, 'build-info.json'), JSON.stringify({
   source_sha: git(['rev-parse', 'HEAD']), dirty: git(['status', '--porcelain']) !== '',
 }));

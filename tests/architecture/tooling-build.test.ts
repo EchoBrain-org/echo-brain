@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 const REPO = resolve(import.meta.dirname, '../..');
 const BUILD_TOOL = join(REPO, 'tools', 'build.mjs');
+const GIT_ENV_HELPER = join(REPO, 'tools', 'lib', 'git-env.mjs');
 const roots: string[] = [];
 
 const workspaces = [
@@ -36,9 +37,10 @@ function fixture() {
   const bin = join(root, 'bin');
   const ledger = join(root, 'git-ledger');
   const compilerMarker = join(root, 'compiler-called');
-  mkdirSync(tools, { recursive: true });
+  mkdirSync(join(tools, 'lib'), { recursive: true });
   mkdirSync(bin, { recursive: true });
   copyFileSync(BUILD_TOOL, join(tools, 'build.mjs'));
+  copyFileSync(GIT_ENV_HELPER, join(tools, 'lib', 'git-env.mjs'));
   writeFileSync(join(root, 'package.json'), `${JSON.stringify({ workspaces })}\n`);
   mkdirSync(join(root, 'src', 'product', 'person-client'), { recursive: true });
   writeFileSync(
@@ -60,6 +62,8 @@ function fixture() {
     git,
     `#!/bin/sh
 printf '%s\\n' "$*" >> "$BUILD_LEDGER"
+if [ "$1" = '-C' ]; then shift 2; fi
+if [ "$1" = 'rev-parse' ] && [ "$2" = '--show-toplevel' ]; then pwd -P; exit 0; fi
 if [ "$1" = 'rev-parse' ]; then printf '%s\\n' '${'a'.repeat(40)}'; exit 0; fi
 if [ "$1" = 'status' ]; then exit 0; fi
 exit 1

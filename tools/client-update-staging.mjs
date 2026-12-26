@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sanitizedGitEnv, verifyWorktreeRoot } from './lib/git-env.mjs';
 import { awsCliArguments, privateDirectory, privateFile as boundedPrivateFile, runAwsCliOnce, sha256, singleAttemptAwsEnvironment, withReceiptLock as withLock, writePrivateFile } from './lib/operator-io.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,13 +38,14 @@ const canonical = value => {
 const jsonBytes = value => Buffer.from(`${canonical(value)}\n`);
 
 function git(args) {
-  try { return execFileSync('git', ['-C', REPO, ...args], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1024 * 1024 }); }
+  try { return execFileSync('git', ['-C', REPO, ...args], { cwd: REPO, env: sanitizedGitEnv(), stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1024 * 1024 }); }
   catch { fail('reviewed_source_unavailable'); }
 }
 
 // Planning can prepare a reviewable change set from a clean committed branch.
 // Execution rechecks that exact commit after it has merged into origin/main.
 function planningRuntime() {
+  verifyWorktreeRoot(REPO, { exactRoot: true, fail: () => fail('reviewed_source_unavailable') });
   if (git(['status', '--porcelain=v1', '--untracked-files=all']).length !== 0) fail('reviewed_clean_checkout_required');
   const commit = git(['rev-parse', 'HEAD']).toString('utf8').trim();
   if (!COMMIT.test(commit)) fail('reviewed_source_unavailable');

@@ -144,6 +144,7 @@ describe("Linux Person onboarding kit", () => {
       "deploy/release/release-artifact-validation.mjs",
       "deploy/release/start-person-onboarding-kit-linux.sh",
       "tools/clean-v1-release.mjs",
+      "tools/lib/git-env.mjs",
     ]) {
       mkdirSync(join(source, path, ".."), { recursive: true });
       copyFileSync(join(REPO, path), join(source, path));

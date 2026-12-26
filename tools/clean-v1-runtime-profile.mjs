@@ -6,6 +6,7 @@ import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { sanitizedGitEnv, verifyWorktreeRoot } from './lib/git-env.mjs';
 
 const MAX_PROFILE_BYTES = 128 * 1024;
 const MAX_FILE_BYTES = 64 * 1024;
@@ -95,10 +96,16 @@ function utf8File(path, label) {
 }
 
 function gitSourceSha(directory) {
+  verifyWorktreeRoot(directory, {
+    exactRoot: false,
+    fail: () => fail('source directory must be inside a Git worktree with a resolved HEAD and tracked profile files'),
+  });
   const runGit = (args) => {
     try {
       return execFileSync('git', ['-C', directory, ...args], {
+        cwd: directory,
         encoding: 'utf8',
+        env: sanitizedGitEnv(),
         stdio: ['ignore', 'pipe', 'ignore'],
       });
     } catch {
