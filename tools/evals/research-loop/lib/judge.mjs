@@ -136,6 +136,7 @@ export async function createOpenRouterJudge({ credential_file: credentialFile, m
         model, temperature: 0, max_tokens: 4_000,
         messages: [{ role: "system", content: JUDGE_SYSTEM }, { role: "user", content: JSON.stringify(input) }],
         response_format: { type: "json_schema", json_schema: { name: "research_loop_grade", strict: true, schema: JUDGE_SCHEMA } },
+        provider: { require_parameters: true, data_collection: "deny" },
       }),
       signal: AbortSignal.timeout(120_000),
     });
