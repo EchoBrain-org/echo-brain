@@ -15,6 +15,7 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { afterEach, describe, expect, it } from 'vitest';
+import { linuxDeb } from '../support/client-update-desktop.js';
 
 const REPO = resolve(import.meta.dirname, '../..');
 const GIT_ENV_HELPER = join(REPO, 'tools', 'lib', 'git-env.mjs');
@@ -35,6 +36,7 @@ const PACKAGING_GIT_SCRIPTS = [
   'tools/build.mjs',
   'tools/pack-person-client.mjs',
   'tools/build-authority-image.mjs',
+  'tools/authority-staging-release.mjs',
   'tools/clean-v1-runtime-profile.mjs',
   'tools/lib/source-checkout.mjs',
   'tools/release-preflight.mjs',
@@ -43,6 +45,8 @@ const PACKAGING_GIT_SCRIPTS = [
   'tools/client-update-staging.mjs',
   'product/echo-desktop/scripts/package.mjs',
   'product/echo-desktop/scripts/build.mjs',
+  'product/echo-desktop/scripts/check-deb.mjs',
+  'product/echo-desktop/scripts/smoke.mjs',
 ];
 
 const roots: string[] = [];
@@ -51,14 +55,17 @@ afterEach(() => {
   while (roots.length > 0) rmSync(roots.pop()!, { recursive: true, force: true });
 });
 
-function git(cwd: string, args: string[]): string {
+function gitBytes(cwd: string, args: string[]): Buffer {
   return execFileSync('git', ['-C', cwd, ...args], {
     cwd,
-    encoding: 'utf8',
     env: Object.fromEntries(
       Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
     ),
-  }).trim();
+  });
+}
+
+function git(cwd: string, args: string[]): string {
+  return gitBytes(cwd, args).toString('utf8').trim();
 }
 
 function initRepo(prefix: string, files: Record<string, string>): { root: string; sha: string } {
@@ -123,6 +130,7 @@ describe('INV-RELEASE-001 packaging Git environment sanitation and worktree bind
       PATH: '/usr/bin',
       GIT_DIR: '/other/.git',
       GIT_WORK_TREE: '/other',
+      GIT_INTERNAL_SUPER_PREFIX: 'other/',
       GIT_CONFIG_COUNT: '1',
       GIT_CONFIG_KEY_0: 'core.worktree',
       GIT_CONFIG_VALUE_0: '/other',
@@ -349,7 +357,20 @@ fi
     expect(dirtyResult.stderr).toContain('clean, committed source');
   });
 
-  it('requires every build/packaging/release script that invokes git to import tools/lib/git-env.mjs', () => {
+  it('checks the desktop deb against this checkout when Git points at a different postinst', () => {
+    const other = initRepo('echo-other-deb-', { 'product/echo-desktop/linux/postinst': 'other\n' });
+    const head = git(REPO, ['rev-parse', 'HEAD']);
+    const deb = linuxDeb(other.root, (path) => gitBytes(REPO, ['show', `${head}:${path}`]));
+    const result = spawnSync(
+      process.execPath,
+      [join(REPO, 'product/echo-desktop/scripts/check-deb.mjs'), deb.path],
+      { cwd: other.root, encoding: 'utf8', env: poisonedEnv(other.root) },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ status: 'checked', source_sha: head });
+  });
+
+  it('requires build, packaging and release scripts to use the shared Git environment', () => {
     const violations: string[] = [];
     for (const relPath of PACKAGING_GIT_SCRIPTS) {
       const text = readFileSync(join(REPO, relPath), 'utf8');
@@ -361,6 +382,7 @@ fi
         ts.ScriptKind.JS,
       );
       let importsGitEnv = false;
+      let usesGitEnv = false;
       const rawGitCalls: string[] = [];
 
       const visit = (node: ts.Node) => {
@@ -374,15 +396,17 @@ fi
         if (ts.isCallExpression(node)) {
           const callee = node.expression.getText(sourceFile);
           const firstArg = node.arguments[0];
-          if (
-            (callee === 'execFileSync' || callee === 'spawnSync') &&
-            firstArg !== undefined &&
-            ts.isStringLiteral(firstArg) &&
-            firstArg.text === 'git'
-          ) {
-            const optionsArg = node.arguments[2];
-            const optionsText = optionsArg ? optionsArg.getText(sourceFile) : '';
-            if (!optionsText.includes('sanitizedGitEnv')) {
+          if (callee === 'worktreeGit') usesGitEnv = true;
+          if (callee === 'execFileSync' || callee === 'spawnSync') {
+            const options = node.arguments[2];
+            const sanitized = options && ts.isObjectLiteralExpression(options) &&
+              options.properties.some((property) =>
+                ts.isPropertyAssignment(property) && property.name.getText(sourceFile) === 'env' &&
+                ts.isCallExpression(property.initializer) &&
+                property.initializer.expression.getText(sourceFile) === 'sanitizedGitEnv',
+              );
+            if (sanitized) usesGitEnv = true;
+            else if (firstArg && ts.isStringLiteral(firstArg) && firstArg.text === 'git') {
               const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
               rawGitCalls.push(`${relPath}:${line + 1} (${callee}('git', ...) without sanitizedGitEnv)`);
             }
@@ -392,8 +416,8 @@ fi
       };
       visit(sourceFile);
 
-      if (!importsGitEnv) {
-        violations.push(`${relPath}: must import tools/lib/git-env.mjs`);
+      if (!importsGitEnv || !usesGitEnv) {
+        violations.push(`${relPath}: must use tools/lib/git-env.mjs`);
       }
       violations.push(...rawGitCalls);
     }
