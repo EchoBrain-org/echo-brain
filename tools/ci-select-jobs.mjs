@@ -3,9 +3,9 @@
 // only when this plan deselected it. Anything this script cannot verify
 // selects every job.
 //
-// - A pull request into main skips the desktop and macOS Person-client jobs
-//   when the tested merge commit leaves their inputs identical to main and
-//   main's own `CI required checks` passed on that tree.
+// - A pull request into main or a same-repository stacked pull request skips
+//   the desktop and macOS Person-client jobs when the tested merge leaves
+//   their inputs unchanged and the base passed `CI required checks` on its tree.
 // - A push to main whose exact tree the merged pull request's head passed in
 //   `CI required checks` runs the history-dependent docs check and the
 //   Authority image (SHA provenance) instead of re-testing.
@@ -159,32 +159,38 @@ const BASE_CHECK_DELAYS = [0, 15_000, 15_000, 30_000, 30_000, 30_000, 30_000];
 
 async function selectPullRequestJobs({ event, sha, repository, git, api, sleep }) {
   const pullRequest = event?.pull_request;
-  // Stacked pull requests are tested against a branch whose jobs may not
-  // have run.
-  if (pullRequest?.base?.ref !== 'main') return everything('pull request base is not main');
+  const baseRef = pullRequest?.base?.ref;
+  if (typeof baseRef !== 'string' || !baseRef.trim()) return everything('missing pull request base');
+  const intoMain = baseRef === 'main';
+  if (!intoMain && (!repository || pullRequest.base.repo?.full_name !== repository ||
+      pullRequest.head?.repo?.full_name !== repository)) {
+    return everything('stacked pull request is not in this repository');
+  }
   if (!FULL_SHA.test(sha ?? '') || gitOutput(git, ['rev-parse', '--verify', 'HEAD']) !== sha) {
     return everything('checkout is not the tested merge commit');
   }
   const [commit, base, head, ...rest] = gitOutput(git, ['rev-list', '--parents', '-n', '1', sha]).split(' ');
-  if (commit !== sha || !FULL_SHA.test(base ?? '') || head !== pullRequest.head?.sha || rest.length !== 0) {
+  if (commit !== sha || !FULL_SHA.test(base ?? '') || !FULL_SHA.test(head ?? '') ||
+      head !== pullRequest.head?.sha || rest.length !== 0) {
     return everything('tested merge commit has an unexpected shape');
   }
+  if (!intoMain && base !== pullRequest.base.sha) return everything('stacked base differs from merge parent');
   const jobs = { ...EVERY_JOB };
   for (const [job, paths] of Object.entries(JOB_INPUTS)) {
     jobs[job] = inputsChanged(git, base, sha, paths);
   }
-  const reason = `inputs compared with main ${base}`;
+  const source = `${intoMain ? 'main' : 'stacked base'} ${base}`;
+  const reason = `inputs compared with ${source}`;
   if (Object.keys(JOB_INPUTS).every((job) => jobs[job])) return { mode: 'pull-request', reason, jobs };
-  // A skipped job is vouched for only by main. Skip it only when main passed
-  // on this tree, so a failure there keeps every later pull request red.
   const tree = gitOutput(git, ['rev-parse', '--verify', `${base}^{tree}`]);
+  if (!FULL_SHA.test(tree)) return everything('invalid base tree');
   let check;
-  for (const delay of BASE_CHECK_DELAYS) {
+  for (const delay of intoMain ? BASE_CHECK_DELAYS : [0]) {
     if (delay) await sleep(delay);
     check = await requiredCheck(api, repository, base, tree);
     if (check !== 'unfinished') break;
   }
-  if (check !== 'passed') return everything(`main ${base} has no green ${REQUIRED_CHECK} (${check})`);
+  if (check !== 'passed') return everything(`${source} has no green ${REQUIRED_CHECK} (${check})`);
   return { mode: 'pull-request', reason, jobs };
 }
 
