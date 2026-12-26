@@ -102,7 +102,7 @@ A person's own connection to a live source is a separate read grant
 ([shared connector contracts](../architecture/connector-contracts.md)). It never
 replaces membership, and an identity link never replaces it.
 
-## Failure behavior
+## Failure, migration, and deletion behavior
 
 - A missing, revoked, ambiguous or mismatched link, session, connection or
   membership refuses the act.
@@ -118,6 +118,9 @@ replaces membership, and an identity link never replaces it.
   no new reader.
 - Repairing a provider identity needs fresh proof from the provider. A missing
   or old field is never guessed or backfilled.
+- Compatibility tables, fields, ports, or proofs may be deleted only after the
+  replacement chain is complete, every surviving row is on the new lineage or
+  intentionally discarded, and no negative test loses its enforcement point.
 
 ## Verification
 
@@ -152,7 +155,21 @@ Two more are in other packages:
   `providers/slack/server/test/organization-control-plane/persistence/`: a
   connection of another state lineage is refused.
 
-Update this record when who may decide or read changes, or what proves it.
+Changing a tuple member, stage boundary, or inheritance rule requires an
+explicit invariant/contract update and new
+[qualification](../qualification/README.md). Removing a database join or DTO
+field is permitted only when the same semantic edge is derived from the trusted
+server context and remains covered by these cases.
+
+On this page, a tuple member is one value of a set that must match as a whole,
+such as the parts of a Slack user, a click, a source, an admission digest or a
+proposal's ID, or a reviewer's principal and membership. A stage boundary says
+what fetching, deciding, publishing, rebuilding search, reading and each step of
+a read must check, and what they must not need. An inheritance rule says what a
+new or changed membership, source, processor or meeting revision does not take
+over, such as an earlier proposal, decision, record or Slack link. "These cases"
+are the tests named in this section, and the twelve cases that an end-to-end
+suite was to cover are in this page's history at `4e23da4`.
 
 ## Decision and migration status
 
