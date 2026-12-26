@@ -353,8 +353,12 @@ Neither record is in this repository.
   four sign-in lengths, the hashes of a cancelled or timed-out Ask, and the
   values of `owner_match`.
 - Two fields of the signed envelope, seven of the approved snapshot, 12 of a
-  stored meeting, the command digest of a tool setting, and the `verify` port
-  of the record append.
+  stored meeting, the command digest of a tool setting, and two port methods.
+  One is `verify` of the record append. The other is
+  `reserveOidcLoginAttemptBootstrapEmailMismatchRetry` of the session store,
+  which reserved the one retry after a wrong Google account. The marks in a
+  claim id that told a retry apart went with it. The column of item 17 replaces
+  both (recorded breaks in wave 1 and at the close).
 - 13 wire fields and one header (items 27, 36, 42, 43, 45, 46 and 54).
 - Not in these counts: the routes, provider HTTP applications, desktop host
   methods, and terminal commands and options that items 37 and 49 to 52 drop or
@@ -368,8 +372,15 @@ or a new note, is not checked again. The digests of the whole body and the
 whole snapshot replace the envelope's two hashes and `final_content_sha256`
 (recorded breaks in wave 1).
 Tests that refused only a retired thing, such as a sweep, a V2 note, a list
-cursor or a review policy, went with it. The first and third conditions are not
-met in these places:
+cursor or a review policy, went with it. Byte pins, which state the exact bytes
+or digest of a thing, went too. The pins of the envelope's two hashes went with
+those fields. Four others went, and no new pin replaces them. Two are the pins
+of item 16, on a decision request and on the record ids of a decision's
+destinations. Two are the digests that `record-envelope-v4.test.ts` stated for a
+record and `organization-record-receipt-v2.test.ts` stated for a receipt. Both
+tests now work out the digest as they run.
+`approved-decision-snapshot-v2.test.ts` pins a snapshot again, in its new form.
+The first and third conditions are not met in these places:
 
 1. `staged_content_sha256` has no replacement (item 14).
 2. Nothing checks that a decision starts unpublished. The database accepts one
@@ -387,17 +398,21 @@ met in these places:
    the projects. The same test file lost all eleven of its cases of a malformed
    receipt, these three among them. The database now stores all eleven
    (measured). The publisher's builder still refuses the other eight (measured).
-   For four of the eight no test was found: a record digest that is not text, a
-   record that is not an object, and a record with no approval id or no
-   projects. The last two are refused only as a side effect of how the builder
-   copies a record. With the builder's checks of the digest and of the receipt's
-   type removed, the four approval test files (core, publisher, projection and
-   schema) passed. The whole suite was not run.
+   One case in `approval-publisher-v1.test.ts` holds one of them, a receipt that
+   names another record. The same comparison refuses three more that have no
+   case of their own: a receipt with no body digest, a receipt that is not an
+   object, and one bad record among good ones. For the other four no test was
+   found: a record digest that is not text, a record that is not an object, and
+   a record with no approval id or no projects. The last two are refused only as
+   a side effect of how the builder copies a record. With the builder's checks
+   of the digest and of the receipt's type removed, the four approval test files
+   (core, publisher, projection and schema) passed. The whole suite was not run.
 4. A supersession that lands inside `decide()`, after it has read the
    proposal's state, no longer stops the decision (measured). Wave 1's review
-   found no caller that does this. `approval-core-v1.test.ts`, which the
-   invariant names, lost the case "rolls back to stale when a supersession
-   lands inside the decision".
+   found no caller that does this. If one did, the publisher would then append a
+   record from the superseded proposal (measured). `approval-core-v1.test.ts`,
+   which the invariant names, lost the case "rolls back to stale when a
+   supersession lands inside the decision".
 5. The Ask audit store now checks only whose live release it is given (item
    20). It accepts an answered row whose `response_sha256` is null or not a
    digest, and an item named by its title (measured). That rows hold only ids
@@ -409,9 +424,10 @@ met in these places:
    but workspace items by their ids.
 6. A document read and a new review version no longer refuse when the
    document's project links change before they finish (measured). Only the
-   second sign-in check runs at that point. `person-documents-v1.test.ts` and
-   `person-document-history-v1.test.ts` now change a grant or a session
-   instead. The audit digest of a project read no longer covers the revision.
+   second check of the reader's own session and grants runs at that point.
+   `person-documents-v1.test.ts` and `person-document-history-v1.test.ts` now
+   change a grant or a session instead. The audit digest of a project read no
+   longer covers the revision.
 7. In a running Authority nothing takes over an impact check whose last write
    failed. It waits for the next start (item 19). The store also accepts a
    finish from an earlier attempt at the same check (measured), though no code
@@ -451,10 +467,15 @@ second writer, and the schema test lost its cases for the first two:
   its one production builder checks: `record-envelope-v4.test.ts`, recorded
   breaks in wave 1.
 
-**The rows.** This condition is met only once the reset has run. No row moves to
-the new lineage, and the reset discards them all on purpose. The archive on the
-host and the tool connections in Nango outlive it. So do recovery points of the
-staging data volume in AWS Backup, if any exist. Whether that volume is enrolled
+**The rows.** Once the reset has run, this condition is met for the Authority's
+own state. It is not met for what the reset leaves behind. No row moves to the
+new lineage. The reset copies every row of the Authority's own state to an
+archive on the host and then deletes them all, on purpose. That archive stays
+until someone deletes it or replaces the host. The tool connections in Nango
+stay, with their tokens, until a human deletes them in Nango's dashboard. The
+Ask file saved on each computer stays until the first desktop sign-in there, or
+an earlier sign-out, deletes it. Recovery points of the staging data volume in
+AWS Backup also outlive the reset, if any exist. Whether that volume is enrolled
 was not checked. Start-up is a weaker second guard than items 1 and 10 suggest:
 
 - It refuses an older Authority database or record log (recorded breaks in wave
@@ -502,10 +523,20 @@ uploader (`project-context-application-adversarial-v1.test.ts`), a meeting link
 to its creator (`chat-follow-ups-v1.test.ts`), and a tool setting to a project
 lead (`person-project-mapping-v1.test.ts`).
 
+The release does not fully meet this MUST rule. In ten numbered places a proof,
+a check or a negative test went and nothing fully replaces it. Four byte pins
+went without a new pin. Four more proofs hold only in the code that writes. The
+reset leaves old state behind, and no new qualification was made. The reset also
+locks part of this in. After it, a trigger, a column or a database rule that
+went cannot come back to a V20 database without another reset or a migration,
+and this code base has no migration. A signed field that went cannot come back
+without another reset, or new code that reads both shapes (item 14). A missing
+test, a check in code and the qualification can still be added after the reset.
 Accepting this record accepts every departure named in this section: the
-numbered places, the four proofs that only the writing code holds, the gaps at
-start-up, the changes that come close to the second text, the missing
-qualification, and the ties whose tests the invariant page does not name.
+numbered places, the four byte pins, the four proofs that only the writing code
+holds, what the reset leaves behind, the gaps at start-up, the changes that come
+close to the second text, the missing qualification, and the ties whose tests
+the invariant page does not name.
 
 ## Migration, rollback, and evidence
 
