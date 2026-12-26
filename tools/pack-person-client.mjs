@@ -15,6 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import process from 'node:process';
+import { sanitizedGitEnv, verifyWorktreeRoot } from './lib/git-env.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
 const clientRoot = join(repo, 'src', 'product', 'person-client');
@@ -24,7 +25,11 @@ function readJson(path) {
 }
 
 function gitOutput(args) {
-  const result = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+  const result = spawnSync('git', ['-C', repo, ...args], {
+    cwd: repo,
+    encoding: 'utf8',
+    env: sanitizedGitEnv(),
+  });
   if (result.status !== 0) throw new Error(result.stderr.trim() || 'git failed');
   return result.stdout.trim();
 }
@@ -36,6 +41,7 @@ function runPersonClientBuild() {
     {
       cwd: repo,
       encoding: 'utf8',
+      env: sanitizedGitEnv(),
       maxBuffer: 32 * 1024 * 1024,
     },
   );
@@ -64,6 +70,7 @@ function npmPack(stagingRoot, destination) {
   const result = spawnSync(command, args, {
     cwd: stagingRoot,
     encoding: 'utf8',
+    env: sanitizedGitEnv(),
     maxBuffer: 32 * 1024 * 1024,
   });
   if (result.status !== 0) {
@@ -84,6 +91,7 @@ function main() {
     throw new Error('Person-client pack destination must be a directory');
   }
 
+  verifyWorktreeRoot(repo, { exactRoot: true });
   const sourceSha = gitOutput(['rev-parse', 'HEAD']).toLowerCase();
   if (gitOutput(['status', '--porcelain=v1', '--untracked-files=all']) !== '') {
     throw new Error('Person-client artifact requires clean, committed source');

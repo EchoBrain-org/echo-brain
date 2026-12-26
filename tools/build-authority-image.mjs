@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import process from 'node:process';
+import { sanitizedGitEnv, verifyWorktreeRoot } from './lib/git-env.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
 const dockerfile = resolve(repo, 'deploy', 'organization-authority', 'Dockerfile');
@@ -18,6 +19,7 @@ function command(command, args, options = {}) {
     cwd: repo,
     encoding: 'utf8',
     ...options,
+    env: sanitizedGitEnv(options.env ?? process.env),
   });
   if (result.status !== 0) {
     fail(
@@ -30,9 +32,12 @@ function command(command, args, options = {}) {
 }
 
 function sourceSnapshot() {
-  const sha = command('git', ['rev-parse', 'HEAD']).toLowerCase();
+  verifyWorktreeRoot(repo, { exactRoot: true, fail });
+  const sha = command('git', ['-C', repo, 'rev-parse', 'HEAD']).toLowerCase();
   if (!SOURCE_SHA.test(sha)) fail('git did not return a full source SHA');
   const dirty = command('git', [
+    '-C',
+    repo,
     'status',
     '--porcelain=v1',
     '--untracked-files=all',

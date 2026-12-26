@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
+import { sanitizedGitEnv, verifyWorktreeRoot } from './lib/git-env.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
 const personClient = join(repo, 'src', 'product', 'person-client');
@@ -30,12 +31,17 @@ function compiledWorkspaces() {
 }
 
 function gitOutput(args) {
-  const result = spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+  const result = spawnSync('git', ['-C', repo, ...args], {
+    cwd: repo,
+    encoding: 'utf8',
+    env: sanitizedGitEnv(),
+  });
   if (result.status !== 0) throw new Error(result.stderr.trim() || 'git failed');
   return result.stdout.trim();
 }
 
 function repositorySource() {
+  verifyWorktreeRoot(repo, { exactRoot: true });
   const sha = gitOutput(['rev-parse', 'HEAD']).toLowerCase();
   if (!/^[a-f0-9]{40}$/.test(sha)) {
     throw new Error('git did not return a full lowercase source SHA');

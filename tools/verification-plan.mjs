@@ -16,6 +16,7 @@ const SHARED_CLIENT_BUILD_INPUTS = [
   ':(glob)**/.gitignore',
   ':(glob)**/.gitattributes',
   'tools/build.mjs',
+  'tools/lib/git-env.mjs',
   'tools/pack-person-client.mjs',
   'src/product/person-client/',
   'packages/federation-protocol/',

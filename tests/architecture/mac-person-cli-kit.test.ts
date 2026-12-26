@@ -124,6 +124,7 @@ describe.skipIf(!nativeMac)("macOS arm64 Person CLI kit", () => {
       "deploy/release/release-artifact-validation.mjs",
       "deploy/release/start-person-cli-kit-macos.sh",
       "tools/clean-v1-release.mjs",
+      "tools/lib/git-env.mjs",
     ]) {
       mkdirSync(join(source, path, ".."), { recursive: true });
       copyFileSync(join(REPO, path), join(source, path));

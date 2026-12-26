@@ -15,6 +15,7 @@ import { artifactKey, releaseTarget, RELEASE_TARGETS, validateSealedClientUpdate
 import { UPDATE_ARTIFACT_LIMIT, UPDATE_METADATA_LIMIT, verifyUpdateEnvelope } from '../src/product/person-client/dist/client-update-contract.js';
 
 import { verifyAcceptedStagingRelease } from './authority-staging-release.mjs';
+import { sanitizedGitEnv, verifyWorktreeRoot } from './lib/git-env.mjs';
 import { publicationFetch, publicationFailure } from './lib/publication-transport.mjs';
 
 const REPO = resolve(import.meta.dirname, '..');
@@ -48,8 +49,9 @@ const templateHash = value => digest(canonicalJson(typeof value === 'string' || 
 
 function runtime() {
   try {
-    if (execFileSync('git', ['status', '--porcelain=v1', '--untracked-files=all'], { cwd: REPO, maxBuffer: 1024 * 1024 }).length) fail('reviewed_clean_checkout_required');
-    const source = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
+    verifyWorktreeRoot(REPO, { exactRoot: true, fail: () => fail('reviewed_clean_checkout_required') });
+    if (execFileSync('git', ['-C', REPO, 'status', '--porcelain=v1', '--untracked-files=all'], { cwd: REPO, env: sanitizedGitEnv(), maxBuffer: 1024 * 1024 }).length) fail('reviewed_clean_checkout_required');
+    const source = execFileSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8', env: sanitizedGitEnv() }).trim();
     if (!COMMIT.test(source)) fail('reviewed_source_unavailable');
     return source;
   } catch { fail('reviewed_clean_checkout_required'); }

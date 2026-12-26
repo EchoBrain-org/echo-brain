@@ -682,9 +682,10 @@ describe("Organization Authority clean-v1 release record", () => {
     const bin = join(root, "bin");
     const docker = join(bin, "docker");
     const dockerLog = join(root, "docker.log");
-    mkdirSync(tools, { recursive: true });
+    mkdirSync(join(tools, "lib"), { recursive: true });
     mkdirSync(bin);
     copyFileSync(AUTHORITY_IMAGE_BUILD, join(tools, "build-authority-image.mjs"));
+    copyFileSync(join(REPO, "tools", "lib", "git-env.mjs"), join(tools, "lib", "git-env.mjs"));
     writeFileSync(join(repository, "tracked.txt"), "clean\n");
     expect(spawnSync("git", ["init", "-q"], { cwd: repository }).status).toBe(0);
     expect(spawnSync("git", ["add", "."], { cwd: repository }).status).toBe(0);
