@@ -106,6 +106,7 @@ const SLACK_COMMAND_ID = /^slack:[A-Za-z0-9._:-]+$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const REQUEST_KEYS = ['action', 'approval_id', 'command_id', 'owners', 'routes', 'snapshot_sha256'];
+const STALE = new Error('the proposal changed inside its decision');
 
 function denied(): never { throw new AuthorityOperationError('unauthorized', 'Meeting review is not available'); }
 function invalid(message = 'Invalid meeting review'): never { throw new AuthorityOperationError('invalid_request', message); }
@@ -373,11 +374,16 @@ export async function createApprovalCoreV1(database: Database.Database, context:
         const body: ApprovalDecisionBodyV1 = { request: req, surface, actor: first.actor, evidence: first.evidence, transcript_source, decided_at };
         const second = checkAuthorization(surface, organizationId, authorize());
         if (canonicalJson(second) !== canonicalJson(first)) throw new AuthorityOperationError('stale_access_state', 'Approval access changed');
+        const held = database.prepare("SELECT 1 FROM authority_live_approval_outbox_v2 WHERE approval_id=? AND state='staged' AND approved_snapshot_sha256=?")
+          .get(req.approval_id, req.snapshot_sha256);
+        // Thrown, because a return would commit whatever changed the proposal inside this transaction.
+        if (held === undefined) throw STALE;
         database.prepare('INSERT INTO authority_approval_decisions_v1 (approval_id, command_id, surface, action, body_json) VALUES (?,?,?,?,?)')
           .run(req.approval_id, req.command_id, surface, req.action, canonicalJson(body));
         return { kind: 'decided', status: req.action === 'approve' ? 'publishing' : 'rejected', surface };
       }).immediate();
     } catch (error) {
+      if (error === STALE) return { kind: 'stale' };
       if (!(error instanceof Database.SqliteError)) throw error;
       if (error.message.includes('authority_approval_decisions_v1.approval_id')) {
         const answered = answer(surface, req, existing(req.approval_id, req.command_id));

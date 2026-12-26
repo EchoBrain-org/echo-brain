@@ -18,11 +18,15 @@ export interface ApprovalDecisionReceiptV1 { readonly records: readonly Approval
 export function approvalDecisionReceiptJsonV1(records: readonly { readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true;
   readonly record_sha256: string; readonly receipt: unknown }[]): string {
   if (records.length === 0) throw new Error('an approval receipt needs its records');
+  if (new Set(records.map(record => record.approval_id)).size !== records.length) throw new Error('two records of an approval receipt share an approval id');
   return canonicalJson({ records: records.map(record => {
     const receipt = record.receipt as { readonly body?: { readonly record_sha256?: unknown } } | null;
     if (receipt === null || typeof receipt !== 'object' || Array.isArray(receipt) || typeof record.record_sha256 !== 'string'
       || receipt.body?.record_sha256 !== record.record_sha256) {
       throw new Error('approval receipt does not name its record');
+    }
+    if (typeof record.approval_id !== 'string' || !record.approval_id.startsWith('apr_') || !Array.isArray(record.project_ids)) {
+      throw new Error('a record of an approval receipt needs its approval id and its projects');
     }
     return { approval_id: record.approval_id, project_ids: [...record.project_ids], ...(record.private === true ? { private: true } : {}), record_sha256: record.record_sha256, receipt };
   }) });

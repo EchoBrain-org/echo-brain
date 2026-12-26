@@ -764,6 +764,10 @@ WHEN EXISTS (
         AND grant_row.principal_id = json_extract(NEW.body_json, '$.actor.principal_id')
         AND grant_row.membership_id = json_extract(NEW.body_json, '$.actor.membership_id'))))
 BEGIN SELECT RAISE(ABORT, 'approval decision audience needs active project membership'); END;
+CREATE TRIGGER authority_approval_decision_unpublished_v1
+BEFORE INSERT ON authority_approval_decisions_v1
+WHEN NEW.receipt_json IS NOT NULL
+BEGIN SELECT RAISE(ABORT, 'approval decision starts unpublished'); END;
 
 CREATE TABLE authority_trigger_runs_v1 (
   run_id TEXT PRIMARY KEY CHECK (run_id GLOB 'run_*' AND length(run_id) BETWEEN 8 AND 64),

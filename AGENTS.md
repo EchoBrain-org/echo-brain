@@ -31,9 +31,13 @@ own branches.
 
 # Full checks (all coding agents)
 
-While working, run focused tests and the relevant static checks. Run the full
-`npm run check` once, on the finished change, and wait for its result before
-pushing; for a change to documentation only, `npm run check:docs` is enough.
+While working, run focused tests and the relevant static checks. For repeated
+root checks, `npm run check:focus -- path/to/file.test.ts` reuses the local
+build, lint and typecheck caches and reruns the specified tests. After moving
+or deleting workspace sources, run `npm run build` to clear stale outputs.
+
+Run the full `npm run check` once on the finished change and wait for its
+result before pushing. For documentation alone, `npm run check:docs` is enough.
 When several agents build one change, they run focused checks and the agent
 integrating their work runs the full check. Before starting a full check or
 another heavy suite, look for one already running on this machine, in any

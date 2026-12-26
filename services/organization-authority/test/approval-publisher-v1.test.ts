@@ -415,6 +415,28 @@ describe('approval publisher: records', () => {
     expect(() => approvalDecisionReceiptJsonV1([{ approval_id: records[0]!.approval_id, project_ids: [], record_sha256: canonicalSha256('other'), receipt: captured[0]!.receipt }])).toThrow();
     expect(() => approvalDecisionReceiptJsonV1([])).toThrow();
   });
+  const RECORD = canonicalSha256('record'), SIBLING = canonicalSha256('sibling'), ENTRY_ID = `apr_${'0'.repeat(63)}1`, SIBLING_ID = `apr_${'0'.repeat(63)}2`;
+  const PROJECT = 'prj_00000000-0000-4000-8000-0000000000a1';
+  const entry = (over: object = {}) => ({ approval_id: ENTRY_ID, project_ids: [PROJECT], record_sha256: RECORD, receipt: { body: { record_sha256: RECORD } }, ...over });
+  const sibling = (over: object = {}) => ({ approval_id: SIBLING_ID, project_ids: [], record_sha256: SIBLING, receipt: { body: { record_sha256: SIBLING } }, ...over });
+  it('builds a receipt of two well-formed records', () => {
+    expect(JSON.parse(approvalDecisionReceiptJsonV1([entry(), sibling()]))).toEqual({ records: [entry(), sibling()] });
+  });
+  it.each<[string, unknown[]]>([
+    ['a record naming another record', [entry({ receipt: { body: { record_sha256: SIBLING } } })]],
+    ['a record without a signed body digest', [entry({ receipt: { body: {} } })]],
+    ['a record whose receipt is not an object', [entry({ receipt: 'signed' })]],
+    ['a numeric record digest', [entry({ record_sha256: 7, receipt: { body: { record_sha256: 7 } } })]],
+    ['a record without its approval id', [entry({ approval_id: undefined })]],
+    ['a record whose approval id is not apr_*', [entry({ approval_id: 'rec_1' })]],
+    ['a record without its projects', [entry({ project_ids: undefined })]],
+    ['a record whose projects are text', [entry({ project_ids: PROJECT })]],
+    ['a record that is not an object', [RECORD]],
+    ['two records under one approval id', [entry(), sibling({ approval_id: ENTRY_ID })]],
+    ['one good record and one bad', [entry(), sibling({ receipt: { body: {} } })]],
+  ])('refuses to build a receipt with %s', (_form, records) => {
+    expect(() => approvalDecisionReceiptJsonV1(records as never)).toThrow(/approval receipt/);
+  });
   it('publishes a decided proposal after a newer revision superseded it', async () => {
     const f = await approvalCoreFixture();
     f.core.decide('desktop', f.approve(), () => f.session);
