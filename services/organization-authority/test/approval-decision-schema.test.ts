@@ -231,6 +231,9 @@ describe("Authority approval decision schema", () => {
     update(receipt(...records));
     expect(JSON.parse(database.prepare("SELECT receipt_json FROM authority_approval_decisions_v1 WHERE approval_id = 'apr_1'").pluck().get() as string)).toEqual({ records });
     expect(() => update(receipt(published(`sha256:${"e".repeat(64)}`)))).toThrow(/approval decision is immutable/);
+    expect(() => database.prepare("INSERT INTO authority_approval_decisions_v1 (approval_id, command_id, surface, action, body_json, receipt_json) VALUES (?, ?, ?, ?, ?, ?)")
+      .run("apr_3", "desk-3", "desktop", "approve", JSON.stringify(body({ approval: "apr_3", command: "desk-3" })), receipt(published(record))))
+      .toThrow(/starts unpublished/);
     expect(() => database.prepare("DELETE FROM authority_approval_decisions_v1 WHERE approval_id = 'apr_2'").run()).toThrow(/approval decision deletion is denied/);
     expect(() => database.prepare("UPDATE authority_live_approval_outbox_v2 SET state = 'superseded', superseded_by_candidate_id = 'cnd_3', superseded_at = ? WHERE candidate_id = 'cnd_1'").run(NOW))
       .toThrow(/a decided approval proposal is final/);

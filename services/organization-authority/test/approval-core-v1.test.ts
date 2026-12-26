@@ -241,6 +241,32 @@ describe('approval core: decide', () => {
     });
     expect(String(blocked)).toMatch(/locked|busy/i);
   });
+  it('rolls back to stale when a supersession lands inside the decision', async () => {
+    const f = await approvalCoreFixture();
+    const other = await f.otherProposal(false);
+    let calls = 0;
+    const result = f.core.decide('desktop', f.approve(), () => {
+      if (++calls === 2) {
+        f.db.prepare("UPDATE authority_live_approval_outbox_v2 SET state='superseded', superseded_by_candidate_id=?, superseded_at=?, updated_at=? WHERE approval_id=?")
+          .run(other.candidate.candidate_id, '2026-10-07T10:00:00.000Z', '2026-10-07T10:00:00.000Z', f.approvalId);
+      }
+      return f.session;
+    });
+    expect(result).toEqual({ kind: 'stale' });
+    expect(outbox(f, f.approvalId).state).toBe('staged');
+    expect(f.decisionCount()).toBe(0);
+  });
+  it('rolls back to stale when the frozen snapshot changes inside the decision', async () => {
+    const f = await approvalCoreFixture();
+    f.db.exec('DROP TRIGGER authority_live_approval_outbox_v2_ordered_transition');
+    let calls = 0;
+    const result = f.core.decide('desktop', f.approve(), () => {
+      if (++calls === 2) f.db.prepare('UPDATE authority_live_approval_outbox_v2 SET approved_snapshot_sha256=? WHERE approval_id=?').run(canonicalSha256('another snapshot'), f.approvalId);
+      return f.session;
+    });
+    expect(result).toEqual({ kind: 'stale' });
+    expect(f.decisionCount()).toBe(0);
+  });
   it('backs the audience rule with the database', async () => {
     const f = await approvalCoreFixture();
     const core = await f.create({}, { projects: () => {} });
