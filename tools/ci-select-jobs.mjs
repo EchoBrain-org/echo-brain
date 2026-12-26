@@ -1,20 +1,9 @@
 #!/usr/bin/env node
-// Plans which CI jobs a run needs; `CI required checks` accepts a skipped job
-// only when this plan deselected it. Anything this script cannot verify
-// selects every job.
-//
-// - A pull request into main skips the desktop and macOS Person-client jobs
-//   when the tested merge commit leaves their inputs identical to main and
-//   main's own `CI required checks` passed on that tree.
-// - A push to main whose exact tree the merged pull request's head passed in
-//   `CI required checks` runs the history-dependent docs check and the
-//   Authority image (SHA provenance) instead of re-testing.
-
-import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { FULL_SHA, everything, gitIn, planTestedMerge, selectionFailed } from './verification-plan.mjs';
 
 export const REQUIRED_CHECK = 'CI required checks';
 // `CI required checks` records the tree its run tested as a notice with this
@@ -22,61 +11,6 @@ export const REQUIRED_CHECK = 'CI required checks';
 export const TESTED_TREE = 'CI tested tree';
 // The ruleset expects `CI required checks` from this GitHub App.
 const GITHUB_ACTIONS_APP_ID = 15368;
-const FULL_SHA = /^[0-9a-f]{40}$/;
-
-// Root install and build configuration, and the Person client with every
-// workspace `node tools/build.mjs --person-client` compiles for it. Packaging
-// reads every workspace manifest; it and the build require a clean checkout.
-const SHARED_INPUTS = [
-  '.github/workflows/ci.yml',
-  'tools/ci-select-jobs.mjs',
-  'package.json',
-  'npm-shrinkwrap.json',
-  '.npmrc',
-  ':(glob)packages/*/package.json',
-  ':(glob)providers/**/package.json',
-  ':(glob)services/*/package.json',
-  'tsconfig.build.json',
-  ':(glob)**/.gitignore',
-  ':(glob)**/.gitattributes',
-  'tools/build.mjs',
-  'tools/pack-person-client.mjs',
-  'src/product/person-client/',
-  'packages/federation-protocol/',
-  'packages/organization-protocol/',
-  'packages/organization-api/',
-  'providers/slack/client/',
-  'providers/jira/client/',
-  'providers/confluence/client/',
-];
-
-export const JOB_INPUTS = Object.freeze({
-  desktop_app: Object.freeze([
-    ...SHARED_INPUTS,
-    'product/echo-desktop/',
-    'deploy/release/release-artifact-validation.mjs',
-    'tools/clean-v1-release.mjs',
-    'tools/ci-runner-info.mjs',
-  ]),
-  person_client_package: Object.freeze([
-    ...SHARED_INPUTS,
-    'tools/clean-v1-runtime-profile.mjs',
-    'tools/clean-v1-release.mjs',
-    'deploy/release/',
-    ':(glob)deploy/organization-authority/compose.clean-v1*.yaml',
-    ':(glob)deploy/organization-authority/Caddyfile.clean-v1*',
-    'tests/fixtures/person-onboarding-smoke.mjs',
-    'tests/architecture/mac-person-cli-kit.test.ts',
-    'tests/architecture/client-update-dispatch.test.ts',
-    'tests/person-client/client-update.test.ts',
-    'tests/support/clean-v1-release.ts',
-    'tests/support/test-canonical-json.ts',
-    'tests/support/isolated-home.ts',
-    'tests/support/isolated-home-global-setup.ts',
-    'vitest.config.ts',
-    'tsconfig.json',
-  ]),
-});
 
 // The Authority container runs on every event, so it needs no plan output.
 export const JOB_OUTPUTS = Object.freeze([
@@ -87,14 +21,6 @@ export const JOB_OUTPUTS = Object.freeze([
   'authority_recovery_infrastructure',
 ]);
 
-const EVERY_JOB = Object.freeze({
-  check: true,
-  docs: false, // check runs check:docs itself.
-  person_client_package: true,
-  desktop_app: true,
-  authority_recovery_infrastructure: true,
-});
-
 const VERIFIED_MAIN_JOBS = Object.freeze({
   check: false,
   docs: true,
@@ -102,31 +28,6 @@ const VERIFIED_MAIN_JOBS = Object.freeze({
   desktop_app: false,
   authority_recovery_infrastructure: false,
 });
-
-function everything(reason) {
-  return { mode: 'full', reason, jobs: { ...EVERY_JOB } };
-}
-
-export function gitIn(cwd) {
-  return (args) => {
-    const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
-    if (result.error) throw result.error;
-    return { status: result.status, stdout: result.stdout.trim() };
-  };
-}
-
-function gitOutput(git, args) {
-  const result = git(args);
-  if (result.status !== 0) throw new Error(`git ${args[0]} failed`);
-  return result.stdout;
-}
-
-function inputsChanged(git, base, head, paths) {
-  const { status } = git(['diff', '--quiet', '--no-renames', base, head, '--', ...paths]);
-  if (status === 0) return false;
-  if (status === 1) return true;
-  throw new Error('git diff failed');
-}
 
 // The latest `CI required checks` on a commit: 'passed' only when every run
 // succeeded and recorded `tree` as the tree it tested. A pull-request run
@@ -159,33 +60,27 @@ const BASE_CHECK_DELAYS = [0, 15_000, 15_000, 30_000, 30_000, 30_000, 30_000];
 
 async function selectPullRequestJobs({ event, sha, repository, git, api, sleep }) {
   const pullRequest = event?.pull_request;
-  // Stacked pull requests are tested against a branch whose jobs may not
-  // have run.
-  if (pullRequest?.base?.ref !== 'main') return everything('pull request base is not main');
-  if (!FULL_SHA.test(sha ?? '') || gitOutput(git, ['rev-parse', '--verify', 'HEAD']) !== sha) {
-    return everything('checkout is not the tested merge commit');
+  const baseRef = pullRequest?.base?.ref;
+  if (typeof baseRef !== 'string' || !baseRef.trim()) return everything('missing pull request base');
+  const intoMain = baseRef === 'main';
+  if (!intoMain && (!repository || pullRequest.base.repo?.full_name !== repository ||
+      pullRequest.head?.repo?.full_name !== repository)) {
+    return everything('stacked pull request is not in this repository');
   }
-  const [commit, base, head, ...rest] = gitOutput(git, ['rev-list', '--parents', '-n', '1', sha]).split(' ');
-  if (commit !== sha || !FULL_SHA.test(base ?? '') || head !== pullRequest.head?.sha || rest.length !== 0) {
-    return everything('tested merge commit has an unexpected shape');
-  }
-  const jobs = { ...EVERY_JOB };
-  for (const [job, paths] of Object.entries(JOB_INPUTS)) {
-    jobs[job] = inputsChanged(git, base, sha, paths);
-  }
-  const reason = `inputs compared with main ${base}`;
-  if (Object.keys(JOB_INPUTS).every((job) => jobs[job])) return { mode: 'pull-request', reason, jobs };
-  // A skipped job is vouched for only by main. Skip it only when main passed
-  // on this tree, so a failure there keeps every later pull request red.
-  const tree = gitOutput(git, ['rev-parse', '--verify', `${base}^{tree}`]);
-  let check;
-  for (const delay of BASE_CHECK_DELAYS) {
-    if (delay) await sleep(delay);
-    check = await requiredCheck(api, repository, base, tree);
-    if (check !== 'unfinished') break;
-  }
-  if (check !== 'passed') return everything(`main ${base} has no green ${REQUIRED_CHECK} (${check})`);
-  return { mode: 'pull-request', reason, jobs };
+  return planTestedMerge({
+    git, sha, head: pullRequest.head?.sha,
+    expectedBase: intoMain ? undefined : pullRequest.base.sha ?? '',
+    baseLabel: intoMain ? 'main' : 'stacked base',
+    checkName: REQUIRED_CHECK,
+    async verifyBase(base, tree) {
+      for (const delay of intoMain ? BASE_CHECK_DELAYS : [0]) {
+        if (delay) await sleep(delay);
+        const check = await requiredCheck(api, repository, base, tree);
+        if (check !== 'unfinished') return check;
+      }
+      return 'unfinished';
+    },
+  });
 }
 
 function githubApi(apiUrl, token) {
@@ -251,7 +146,7 @@ export async function selectJobs({ eventName, event, sha, repository, git, api, 
     if (eventName === 'push') return await verifyMainPush({ event, sha, repository, api, sleep });
     return everything(`${eventName} runs every job`);
   } catch (error) {
-    return everything(`selection failed: ${error instanceof Error ? error.message : String(error)}`);
+    return selectionFailed(error);
   }
 }
 
@@ -269,7 +164,7 @@ async function main() {
       api: githubApi(env.GITHUB_API_URL, env.GITHUB_TOKEN),
     });
   } catch (error) {
-    selection = everything(`selection failed: ${error instanceof Error ? error.message : String(error)}`);
+    selection = selectionFailed(error);
   }
   // Every job checks out GITHUB_SHA, so its tree is the tree this run tests.
   const tree = FULL_SHA.test(env.GITHUB_SHA ?? '') ? git(['rev-parse', '--verify', `${env.GITHUB_SHA}^{tree}`]) : undefined;
