@@ -6,7 +6,7 @@ import { asEnumerableRecord as object, assertExactKeys, assertUnique as unique, 
 /** A card holds no drafted ticket text or suggested edits: ECHO never writes into Jira or Confluence. */
 export type PersonImpactRelationV1 = 'confirms' | 'conflicts' | 'needs_updating';
 
-export interface PersonImpactDecidedV1 {
+interface PersonImpactDecidedV1 {
   readonly text: string;
   readonly citation_index: number;
 }
@@ -20,7 +20,7 @@ export interface PersonImpactAffectedV1 {
   readonly date_at_risk?: { readonly date: string; readonly milestone: string };
 }
 
-export interface PersonImpactPersonV1 {
+interface PersonImpactPersonV1 {
   readonly name: string;
   readonly items: readonly number[];
 }

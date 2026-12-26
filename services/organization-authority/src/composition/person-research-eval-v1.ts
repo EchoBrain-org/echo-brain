@@ -18,7 +18,6 @@ import type { PersonResearchEvalHttpApplicationV1 } from '../presentation/person
 import { observePersonResearchV1 } from './person-research-observation-v1.js';
 import { taskLiveSourcesV1 } from './person-open-items-v1.js';
 
-export type { PersonResearchEvalHttpApplicationV1 } from '../presentation/person-research-eval-http-application.js';
 
 const PURGE_INTERVAL_MS = 60_000;
 export const RETAINED_RESULT_TTL_MS_V1 = 15 * 60_000;

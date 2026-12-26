@@ -121,7 +121,7 @@ export interface ActionableMeetingProcessingCandidateV1
   readonly state: "queued" | "staged" | "superseded";
 }
 
-export interface NonActionableMeetingProcessingCandidateV1
+interface NonActionableMeetingProcessingCandidateV1
   extends MeetingProcessingCandidateBaseV1 {
   readonly disposition: "coalesced" | "no_signals";
   readonly approval_id: null;
@@ -163,7 +163,7 @@ export interface ApprovalWorkflowStagerV1 {
   ): Promise<boolean | void>;
 }
 
-export type AdmittedMeetingProcessingCycleResultV1 =
+type AdmittedMeetingProcessingCycleResultV1 =
   | {
       readonly kind: "empty";
       readonly cursor_advanced: false;
@@ -230,7 +230,7 @@ export type AdmittedMeetingProcessingCycleResultV1 =
       readonly cursor_advanced: false;
     };
 
-export interface AdmittedMeetingProcessingCycleV1Options {
+interface AdmittedMeetingProcessingCycleV1Options {
   readonly source: MeetingSourceAdapter;
   readonly source_ingestion: SourceAdmissionBindingV1<MeetingSourceContentV1>;
   readonly processor: DecisionProcessorAdapter;
@@ -285,22 +285,6 @@ function assertAdmissionMatchesAdapters(
     throw new Error("admitted meeting-processing admission has an invalid source cutoff");
   }
   sourceCursorPolicy.assert_live_cursor(admission.source.cursor);
-}
-
-function inputFingerprint(
-  meeting: MeetingDocument,
-  processor: DecisionProcessorAdapter,
-): string {
-  return `clean-live-v1:${JSON.stringify([
-    meeting.provenance.source.adapter_id,
-    meeting.provenance.source.instance_id,
-    meeting.provenance.source.version,
-    meeting.provenance.external_id,
-    meeting.provenance.canonical_revision,
-    meeting.provenance.normalizer_version,
-    processor.identity.instance_id,
-    processor.identity.version,
-  ])}`;
 }
 
 /** One paid attempt per key: provider revisions, observation times and moving cursors must stay out of it. */
@@ -627,10 +611,7 @@ export class AdmittedMeetingProcessingCycleV1 {
     try {
       extracted = await this.options.processor.extract(
         meeting,
-        {
-          processor_version: this.options.processor.identity.version,
-          input_fingerprint: inputFingerprint(meeting, this.options.processor),
-        },
+        { processor_version: this.options.processor.identity.version },
         operationContext(signal),
       );
       receivedOutput = true;

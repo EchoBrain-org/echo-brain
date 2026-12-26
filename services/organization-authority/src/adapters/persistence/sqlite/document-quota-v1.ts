@@ -5,8 +5,8 @@ import { AuthorityOperationError } from '@echo-brain/organization-authority-kern
  * Storage bounds on what a person retains: each family (documents' original bytes, notes' text bytes) holds at most
  * 250 MiB per member and 25 GiB per organization. Bytes alone bound them; a person may keep any number of each.
  */
-export const PERSON_DOCUMENT_MEMBER_QUOTA_BYTES = 250 * 1024 * 1024;
-export const PERSON_DOCUMENT_ORGANIZATION_QUOTA_BYTES = 25 * 1024 * 1024 * 1024;
+const PERSON_DOCUMENT_MEMBER_QUOTA_BYTES = 250 * 1024 * 1024;
+const PERSON_DOCUMENT_ORGANIZATION_QUOTA_BYTES = 25 * 1024 * 1024 * 1024;
 type PersonRetainedContentFamilyV1 = 'document' | 'legacy_text';
 
 /** Same transaction as admission. Each family's stored bytes, with the incoming ones, stay within its storage bound. */

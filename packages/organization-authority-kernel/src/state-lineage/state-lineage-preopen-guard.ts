@@ -3,7 +3,7 @@ import type { Stats } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import Database from "better-sqlite3";
 import { canonicalJson } from "@echo-brain/federation-protocol";
-import type { JsonValue, Sha256Digest } from "@echo-brain/federation-protocol";
+import type { Sha256Digest } from "@echo-brain/federation-protocol";
 import {
   STATE_LINEAGE_MANIFEST_TABLE,
   STATE_LINEAGE_RETRIEVAL_DIRECTORY,
@@ -49,13 +49,13 @@ export class StateLineagePreopenRefusal extends Error {
   }
 }
 
-export interface StateLineageExpectedBindingV1 {
+interface StateLineageExpectedBindingV1 {
   readonly authority_id: string;
   readonly organization_id: string;
   readonly state_lineage_id: string;
 }
 
-export interface StateLineageExpectedSchemaV1 {
+interface StateLineageExpectedSchemaV1 {
   readonly database_schema_version: number;
   readonly schema_sha256: Sha256Digest;
 }
@@ -68,13 +68,13 @@ export interface StateLineagePreopenExpectationV1 {
   >;
 }
 
-export interface VerifiedStateLineageDatabaseV1 {
+interface VerifiedStateLineageDatabaseV1 {
   readonly role: StateLineageRoleV2;
   readonly path: string;
   readonly manifest: StateLineageDatabaseManifestV1;
 }
 
-export interface VerifiedStateLineageRetrievalTreeV1 {
+interface VerifiedStateLineageRetrievalTreeV1 {
   readonly present: boolean;
   readonly generation_count: number;
   readonly segment_count: number;
@@ -371,7 +371,7 @@ function readRootManifest(stateDirectory: string): StateLineageRootManifestV2 {
       }`,
     );
   }
-  if (raw !== canonicalJson(root as unknown as JsonValue)) {
+  if (raw !== canonicalJson(root)) {
     refuse("missing_manifest", "root manifest is not canonical bytes");
   }
   return root;

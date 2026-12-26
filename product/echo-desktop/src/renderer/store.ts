@@ -37,7 +37,7 @@ type Route = { page: 'home' } | { page: 'project'; project: ProjectSummary } | {
   | { page: 'follow-ups' };
 
 /** A question in the scope and thread it is asked in (ADR-0056); null while it belongs to no kept thread yet, so it shows alone. */
-export interface AskQuestion {
+interface AskQuestion {
   id: string;
   question: string;
   scope: AskScope;
@@ -48,7 +48,7 @@ export interface AskQuestion {
  * The open thread (ADR-0056), and whether the person is in it: they asked in it or picked it since Ask opened. Ask merely
  * showing the thread they last used, as the sidebar's does, is not that; no clock decides it.
  */
-export interface OpenThread {
+interface OpenThread {
   readonly id: string;
   readonly entered: boolean;
 }
@@ -73,7 +73,7 @@ type AskHow = { readonly researchSubjects?: readonly AskResearchSubject[] } & (
 
 type TopicQuestion = Extract<AskHow, { kind: 'typed' | 'choice' }>;
 
-export interface AskAsking extends AskQuestion {
+interface AskAsking extends AskQuestion {
   progress: AskProgress;
 
 }
@@ -92,7 +92,7 @@ export interface AskTook {
   took: number;
 }
 
-export interface AskState {
+interface AskState {
   /**
    * The question on its way; a reply for any other is dropped. Every thread opened and question asked takes a new one, and
    * so does the timeline being forgotten, so a question still being prepared is not asked in a changed thread.
@@ -157,7 +157,7 @@ export type Read<T> =
   | { readonly loading: false; readonly value: T }
   | { readonly loading: false; readonly failure: Failure };
 
-export interface SourcesState {
+interface SourcesState {
   gen: number;
   turn: string | null;
   open: number | null;
@@ -174,7 +174,7 @@ export interface SourcesState {
 }
 
 /** Where a capture goes (ADR-0049): the projects ticked, no project (only you can read it), or the whole organization. */
-export type Place = 'projects' | 'none' | 'team';
+type Place = 'projects' | 'none' | 'team';
 
 export interface ComposeState {
   seq: number;
@@ -248,7 +248,7 @@ export interface ToolManageSheet {
  * at once, with an Undo; making a lead or removing someone is asked first.
  * New project lists the ones picked.
  */
-export interface Finding {
+interface Finding {
   query: string;
   /** People the directory found for the name (`query`, as sent), or its first people. */
   directory: { seq: number; query: string; items: readonly Member[]; next: string | null; loading: boolean; failure?: Failure } | null;
@@ -324,7 +324,7 @@ export interface NewProjectSheet extends Pick<Finding, 'query' | 'directory'> {
   notice?: string;
 }
 
-export type Sheet = SignOutSheet | ToolConnectSheet | ToolManageSheet | PeopleSheet | NewProjectSheet;
+type Sheet = SignOutSheet | ToolConnectSheet | ToolManageSheet | PeopleSheet | NewProjectSheet;
 
 /**
  * People & invites, for owners: the organization's employees, and inviting,
@@ -348,7 +348,7 @@ export interface OrganizationState {
   saved: { handle: string; action: 'invite' | 'reissue'; name: string; email: string; expires_at: string } | null;
 }
 
-export type ReaderFrom = { kind: 'project'; project_id: string } | { kind: 'only-me' } | { kind: 'all' };
+type ReaderFrom = { kind: 'project'; project_id: string } | { kind: 'only-me' } | { kind: 'all' };
 
 /**
  * An item open in the reader, by its ref: a note's text, a document's text a
@@ -372,7 +372,7 @@ export interface ReaderState {
 }
 
 /** A page's list: what only you can read, or a project's notes, documents and meetings, newest first, a page at a time. */
-export interface ListState {
+interface ListState {
   scope: ListScope;
   /** This visit to the page: where its list was scrolled is kept while it lasts. */
   opened: number;
@@ -382,7 +382,7 @@ export interface ListState {
   failure?: Failure;
 }
 
-export interface RosterState {
+interface RosterState {
   projectId: string;
   seq: number;
   items: Member[];
@@ -412,15 +412,15 @@ export interface ChangeState {
 }
 
 /** Shared load/save state; an unconfirmed write must be reloaded before editing. */
-export interface ProjectToolSetting<Value> {
+interface ProjectToolSetting<Value> {
   seq: number;
   status: 'loading' | 'ready' | 'saving' | 'failed';
   value?: Value;
   failure?: Failure;
   writeFailed?: boolean;
 }
-export interface ProjectJiraSetting extends ProjectToolSetting<ProjectJiraMapping> { key: string }
-export interface ProjectContainerSetting<Value> extends ProjectToolSetting<Value> {
+interface ProjectJiraSetting extends ProjectToolSetting<ProjectJiraMapping> { key: string }
+interface ProjectContainerSetting<Value> extends ProjectToolSetting<Value> {
   spaces: readonly (ConfluenceSpace | GranolaFolder)[];
   next: string | null;
   selected: readonly string[];
@@ -431,15 +431,15 @@ export interface ProjectContainerSetting<Value> extends ProjectToolSetting<Value
   pickerFailure?: Failure;
 }
 
-export type ProjectConfluenceSetting = ProjectContainerSetting<ProjectConfluenceMapping>;
-export type ProjectGranolaSetting = ProjectContainerSetting<ProjectGranolaMapping>;
+type ProjectConfluenceSetting = ProjectContainerSetting<ProjectConfluenceMapping>;
+type ProjectGranolaSetting = ProjectContainerSetting<ProjectGranolaMapping>;
 
 /**
  * A project's Tools: your connection to each tool a project can read, and
  * what this project reads from it, on one sheet. Connect waits in its row;
  * Save writes every changed setting, then the sheet closes.
  */
-export interface ProjectToolsState {
+interface ProjectToolsState {
   seq: number;
   /** Your tools as the Authority lists them; null until read, or when the read failed. */
   items: readonly ConnectedTool[] | null;
@@ -1051,13 +1051,13 @@ export function meetingCommand<K extends PersonMeetingOperationV2['operation']>(
 }
 
 /** Reviews belong to the person, independent of any connected import tool. */
-export function reviewsCommand<K extends PersonReviewOperationV1['operation']>(operation: PersonReviewOperationV1 & { readonly operation: K }): Promise<PersonReviewResultsV1[K]> {
+function reviewsCommand<K extends PersonReviewOperationV1['operation']>(operation: PersonReviewOperationV1 & { readonly operation: K }): Promise<PersonReviewResultsV1[K]> {
   return fencedCommand<PersonReviewResultsV1[K]>(account => rpc('reviews', { expect: account, request: { ...operation, schema_version: 1 } }),
     isWriteCall('reviews', { request: operation }));
 }
 
 /** Account-fenced runs request: your own approvals' checks, and the open items you can see. */
-export function runsCommand<K extends keyof RunsResults>(request: PersonRunsRequestV1 & { readonly operation: K }): Promise<RunsResults[K]> {
+function runsCommand<K extends keyof RunsResults>(request: PersonRunsRequestV1 & { readonly operation: K }): Promise<RunsResults[K]> {
   return fencedCommand<RunsResults[K]>(account => rpc('runs', { expect: account, request }), isWriteCall('runs', { request }));
 }
 
@@ -2342,7 +2342,7 @@ export function projectToolFailureWords(settings: ProjectSettingsState, tool: Ma
   return message(failure);
 }
 
-export type ToolChange = 'set' | 'remove' | 'invalid' | null;
+type ToolChange = 'set' | 'remove' | 'invalid' | null;
 export function projectToolChange<Tool extends MappingTool>(settings: ProjectSettingsState, tool: Tool): ToolChange {
   const setting = settings[tool] as MappingSetting<Tool> | undefined;
   return setting?.status === 'ready' && setting.value ? MAPPINGS[tool].change(setting, setting.value as MappingValue<Tool>) : null;
@@ -3537,7 +3537,7 @@ function wordsBack(question: string): void {
   if (state.barText.trim() === '') set({ barText: question });
 }
 
-export function scopeName(scope: ProjectScope, current: State = state): string {
+function scopeName(scope: ProjectScope, current: State = state): string {
   const route = current.route;
   if (route.page === 'project' && route.project.project_id === scope.project_id) return route.project.name;
   return [...current.projects.items, ...current.archivedProjects.items].find(project => project.project_id === scope.project_id)?.name ?? 'Project';
@@ -3702,7 +3702,7 @@ export function retryAnswerSources(turn: TimelineTurn): void {
   if (state.ask && sameScope(turn.scope, state.barScope) && !checking.has(turn.id)) void checkTurns([turn]);
 }
 
-export const TURN_NOT_SAVED = 'This answer could not be saved on this computer, so it will be gone after ECHO restarts.';
+const TURN_NOT_SAVED = 'This answer could not be saved on this computer, so it will be gone after ECHO restarts.';
 
 function isAnswered(turn: TimelineEntry): turn is TimelineTurn {
   return 'answer' in turn;
@@ -4290,7 +4290,7 @@ export function chooseClarified(choice: AskChoice): void {
  */
 const UNNAMED_CONVERSATION = 'an earlier conversation';
 
-export interface ThreadChoice {
+interface ThreadChoice {
   readonly id: string;
   readonly name: string;
 }
@@ -4459,7 +4459,7 @@ export function askBusy(current: State = state): boolean {
   return current.timeline.loading || Boolean(current.ask?.asking);
 }
 
-export interface DoorRow {
+interface DoorRow {
   readonly id: string;
   readonly label: string;
   readonly asked_at: string;
@@ -4593,7 +4593,7 @@ export function openAnswerOfTask(itemId: string): void {
   else void openThread(threadIdOf(turn), turn.id);
 }
 
-export function activeTurn(current: State = state): TimelineTurn | undefined {
+function activeTurn(current: State = state): TimelineTurn | undefined {
   const turn = turnOf(current.sources?.turn, current);
   return turn && subjectAccess(turn, checksOf(turn, current)) === 'same' ? turn : undefined;
 }
@@ -6498,7 +6498,7 @@ interface ListFields extends ChangeView {
   /** The row whose page was opened from this list last: coming back, it takes the focus. */
   opened?: string;
   /**
-   * The owner line's filter (One place to look v1, F3): only this owner's rows (their membership id, or `none` for the rows
+   * The owner line's filter (One place to look v1, K): only this owner's rows (their membership id, or `none` for the rows
    * waiting for one); none, everyone's. Kept with the list, so it holds through its item pages and reads while one of its rows is
    * that owner's; once none is, it is dropped (All), so a later read bringing one back filters nothing. A new list has none.
    */
@@ -6888,7 +6888,7 @@ export function retryFollowUps(): Promise<void> {
 }
 
 /**
- * The owner line (One place to look v1, F3 and F4): only one owner's rows
+ * The owner line (One place to look v1, K): only one owner's rows
  * (`none`: those waiting for one), or, picked again or on All (`null`),
  * everyone's. Rows it hides are unticked, so Send and Dismiss act only on rows
  * you see. Not while a change is on its way.
@@ -7656,7 +7656,7 @@ export interface AskCard {
   generation: number;
 }
 
-export interface AskCardsState {
+interface AskCardsState {
   cards: Readonly<Record<string, AskCard>>;
   picker: OwnerPicker | null;
 }

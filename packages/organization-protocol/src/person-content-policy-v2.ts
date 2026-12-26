@@ -29,7 +29,7 @@ const PERSON_CONTENT_POLICY_READABLE_ITEM_KINDS = Object.freeze([
   "rationale",
 ] as const);
 
-export interface RestrictedReviewerPersonPolicyContractV2 {
+interface RestrictedReviewerPersonPolicyContractV2 {
   readonly schema_version: typeof PERSON_CONTENT_POLICY_SCHEMA_VERSION;
   readonly kind: typeof PERSON_CONTENT_POLICY_CONTRACT_KIND;
   readonly policy_id: typeof RESTRICTED_REVIEWER_PERSON_POLICY_ID;
@@ -44,7 +44,7 @@ export interface RestrictedReviewerPersonPolicyContractV2 {
   readonly readable_item_kinds: typeof PERSON_CONTENT_POLICY_READABLE_ITEM_KINDS;
 }
 
-export interface ProjectMembersReadablePersonPolicyContractV1 {
+interface ProjectMembersReadablePersonPolicyContractV1 {
   readonly schema_version: typeof PERSON_CONTENT_POLICY_SCHEMA_VERSION;
   readonly kind: typeof PERSON_CONTENT_POLICY_CONTRACT_KIND;
   readonly policy_id: typeof PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID;

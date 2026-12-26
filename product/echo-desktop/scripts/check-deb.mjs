@@ -65,7 +65,7 @@ function octal(field) {
 const TYPES = { 0: 'file', '\0': 'file', 2: 'symlink', 5: 'directory', 1: 'hard link', 3: 'device', 4: 'device', 6: 'fifo' };
 
 // GNU long names ('L', 'K') are read as dpkg reads them. Anything dpkg might read differently (PAX headers, sparse files) is refused.
-export function tarMembers(tar) {
+function tarMembers(tar) {
   const members = new Map();
   const long = { L: null, K: null };
   for (let offset = 0; offset < tar.length;) {

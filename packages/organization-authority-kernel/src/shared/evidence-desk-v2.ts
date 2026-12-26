@@ -14,9 +14,9 @@ import { FOLLOW_UPS_SOURCE_ID_V1, type FollowUpListStatusV1, type FollowUpsSourc
 import type { WorkspaceSourceDescriptorV1 } from './workspace-evidence-v1.js';
 
 export type EvidenceDeskKindV2 = EvidenceDeskKindV1 | 'ticket' | 'page' | 'follow_up' | EvidenceDeskWorkspaceKindV1;
-export type EvidenceDeskWorkspaceKindV1 = 'project' | 'person' | 'tool' | 'tool_container';
+type EvidenceDeskWorkspaceKindV1 = 'project' | 'person' | 'tool' | 'tool_container';
 
-export type EvidenceFilterNameV1 = 'kind' | 'status' | 'owner' | 'role';
+type EvidenceFilterNameV1 = 'kind' | 'status' | 'owner' | 'role';
 
 export interface EvidenceSourceCapabilitiesV1 {
   readonly filters: Readonly<Partial<Record<EvidenceFilterNameV1, readonly string[] | 'name' | 'text'>>>;
@@ -28,8 +28,8 @@ export interface EvidenceSourceCapabilitiesV1 {
   readonly count?: number;
 }
 
-export type ProjectListStatusV1 = 'active' | 'archived';
-export type ProjectListRoleV1 = 'lead' | 'member';
+type ProjectListStatusV1 = 'active' | 'archived';
+type ProjectListRoleV1 = 'lead' | 'member';
 
 /** Items a date filter could not test. They are left out of the result. */
 export interface EvidenceDeskUncheckedV1 {
@@ -48,7 +48,7 @@ export interface PersonLiveSourceDescriptorV2 {
   readonly tool_id?: string;
   readonly capabilities?: EvidenceSourceCapabilitiesV1;
 }
-export type EvidenceDeskLiveSourceV2 = PersonLiveSourceDescriptorV2 | FollowUpsSourceDescriptorV1 | WorkspaceSourceDescriptorV1;
+type EvidenceDeskLiveSourceV2 = PersonLiveSourceDescriptorV2 | FollowUpsSourceDescriptorV1 | WorkspaceSourceDescriptorV1;
 
 export function evidenceDeskSourceV2(item: { readonly kind: EvidenceDeskKindV2; readonly source_id?: string; readonly ref?: string }): EvidenceDeskSourceV2 {
   if (item.source_id !== undefined) return item.source_id;

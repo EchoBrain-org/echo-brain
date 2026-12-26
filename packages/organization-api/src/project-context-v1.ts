@@ -81,7 +81,7 @@ export interface ProjectMembersV1 {
   readonly items: readonly ProjectMemberV1[];
   readonly next_cursor: string | null;
 }
-export interface ProjectDirectoryEntryV1 { readonly membership_id: string; readonly display_name: string }
+interface ProjectDirectoryEntryV1 { readonly membership_id: string; readonly display_name: string }
 export interface ProjectDirectorySearchV1 { readonly project_id: ProjectIdV1; readonly query?: string; readonly limit?: number; readonly cursor?: string }
 export interface ProjectDirectoryV1 {
   readonly schema_version: 1;

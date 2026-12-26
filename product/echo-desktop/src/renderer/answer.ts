@@ -13,7 +13,7 @@ export function groupKey(source: AnswerSource): string {
   return sourceKey(source);
 }
 
-export type PrivateScope = 'Only me' | 'Approver only' | 'Private';
+type PrivateScope = 'Only me' | 'Approver only' | 'Private';
 
 export function privateScope(source: AnswerSource): PrivateScope | undefined {
   if ('permalink' in source) return undefined;
@@ -41,7 +41,7 @@ export function rowId(part: number, block: number, row: number): string {
 
 export type Sentence = Omit<AnswerStatement, 'private'>;
 
-export function rowStatement(row: AnswerTableRow): Sentence {
+function rowStatement(row: AnswerTableRow): Sentence {
   return { text: row.cells.filter(cell => cell !== '').join(' · '), citation_indexes: row.citation_indexes };
 }
 
@@ -203,7 +203,7 @@ export function shownTitles(blocks: readonly ArrangedBlock[], showing: readonly 
   return blocks.map((block, place) => place === after && block.kind === 'text' ? undefined : blockTitle(block));
 }
 
-export const CARD_WORDS: Readonly<Record<string, string>> = { person: 'Person', project: 'Project', ticket: 'Ticket', decision: 'Decision' };
+const CARD_WORDS: Readonly<Record<string, string>> = { person: 'Person', project: 'Project', ticket: 'Ticket', decision: 'Decision' };
 
 export function cardWord(entity: string): string {
   if (Object.hasOwn(CARD_WORDS, entity)) return CARD_WORDS[entity]!;

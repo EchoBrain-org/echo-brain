@@ -8,15 +8,15 @@ component_ids:
   - CMP-IDENTITY-ACCESS
   - CMP-ORGANIZATION-AUTHORITY
 created_at: 2026-08-22
-reviewed_at: 2026-10-03
-reviewed_ref: 254d5ddcbdbc1c7881e7a4ba541f5383ab19af59
+reviewed_at: 2026-12-25
+reviewed_ref: 4e23da4a08ffb149fbeab9ff9e4028a8f9fdbe4e
 decision_ids:
   - ADR-0006
   - ADR-0007
-  - ADR-0010
   - ADR-0015
   - ADR-0017
   - ADR-0019
+  - ADR-0020
   - ADR-0022
   - ADR-0023
   - ADR-0024
@@ -34,225 +34,161 @@ decision_ids:
   - ADR-0046
   - ADR-0047
   - ADR-0049
+  - ADR-0052
+  - ADR-0053
+  - ADR-0056
+  - ADR-0057
+  - ADR-0058
+  - ADR-0060
 normative: MUST
 enforcement_status: partial
-enforcement_scope: Current-Person Layer 1 listing through the ADR-0020 minimized record projection and Layer 2 exact-generation search release with project audiences and associations, the ADR-0024 Person list and open-by-reference paths with the ADR-0049 Only me list scope, the ADR-0026 person-bound Jira live evidence path, the ADR-0034 person-bound Confluence live page path, the ADR-0030 imported meeting notes boundary as narrowed by ADR-0046 (their importer only), the ADR-0032 stored-run view as widened by ADR-0033, the ADR-0033 open-item reads and the ADR-0040 follow-ups Ask source over them, the ADR-0036 change check (digests only), the ADR-0047 Ask source check and project activity (states and times only, no content), the ADR-0039 Ask progress stream (names only after the access check before a model call), the ADR-0042 workspace sources (the asker's projects, people and tools) and tool containers (Jira projects and Confluence spaces) of the V8 Ask, and the Layer 4 request-local release and citation boundary
+enforcement_scope: Every Person read path named in this record, the ADR-0020 minimized record projection and the ADR-0039 Ask progress stream included
 ---
 
 # INV-PERMISSIONS-015: Layer 3 is the sole Authority content-release boundary
 
 ## Rule, scope, and rationale
 
-Layer 3 MUST be the sole Authority content-release boundary. No consumer above
-Layer 3 may read Layer 1 records or Layer 2 retrieval generations directly.
-Layer 4 is only a Layer 3 client: it has no privileged or lower-latency path to
-either lower layer, record storage, retrieval storage, or an Authority
+Layer 3 MUST be the only place that releases organization content to a person.
+No consumer above Layer 3 may read Layer 1 records or Layer 2 search generations
+directly. Layer 4, which composes answers, is only a client of Layer 3. It has no
+privileged or faster path to a lower layer, to storage, or to an Authority
 database.
 
-A model, agent, adapter, service, or provider identity has no read authority.
-It may read only under an authenticated Person principal's scope, with that
-Person's active organization membership. An agent has no membership and MUST
-never be granted one. Any synthesized answer may cite only atom references
-that Layer 3 actually released to that exact caller in that exact request; it
-MUST NOT re-retrieve under a different scope, accumulate atoms across requests,
-or cite an atom that was not released. A model may propose bounded query text,
-but Layer 3 MUST derive all identity and policy facts and execute every query
-in the one request under one authenticated Person and one pinned snapshot.
+A model, agent, adapter, service or provider identity has no read authority. It
+reads only inside one authenticated Person's scope, under that Person's active
+membership. An agent has no membership and MUST never be granted one.
 
-Layer 2 holds content across all policy segments. A consumer that reads it
-directly can see every restricted-reviewer record in the organization. This is
-the confused-deputy failure that a latency shortcut would create. The rule
-prevents provenance, execution identity, provider custody, or service
-possession from being mistaken for human permission. It covers clean V1 Layer 1
-listing, Layer 2 search, and the composed Layer 4 `ask` path. ADR-0015 extends
-that bounded path to authorized Person originals and optional project scope;
-it does not grant generic raw-meeting access or permit a privileged model read.
-ADR-0024 adds model-free Person list and open-by-reference paths over the same
-readable set; the list's project and Only me
-([ADR-0049](../decisions/ADR-0049-only-me-is-a-lock.md)) scopes only narrow it.
+A composed answer cites only what Layer 3 released to that caller in that
+request. It MUST NOT retrieve under another scope, carry released items from one
+request into the next, or cite an item that was not released. A model may propose
+query text. Layer 3 MUST derive every identity and policy fact itself, under one
+Person and one pinned snapshot. A stored reference to a source says where text came
+from. It is never permission to read the source again.
 
-ADR-0010 once let an Authority-owned projector, while a fresh Layer 2
-generation was built, propose cross-record pairs from one visibility
-segment's approved atoms.
-[ADR-0044](../decisions/ADR-0044-search-rebuilds-make-no-model-call.md)
-removed it: the readable-search generation is built from approved records
-alone, with no model call, and a desk open releases only the anchor's own
-record.
+The reason is Layer 2. It holds content of every policy, so a consumer that read
+it directly would see every record that is kept for one reviewer alone.
 
-## Enforcement and failure behavior
+## Checks on every release
 
-The Authority authenticates and resolves the Person, checks current membership
-and the exact content policy, binds Layer 2 to an exact generation and record
-head, rechecks the caller at the release fence, commits the minimized response
-digest, and only then returns the audited bytes. Missing, stale, mismatched, or
-non-Person authority MUST release no content. Search construction MUST NOT be
-triggered by a query. Layer 4 receives no lower-layer handles and may pass
-citations only after checking that they are a subset of what Layer 3 released
-in that request.
+1. The Authority resolves the Person from the bearer, and checks the active
+   membership and the content policy.
+2. A search reads one exact generation and record head. A query MUST NOT start a
+   search build.
+3. The same Person, session and project grants are checked again before release.
+4. An audit row with digests and counts is committed. It never holds the query
+   or any text. Then the bytes leave. A committed audit row is never changed or
+   deleted. The read audit tables (`authority_person_read_decision_audit_v2`,
+   `authority_project_read_audit_v1`, `authority_person_upload_read_audit_v1` and
+   `authority_person_document_read_audit_v1`) refuse every update and every
+   delete, and the Authority's code writes to them only by appending a row.
 
-ADR-0019, as updated by ADR-0022, permits the `/v7` Ask to make bounded desk
-calls and at most 24 model calls, including retries and repairs, in one
-request; a background trigger on the same loop (an impact check) may make at
-most 48. The desk pins the record
-snapshot or fixes an explicitly original-only mode when the index starts
-behind. Every desk release is audited before bytes leave Layer 3. Before each
-model call, repairs included, recheck every item and metadata released since
-the previous successful check, together with the session, membership tenure,
-grants, each live connection and the snapshot pin
+Missing, stale, mismatched or non-Person authority MUST release no content.
+[Permissions](../components/permissions.md#served-paths) lists the paths it
+covers, how each one refuses, and its audit. Those paths are list and open, the
+change check, project activity, the Ask source check, Ask, runs and open items,
+and meeting reviews. It also names the paths that write no audit row. For any
+other path in the table below, start at the record that its row names.
+
+Every response that the Authority sends to a client carries
+`Cache-Control: no-store`: an answer, an error, a stream or a file download. No
+proxy or browser may keep a copy.
+
+## Ask
+
+The desk pins the record snapshot, or fixes an explicitly original-only mode when
+the index starts behind. Every desk release is audited before its bytes leave
+Layer 3.
+
+Before each model call, repairs included, the model gate checks the session, the
+membership, the grants, each live connection and the snapshot pin. It also checks
+every item released since the last successful check
 ([ADR-0038](../decisions/ADR-0038-incremental-access-check-before-model-calls.md)).
-An item is checked at the first check after its release, not when it reaches a
-prompt. An item that passed an earlier check is not re-read before later model
-calls in that request, so an item revoked after that check may still enter
-model input for the first time, or stay in it, until the request ends. Before
-the final response, recheck all released items and metadata; only that check
-keeps such an item out of a response. Malformed output permits one
-repair within the hard budget and then a deterministic cited-evidence fallback. Unknown or
-out-of-part citations never establish support. Authorization, audit, snapshot
-and cancellation failures release no answer.
+An item that passed is not read again before later calls, so an item revoked
+after its check may still enter model input, or stay in it, until the request
+ends. Before the answer leaves, every released item is checked, the audit row is
+written, and every item is checked once more. Only these last checks keep such an
+item out of the answer.
 
-[ADR-0039](../decisions/ADR-0039-ask-progress-names-after-the-access-check.md)
-adds one release path before the final response: a streamed Ask names an item
-only after the access check before the model call that reads it, by its
-citation projection alone, and only the final check keeps a since-revoked item
-out of the answer and its receipt. What an event may carry, the terminal error
-and the audit are ADR-0039's
-[Decision and consequences](../decisions/ADR-0039-ask-progress-names-after-the-access-check.md#decision-and-consequences).
-Only `/v7` streams, in progress V3: every Ask route before it is retired
-([ADR-0047](../decisions/ADR-0047-ask-timeline.md)).
+A malformed reply gets one repair. After that, code builds the answer from
+evidence already released. An unknown citation never supports a statement. A
+failed authorization, audit or snapshot check, or a cancellation, releases no
+answer.
 
-ADR-0026 extends this boundary to Jira live evidence, added on `POST /v4/person/ask`
-and read on `POST /v7/person/ask` since ADR-0047 retired the routes before it.
-The provider reads as the authenticated Person's current Jira grant. Audits commit
-only coordinates, digests and authorization commitments before releasing evidence;
-tool bodies and metadata remain request-local and never enter Layer 1 or Layer 2.
-Every later model call rechecks the evidence released since the previous
-successful check, the membership tenure, session, grant and connection; the final response
-rechecks all released evidence (ADR-0038). Disconnect, replacement consent, lost
-membership, changed permissions, audit failure or cancellation releases no answer.
-Project Jira reads MUST use a lead-configured mapping and the asker's own current
-connection. The exact ECHO project grant, mapping revision and stable Jira project
-ID narrow every read; moved tickets, mapping edits/removal and lost membership
-invalidate in-flight evidence. A runtime project fence cannot be widened by a
-mapping. The mapping stores configuration coordinates only, never tool content.
-Unmapped ECHO projects exclude Jira.
+## Release paths
 
-Update, 2026-10-11: Confluence page evidence, added on `POST /v5/person/ask`
-(V6 answers) and read on `POST /v7/person/ask` now, runs through the same audited live-evidence
-path, under the asker's own Confluence grant and, in a project, only the
-lead-mapped spaces; unmapped projects exclude it. Its decision record,
-[ADR-0034](../decisions/ADR-0034-confluence-person-live-page-evidence.md), was
-accepted on 2026-10-31, so this path meets the accepted-ADR requirement of the
-change procedure below. Its negative disclosure tests are
-`providers/confluence/test/confluence-person-live-evidence-reader-v1.test.ts`
-and `services/organization-authority/test/confluence-person-ask-integration.test.ts`.
+Every path below follows the four checks unless its row or
+[Permissions](../components/permissions.md#served-paths) says otherwise. The
+record in the last column owns the details.
 
-Runtime model-content capture is
-suppressed once live metadata or text enters a prompt, except for the selected
-diagnostic path that
-[connector contracts](../architecture/connector-contracts.md#live-evidence)
-names (the operator-selected, staging-only LangSmith exporter; the person's own
-one-use capture was retired on 2026-11-09); operational metrics remain.
+Open items, saved cards and stored runs pass the session check and their own
+access rule, and write no audit row of their own. Each item they open goes
+through a desk bound to the viewer, which audits the release and checks access
+again.
 
-ADR-0032 extends the same rule to a stored run of an approved record's impact
-check. The check runs as the approver with that person's own access, and the
-stored run keeps only pointers and ECHO's own judgments, never words read from
-outside ECHO. Every view re-releases the stored items through a fresh desk under
-the viewer's current session, membership tenure and grants: an item the viewer
-can no longer open is hidden and counted, and outside text is read again rather
-than stored. Anyone but the approver sees no such run in a list and gets
-`not_found` when starting or retrying it, and a check-in (`next`) starts only
-the caller's own oldest queued run and answers only its state. ADR-0033 widens
-viewing: anyone who can read the decision may view the run's card, rebuilt the
-same way under that viewer's access; anyone else gets `not_found`.
+| Path | What holds on it | Record |
+| --- | --- | --- |
+| Records | Releases a minimized projection, never the signed envelope, a log position or a project that the reader has not joined | [ADR-0020](../decisions/ADR-0020-minimized-person-layer-1-record-projection.md) |
+| Uploads | Names only the reader's current projects as the audience | [ADR-0023](../decisions/ADR-0023-reader-scoped-upload-releases.md) |
+| List and open | Calls no model. Takes exactly one of a joined project and Only me. What the reader cannot open is one fixed `not_found`. A cursor is bound to its person, scope and operation. While the search index is behind the record log, the list holds its approved meetings and says `meetings_unavailable` only when a record that the reader may read in that scope is waiting to be indexed. Under Only me, that is a record kept for the reader alone. An approval that the reader cannot read never holds the list or adds the notice | [ADR-0024](../decisions/ADR-0024-person-list-open-and-mine-scope.md) |
+| Only me | An item kept for its owner alone may be filed in a project. No other member lists it, finds it or cites it | [ADR-0049](../decisions/ADR-0049-only-me-is-a-lock.md) |
+| Imported meetings | Only the importer reads the unapproved notes, and never through a project's list. No path releases the stored transcript | [ADR-0046](../decisions/ADR-0046-private-meetings-and-item-routing.md) |
+| Ask progress | Names an item only after the access check before the model call that reads it, and only by its citation | [ADR-0039](../decisions/ADR-0039-ask-progress-names-after-the-access-check.md) |
+| Ask from a project page | Reads everything that the asker may read in ECHO. The asker must still belong to the project. Live tools keep the project's saved mappings | [ADR-0058](../decisions/ADR-0058-a-project-page-is-where-ask-starts.md) |
+| Earlier Ask turns | A sentence stays only when the asker can still read every source it cites. Other threads arrive as the asker's own questions and labels. None of it is evidence, and the Authority stores none of it | [ADR-0056](../decisions/ADR-0056-ask-threads.md), [ADR-0057](../decisions/ADR-0057-ask-memory.md) |
+| Workspace and follow-ups in Ask | Releases what the asker sees of them elsewhere | [ADR-0042](../decisions/ADR-0042-research-tool-contract.md), [ADR-0040](../decisions/ADR-0040-follow-ups-as-ask-evidence.md) |
+| Cards that an answer saves | Only the creator sees a card, and its owner once it is sent | [ADR-0053](../decisions/ADR-0053-chat-answers-may-carry-cards.md) |
+| Jira, Confluence and Granola | See the next section | [ADR-0026](../decisions/ADR-0026-jira-person-live-evidence-nango.md), [ADR-0034](../decisions/ADR-0034-confluence-person-live-page-evidence.md), [ADR-0052](../decisions/ADR-0052-external-meeting-search.md) |
+| Impact checks | Reads as the approver, in the record's project when there is exactly one. Leaves out the meeting's other records and its source, and what only the approver may see when others can read the record | [ADR-0046](../decisions/ADR-0046-private-meetings-and-item-routing.md) |
+| Stored runs | Keeps pointers and ECHO's own judgments, never words from outside ECHO. A view opens each item again as the viewer, and hides and counts the rest. Only the approver lists, starts or retries a run | [ADR-0032](../decisions/ADR-0032-stored-trigger-runs.md), [ADR-0033](../decisions/ADR-0033-shared-open-items.md) |
+| Meeting reviews | Only the reviewer opens a proposal. A read writes no audit row | [ADR-0030](../decisions/ADR-0030-personal-meeting-custody-and-review.md), [ADR-0046](../decisions/ADR-0046-private-meetings-and-item-routing.md) |
+| Open items | `open-items-policy-v1.ts` alone decides who sees an item and who may act on it. Words from an outside tool come only from a fresh read as the viewer | [ADR-0033](../decisions/ADR-0033-shared-open-items.md) |
+| Change check, project activity, source check | Return digests, times and states. They release no content and write no audit row | [ADR-0036](../decisions/ADR-0036-person-change-check.md), [ADR-0047](../decisions/ADR-0047-ask-timeline.md) |
+| Document reviews | Reads one Only me note and one private document of the caller. The model can read nothing else | [ADR-0060](../decisions/ADR-0060-private-document-reviews.md) |
 
-ADR-0033 applies the same rule to open items. A row keeps pointers, ECHO's own
-`expected` phrase and member ids, never words read from outside ECHO. Every
-item read opens the item again through a fresh desk as the viewer, and only a
-viewer who can open it live gets its title, text or current details. Who sees
-a row and who may act on it comes from one access policy. Sweeps, which
-re-checked open items as the person who asked and stored only verdicts, were
-retired on 2026-11-08 (ADR-0033, amended): no code reads, stores or shows a
-verdict any more, and the runs API sends the fields that carried them as
-constants.
+## Live tools
 
-[ADR-0040](../decisions/ADR-0040-follow-ups-as-ask-evidence.md) adds open
-items to Ask as follow-ups, first on V7 answers served by `POST /v6/person/ask`
-and now on the V8 answers of `POST /v7/person/ask`. The follow-ups source releases exactly what the
-open-items policy shows the asker, and each check puts the follow-ups released
-since the last one through that policy again. Who sees what, its audit and its
-checks are ADR-0040's
-[Decision and consequences](../decisions/ADR-0040-follow-ups-as-ask-evidence.md#decision-and-consequences),
-and its negative disclosure tests are listed under
-[Migration, rollback, and evidence](../decisions/ADR-0040-follow-ups-as-ask-evidence.md#migration-rollback-and-evidence).
+Jira, Confluence and Granola are read live, under the asker's own current grant.
+The grant is checked before and after each read, and again after the audit
+commits. The audit holds coordinates and digests. What was read stays in the
+request and never enters Layer 1 or Layer 2. In a project, only the containers
+that a project lead mapped are read, and an unmapped project reads none. A lost
+connection, membership, grant or mapping releases no answer.
 
-[ADR-0042](../decisions/ADR-0042-research-tool-contract.md) adds the asker's
-workspace and their tools' containers to Ask on V8 answers, served by the
-additive `POST /v7/person/ask`, which streams under the ADR-0039 rules above
-in progress V3. Who sees what, its audit and its checks are ADR-0042's
-[Permissions, audit and checks](../decisions/ADR-0042-research-tool-contract.md#permissions-audit-and-checks),
-and its negative disclosure tests are listed under
-[Migration, rollback, and evidence](../decisions/ADR-0042-research-tool-contract.md#migration-rollback-and-evidence).
-
-For ADR-0015, original-context storage remains behind a Layer 3 release port.
-Both original and approved-record citations bind the exact released evidence.
-Project scope additionally checks current membership and actual association
-without widening audience. An item its owner keeps for themself may still be
-filed in projects ([ADR-0049](../decisions/ADR-0049-only-me-is-a-lock.md)):
-a note or document with an `only_me` audience, or a meeting item its reviewer
-kept privately under the restricted reviewer policy (its record shape is under
-[Current composition](../architecture/meeting-processing-core-and-adapters.md#current-composition));
-it is admitted to its owner alone and then narrowed by association like any
-other item, so no other member of the project lists, finds or cites it.
-Revalidate all evidence supplied to the answerer, including uncited sources,
-before response release. A revision or representation reference is
-provenance, not continuing permission to read it.
-
-ADR-0017 once extended this boundary to the meeting transcripts an approver
-explicitly released.
-[ADR-0046](../decisions/ADR-0046-private-meetings-and-item-routing.md) removed
-that release: no approval shares a transcript, the record log keeps no
-transcript grant, and no Person path reads one. A meeting's unapproved notes
-are readable by their importer only, never in project scope, and generic
-meeting snapshots never enter original-context search or Ask.
-
-ADR-0024's list and open paths call no model and are served outside the
-answer-model gate. The server binds principal and membership from the session;
-a list request chooses exactly one of a joined project and Only me, and a
-project it has not joined gets the same denial as project Ask before any store
-runs. Notes, documents and imported meetings are read from custody under the
-evidence desk's access rule, and the list reads approved meetings from the
-pinned search generation. Open reads notes, documents and imported meetings
-only: since 2026-11-11 a `meeting:` ref is a 400, and a listed meeting is read
-as its record (`GET /v1/person/records`, `person records --brief`). Each
-store audits exactly the rows it released after its own fence; the route then
-revalidates every store release, the session and the grant set before one page
-audit and the response. Rows and open responses carry only allowlisted fields:
-never the envelope, a log position, an uploader identity, an approver id, an
-approver name, a count, or an unjoined project; the final approver's current
-directory display name (`approved_by`) comes only from the record read and the
-evidence desk. A cursor holds only positions the caller already
-received and is bound to the operation, scope, organization and membership.
-An open of anything the caller cannot read is one fixed `not_found`, and list
-holds meetings only when a record the reader can read in that scope (under
-Only me, one kept for the reader alone) is waiting to be indexed, or when an
-Only me lag is longer than one probe reads.
-
-ADR-0024's mine scope is retired from Ask and the list: a request that names
-it is a 400, and no answer, desk or cited-original read carries it.
+Prompts, replies and tool results leave the Authority for observability only
+through the staging LangSmith exporter that an operator selects
+([connector contracts](../architecture/connector-contracts.md#live-evidence)).
 
 ## Verification and change procedure
 
-Focused Authority, retrieval, Person-client, architecture, and clean-runtime
-integration tests verify the two policy branches, exact-caller scope, final
-fence, audit digest, metadata, rejection non-disclosure, model-free Layer 1
-and query-serving Layer 3 closures, desk opens bounded to the anchor's own
-record, bounded Layer 4 calls, one request snapshot,
-request-local citation subsets, list and open allowlists, the project and
-Only me list scopes, cursor binding, and answer-audit rows. The source boundary
-keeps the Layer 4 root narrow and rejects direct lower-layer imports.
-The Jira connection, audited live-reader, Agentic Ask V2 and staging HTTP suites
-also cover stale grants, revocation at the terminal audit, unsupported scopes,
-content-free logging, unchanged capture tables and reuse across restart.
-Enforcement remains partial until an exact deployed artifact completes the
-two-Person live rehearsal. Any new release path requires an accepted ADR,
-explicit enforcement expansion, and negative disclosure tests.
+These tests are in `services/organization-authority/test/`. Each name ends in
+`.test.ts`.
+
+- Records, lists and uploads: `person-record-read-disclosure`,
+  `person-list-disclosure`, `person-upload-audience-disclosure`,
+  `private-meeting-records-v1`, `person-original-context-adversarial`.
+- Ask: `person-evidence-desk-records`, `person-live-answer-route-v1`,
+  `person-ask-threads-http`, `person-ask-progress-v7-http`,
+  `person-workspace-evidence-v1`, `person-follow-ups-ask-integration`,
+  `chat-follow-ups-v1`.
+- Live tools: `jira-person-ask-integration`, `confluence-person-ask-integration`,
+  `granola-person-ask-integration`, `cross-source-ask-e2e`.
+- Other paths: `person-trigger-runs-v1`, `person-open-items-v1`,
+  `person-changes-v1`, `person-project-activity-v1`, `person-ask-check-v1`,
+  `person-document-reviews-v1`.
+
+In `packages/organization-authority-kernel/test/`,
+`answer-composition/agentic-model-gate-v1.test.ts`,
+`answer-composition/agentic-release-v1.test.ts` and
+`shared/audited-person-live-evidence-v1.test.ts` pin the checks and their order.
+`tests/architecture/retrieval-answer-composition-boundary.test.ts` rejects an
+import of records, search, storage or a provider anywhere under the answer
+kernel. It does not check `person-live-answer-route-v1.ts`, which binds the desk.
+The same test rejects an import of a provider, of the meeting model code or of the
+answer kernel from the code that reads and searches records, from the code that
+lists and opens items, and from the evidence desk.
+
+Enforcement stays `partial` until one deployed artifact completes the live
+rehearsal with two people. A new release path needs an accepted ADR, a row in the
+table above, and negative disclosure tests. A path whose record is still
+`proposed` does not meet this rule yet.

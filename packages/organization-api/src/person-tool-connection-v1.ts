@@ -6,11 +6,11 @@ import {
   httpsUrl,
 } from "./validation.js";
 
-export interface PersonToolCommandV1 {
+interface PersonToolCommandV1 {
   readonly schema_version: 1;
 }
 
-export interface PersonToolAttemptV1 extends PersonToolCommandV1 {
+interface PersonToolAttemptV1 extends PersonToolCommandV1 {
   readonly attempt: string;
 }
 
@@ -21,7 +21,7 @@ export interface PersonToolConnectV1 {
   readonly expires_at: string;
 }
 
-export type PersonToolAttemptFailureReasonV1 =
+type PersonToolAttemptFailureReasonV1 =
   | "provider_rejected"
   | "provider_unavailable"
   | "account_mismatch";

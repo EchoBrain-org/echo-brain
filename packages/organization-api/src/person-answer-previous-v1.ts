@@ -3,7 +3,7 @@ import type { PersonAnswerCitationV8, PersonAnswerEvidenceCitationV8 } from './p
 
 /** Privacy: never stored, never evidence. Before a model sees it, the Authority drops sentences whose citations the asker lost. */
 
-export type PersonAnswerPreviousPurposeV1 = 'follow_up' | 'ask_again';
+type PersonAnswerPreviousPurposeV1 = 'follow_up' | 'ask_again';
 
 export interface PersonAnswerPreviousStatementV1 {
   readonly text: string;

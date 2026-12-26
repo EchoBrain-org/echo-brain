@@ -15,7 +15,7 @@ export const PERSON_CITED_RECORD_KIND_V1 = 'echo-person-cited-record-v1';
 /** How a cited record spells its meeting's time zone; one spelled any other way is left out. */
 export const PERSON_CITED_RECORD_TIMEZONE_V1 = /^[A-Za-z0-9_+\-/]{1,64}$/;
 
-export type PersonCitedRecordPolicyV1 = 'restricted-reviewer-person-v2' | 'project-members-readable-person-v1';
+type PersonCitedRecordPolicyV1 = 'restricted-reviewer-person-v2' | 'project-members-readable-person-v1';
 const POLICIES: readonly PersonCitedRecordPolicyV1[] = ['restricted-reviewer-person-v2', 'project-members-readable-person-v1'];
 const STATUSES = ['proposed', 'decided', 'unresolved'] as const;
 type Kind = 'decision' | 'action' | 'rationale';

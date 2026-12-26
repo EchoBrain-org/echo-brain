@@ -8,7 +8,7 @@ import {
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 import type { GranolaPersonConnectionV1 } from './granola-person-connection-v1.js';
 
-export type GranolaPersonConnectionHttpPortV1 = Pick<GranolaPersonConnectionV1, 'connect' | 'status' | 'cancel' | 'disconnect'> & Partial<Pick<GranolaPersonConnectionV1, 'projectRead' | 'projectSet' | 'foldersList'>>;
+type GranolaPersonConnectionHttpPortV1 = Pick<GranolaPersonConnectionV1, 'connect' | 'status' | 'cancel' | 'disconnect'> & Partial<Pick<GranolaPersonConnectionV1, 'projectRead' | 'projectSet' | 'foldersList'>>;
 
 const { read: PERSON_GRANOLA_PROJECT_READ_PATH_V1, set: PERSON_GRANOLA_PROJECT_SET_PATH_V1, folders: PERSON_GRANOLA_FOLDERS_LIST_PATH_V1 } = personMeetingProjectPathsV1('granola');
 const json = (request: ProviderHttpRequestV1) => personConnectionJsonV1(request, 'Granola');

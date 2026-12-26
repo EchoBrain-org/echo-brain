@@ -19,7 +19,7 @@ export type PersonPolicyFactItemKindV2 =
   | 'action'
   | 'rationale';
 
-export interface PersonPolicyFactRowV2Common {
+interface PersonPolicyFactRowV2Common {
   readonly authority_id: string;
   readonly organization_id: string;
   readonly state_lineage_id: string;
@@ -40,14 +40,14 @@ export interface PersonPolicyFactRowV2Common {
   readonly authorization_proof_sha256: Sha256Digest;
 }
 
-export interface RestrictedReviewerPersonPolicyFactRowV2
+interface RestrictedReviewerPersonPolicyFactRowV2
   extends PersonPolicyFactRowV2Common {
   readonly policy_id: typeof RESTRICTED_REVIEWER_PERSON_POLICY_ID;
   readonly reviewer_principal_id: string;
   readonly reviewer_membership_id: string;
 }
 
-export interface ProjectMembersReadablePersonPolicyFactRowV2
+interface ProjectMembersReadablePersonPolicyFactRowV2
   extends PersonPolicyFactRowV2Common {
   readonly policy_id: typeof PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID;
 }
@@ -57,7 +57,7 @@ export type PersonPolicyFactRowV2 =
   | ProjectMembersReadablePersonPolicyFactRowV2;
 
 /** Every record is an approval, so every append writes its policy's facts. */
-export interface PersonPolicyFactOutcomeV2 {
+interface PersonPolicyFactOutcomeV2 {
   readonly kind: 'appended';
   readonly policy_id: PersonPolicyIdV2;
 }

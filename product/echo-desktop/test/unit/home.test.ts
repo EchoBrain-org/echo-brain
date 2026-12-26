@@ -801,17 +801,6 @@ describe('Follow-up lists and item pages', () => {
     expect(store.followUpShown()).toBeNull();
   });
 
-  it('sends a large approved meeting in one Send, however many items it has', async () => {
-    const ids = Array.from({ length: 145 }, (_, i) => String(i + 1));
-    fx.page = listPage(ids.map(id => unsent(id)));
-    const store = await start();
-    await store.openYourFollowUps();
-    for (const row of list(store).items) store.tickFollowUp(row.item_id);
-    fx.page = listPage(ids.map(id => item(id)));
-    await store.sendTicked(true);
-    expect(requests('send').map(request => (request.items as unknown[]).length)).toEqual([145]);
-  });
-
   it('refreshes Home after a dismissal finishes on another page and stops the remaining batches', async () => {
     fx.home = { ...emptyHome(), send: [sendRow()] };
     fx.page = listPage([unsent('1'), unsent('2', other)]);

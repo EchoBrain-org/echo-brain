@@ -26,14 +26,14 @@ export type PersonAskProgressSourceV3 =
 
 export type PersonAskProgressItemV3 = PersonAnswerCitationV8;
 
-export interface PersonAskProgressStageEventV1 {
+interface PersonAskProgressStageEventV1 {
   readonly type: 'stage';
   readonly stage: PersonAskProgressStageV1;
   /** Items the research model is about to be given in full for the first time. */
   readonly pending?: number;
 }
 
-export interface PersonAskProgressSearchedEventV3 {
+interface PersonAskProgressSearchedEventV3 {
   readonly type: 'searched';
   readonly sources: readonly PersonAskProgressSourceV3[];
   /** Counts only items no earlier read in the run gave research, so rows add up exactly. */
@@ -41,7 +41,7 @@ export interface PersonAskProgressSearchedEventV3 {
 }
 
 /** Each item at most once a run, sent only after the access check of the call that gives its full text. */
-export interface PersonAskProgressReadEventV3 {
+interface PersonAskProgressReadEventV3 {
   readonly type: 'read';
   readonly items: readonly PersonAskProgressItemV3[];
 }
@@ -57,13 +57,13 @@ export interface PersonAskReceiptV3 {
 }
 export type PersonAskReceiptRowV3 = PersonAskProgressSearchedEventV3 | PersonAskProgressReadEventV3;
 
-export interface PersonAskProgressAnswerEventV3 {
+interface PersonAskProgressAnswerEventV3 {
   readonly type: 'answer';
   readonly response: PersonAnswerResponseV8;
   readonly receipt: PersonAskReceiptV3;
 }
 
-export interface PersonAskProgressErrorEventV1 {
+interface PersonAskProgressErrorEventV1 {
   readonly type: 'error';
   readonly status: PersonAskProgressErrorStatusV1;
   readonly error: OrganizationApiErrorV1['error'];
@@ -74,11 +74,11 @@ export type PersonAskProgressStepEventV3 = PersonAskProgressStageEventV1 | Perso
 export type PersonAskProgressTerminalEventV3 = PersonAskProgressAnswerEventV3 | PersonAskProgressErrorEventV1;
 export type PersonAskProgressEventV3 = PersonAskProgressStepEventV3 | PersonAskProgressTerminalEventV3;
 
-export interface PersonAskProgressLineV3 {
+interface PersonAskProgressLineV3 {
   readonly ok: true;
   readonly progress: PersonAskProgressStepEventV3;
 }
-export interface PersonAskProgressResultLineV3 {
+interface PersonAskProgressResultLineV3 {
   readonly ok: true;
   readonly result: PersonAnswerResponseV8;
   readonly receipt: PersonAskReceiptV3;
@@ -185,7 +185,7 @@ export function formatPersonAskProgressEventV3(event: PersonAskProgressEventV3):
   return `data: ${JSON.stringify(streamEvent(event))}\n\n`;
 }
 
-export interface PersonAskProgressDecoderV3 {
+interface PersonAskProgressDecoderV3 {
   push(text: string): readonly PersonAskProgressEventV3[];
   end(): void;
 }

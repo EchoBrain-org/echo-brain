@@ -38,18 +38,14 @@ the approval core, and approved-record policy projectors.
 The Jira, Confluence and Granola Person runtimes
 (`jira-person-live-runtime-v1.ts`, `confluence-person-live-runtime-v1.ts`,
 `granola-person-live-runtime-v1.ts`) and the staging synthetic personal
-provider and canary are among those entrypoints. The opt-in context capture
-integration is gone: its selectors
-`provider-context-intakes-v1.ts` and `connector-rehearsal-capture-v1.ts` were
-removed in `0f759417`, and its intake (`context-source-intake-v1.ts`) and the
-capture foundation on 2026-10-19. Jira constructs a reader from the
-asker's current connection and permissions: global scope has no additional
+provider and canary are among those entrypoints. Jira constructs a reader from
+the asker's current connection and permissions: global scope has no additional
 project allowlist, and project scope requires its saved mapping. Its provider
-data is request-only and is never admitted into canonical
-Authority storage. Classification, API parsing and cursor grammar stay in
-providers; Authority fixes organization, disposition and custody policy
-independently of returned data, and provider credentials or opaque author
-references grant no retention or identity.
+data is request-only and is never admitted into canonical Authority storage.
+Classification, API parsing and cursor grammar stay in providers; Authority
+fixes organization, disposition and custody policy independently of returned
+data, and provider credentials or opaque author references grant no retention or
+identity.
 
 Confluence uses a separate person-bound live reader and connection, with the
 same global permission ceiling and project mapping rule. Its page citations
@@ -92,11 +88,14 @@ workspace cycles are rejected.
 The single architecture gate traverses whole modules, including type imports
 and inline import types, side effects, namespaces, unused barrel exports and
 literal dynamic imports. Runtime assets follow the same ownership direction.
-The native Swift app is retired, and the gate rejects any Swift source under
-`product/` or `providers/`. Checks inspect source instead of stale emitted code.
+The gate rejects Swift source under `product/` or `providers/`, except the Mac
+meeting capture helper, `product/echo-desktop/native/MeetingCapture.swift`, which
+it skips by name. Checks inspect source instead of stale emitted code.
 Architecture mutation tests cover each mechanism with
 positive controls, and an isolated build removes all provider/application
-workspaces before compiling the neutral packages.
+workspaces before compiling the neutral packages. In a workspace that has a
+`source-boundary.v1.json`, every source file must match one of its layer rules.
+The gate fails on a file that matches none.
 
 Provider-name regex discovery, symbol-selected traversal, scattered provider
 roots and coupled exceptions are retired. Unsupported manifest fields fail the
@@ -152,11 +151,6 @@ The reviewed source is covered by:
 - `providers/synthetic-demo/test/source/synthetic-demo-meeting-source-v1.test.ts`; and
 - `providers/synthetic-demo/test/synthetic-demo-pre-slack-evaluator-v1.test.ts`.
 
-The Phase-1 replay corpus, quality CLI and its adapter/evaluator tests are
-retired. Their former corpus-validation behavior is no longer claimed as
-enforcement. The workspace boundary test rejects replacement files under
-`src/quality/` because that directory no longer has a layer rule.
-
 The active synthetic-demo lane remains separate. Its source adapter and
 pre-Slack evaluator use canonical meeting documents and the production
 processing port; their tests cover the four-meeting fixture and extraction
@@ -170,15 +164,11 @@ checks are not a hostile-code sandbox and cannot prove arbitrary runtime code
 generation or data flow. Shared-contract review, meaningful substitution tests
 and provider qualification remain necessary.
 
-The service CLI selects the product's providers, including the optional Slack
-approval integration. The Jira live selection (`--jira-cloud-id`,
-`--jira-nango-integration`) requires the accepted Jira code gate, one configured
-cloud site and Nango Cloud. Setup status v3 and finalization depend on the
-initial owner's OIDC binding and model readiness. Staging also verifies source
-admission and the canary and read proofs. The setup CLI reads no Slack state.
-The release wrapper accepts v2 from older images under their original readiness rules.
-Existing persisted vocabulary remains supported. The Nango Slack profile retires the old
-host-side Slack credential flags and uses `person tools setup --tool slack`.
+The Authority does not start when the Jira flags (`--jira-cloud-id`,
+`--jira-nango-integration`) are set and `--nango-base-url` names anything other
+than Nango Cloud (`https://api.nango.dev`). The Confluence flags follow the same
+rule.
+
 Provider verification and wire/state interpretation are delegated to their
 provider folders. Adding a provider can require a new versioned domain capability,
 but cannot silently widen an existing canonical contract. V2 Person compatibility

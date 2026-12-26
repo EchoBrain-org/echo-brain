@@ -19,7 +19,7 @@ safeguards. Decisions behind each part are linked inline; the
 flowchart LR
   desktop["Desktop Ask page"] -- "person ask --progress" --> client["Person client"]
   client -- "POST /v7/person/ask" --> route["Ask route<br/>binds the asker"]
-  route --> desk["Evidence desk<br/>records, notes, documents,<br/>follow-ups, workspace,<br/>own Jira and Confluence"]
+  route --> desk["Evidence desk<br/>records, notes, documents,<br/>follow-ups, workspace,<br/>own Jira, Confluence, Granola"]
   route --> loop["Research loop<br/>search, list, open"]
   loop -- "access check, then model call" --> model["Claude Sonnet via OpenRouter"]
   loop --> desk
@@ -51,7 +51,7 @@ flowchart LR
   question starts, not a fence: research is told the project is the likely
   subject, and live tools keep that project's mappings
   ([ADR-0058](../decisions/ADR-0058-a-project-page-is-where-ask-starts.md)).
-  Trigger research (an impact check) still reads only its project. The `mine`
+  An impact check keeps [its own boundary](#records-and-projects). The `mine`
   scope is retired; a request that names it is refused.
 - **Contracts:** `packages/organization-api` (`person-answer-v8.ts` and the
   progress, receipt and layout contracts).
@@ -72,10 +72,93 @@ declaration.
 | Follow-ups | `person-follow-ups-evidence-v1.ts` | Exactly as Home shows them ([ADR-0040](../decisions/ADR-0040-follow-ups-as-ask-evidence.md)) |
 | Workspace | `person-workspace-evidence-v1.ts` | The asker's projects, the people in their organization, and their tools |
 | Jira and Confluence | `person-live-connector-registry-v1.ts` with the provider readers | Read live with the asker's own connection; bodies stay in request memory |
+| Granola meetings | `granola-person-live-runtime-v1.ts` with the Granola reader | Read live the same way, historical notes and transcripts included; external evidence, not approved records ([ADR-0052](../decisions/ADR-0052-external-meeting-search.md)) |
 
 A complete list is evidence of which items exist
 ([ADR-0041](../decisions/ADR-0041-complete-lists-as-ask-evidence.md)). Ask never
 reads Slack.
+
+## Evidence rules
+
+### Records and projects
+
+Each destination of an approved meeting is its own record
+([ADR-0046](../decisions/ADR-0046-private-meetings-and-item-routing.md)). A
+record belongs to a project only when its approver sent items to that project. A
+project name in the record's text does not count. Ask reads every record that
+the asker may read, from Home or from a project page.
+
+An impact check reads as the approver. If its record belongs to one project,
+the check reads what is filed in that project. If the record belongs to no
+project or to several, the check is not limited to one project. A check never
+reads the same meeting's other records or its unapproved notes. When the
+record is shared, the check also leaves out everything that only the approver
+may read, so a follow-up cannot carry private text to the record's readers.
+
+### Uploaded originals
+
+- **What counts as text.** Ask reads note text, the text extracted from
+  documents, and the notes of the asker's own imported meetings. A partial
+  extraction supplies the text it has. A file that is encrypted, has no text,
+  failed or is still extracting supplies none. An imported meeting's transcript
+  is used for extraction only, and no Person read returns it.
+- **Ranking.** Search cuts each original into packets of at most 3,072 bytes
+  and ranks them with Okapi BM25 (`k1 = 1.2`, `b = 0.75`,
+  `original-context-bm25-v1.ts`). A tie goes to the newer original. Approved
+  records have their own scoring
+  ([ADR-0011](../decisions/ADR-0011-bm25-lexical-scoring-v1.md)).
+- **Matching is lexical.** A term is a whole Unicode word, without case. Search
+  drops a closed list of English function words, except one written in capitals,
+  such as IT or CAN. Synonyms and paraphrases can miss evidence.
+- **No index.** Each search reads all the text that the asker may read in the
+  chosen kinds and dates, and computes its statistics from that text alone. Time
+  and memory grow with the text. This suits today's volumes, not a large
+  archive. A future index must keep statistics and invalidation safe for each
+  reader and scope. Do not cap the scan silently instead.
+
+### Citations
+
+- An approved record (`approved_record`) and an uploaded original
+  (`source_revision`) have different citations. A statement in an original does
+  not become an approved decision because an answer quotes it.
+- A source citation names the exact revision, the extracted text that was used,
+  and the passage. Opening it checks current access and returns that passage. It
+  never substitutes a newer revision.
+- A document's citation label is its original filename, cut to 200 characters.
+- `POST /v2/person/ask/source` and `person ask-source` return one cited passage,
+  not the file. `--project` limits the read to material filed in that project.
+
+### Dates
+
+- The client sends the asker's current instant and time zone. The model turns
+  words such as "yesterday" or "the week before launch" into inclusive `since`
+  and `until` calendar dates. If it does not know the date of an event that the
+  question names, it finds the event first. Code checks the dates and applies
+  them. Code does not parse the question.
+- `search` and `list` take the same window. `date_field` names the date to test,
+  and a search that sets it must also name a source. A source refuses a field it
+  does not declare
+  ([ADR-0042](../decisions/ADR-0042-research-tool-contract.md#sources)).
+- In Ask, a window without `date_field` matches any of an item's dates. In an
+  impact check it tests the source's default: `occurred` for meetings,
+  `received` for notes and documents, `created` for Jira tickets, projects and
+  follow-ups, and `updated` for Confluence pages.
+- Timestamps are compared in the asker's time zone. A date without a time, such
+  as a deadline or an all-day event, keeps its stated day.
+- Date filters apply before result limits. Jira and Confluence compare dates in
+  the provider account's time zone, so their readers ask for a wider window and
+  then filter the values exactly. A filtered page can be empty and still have a
+  next page.
+- An item without the tested date is counted as `unchecked`, not listed
+  ([ADR-0042](../decisions/ADR-0042-research-tool-contract.md#dates)). A meeting
+  on another day does not answer for the requested day, and an empty result does
+  not prove that nothing happened.
+- The date ECHO received something is not the date of what it describes. A due
+  date is not a completion date. The last update is not a full history. A date
+  inside a document's text is a search word, not a filter.
+- A meeting without a recorded time stays undated. Its capture and approval times
+  never stand in. A synthetic staging meeting can set its time with the optional
+  fields `started_at`, `ended_at` and `time_zone`.
 
 ## The research loop
 
@@ -92,6 +175,12 @@ The engine lives in `packages/organization-authority-kernel/src/answer-compositi
 | `renderers/ask-renderer-v1.ts`, `ask-layout-v2.ts` | The written answer and its blocks |
 | `agentic-ask-progress-recorder-v1.ts` | Progress steps and the receipt of what was looked through ([ADR-0043](../decisions/ADR-0043-ask-receipt-counts-what-research-looked-through.md)) |
 | `agentic-release-v1.ts` | The release step: final access check, audit, second check |
+
+The research loop is the same for every trigger. It imports no renderer and no
+trigger definition, and it never reads a trigger's name. A renderer writes the
+result: the Ask answer, the impact card or a document update. A renderer searches
+and opens nothing. Its only evidence is what research gathered for that request,
+and it cites nothing else.
 
 Research has no round, model-call or time budget
 ([ADR-0055](../decisions/ADR-0055-a-limit-needs-a-reason.md)). A run goes on
@@ -122,6 +211,19 @@ it sets no limit.
   checked once more after that write.
 - **Content-free audits.** The audit keeps coordinates and digests, never
   content, in `authority_person_read_decision_audit_v2`.
+- **One record snapshot per attempt.** The first desk read pins the search
+  generation and the record head, and later reads use the same pair. If the
+  record log advances during Ask, Ask restarts once with a new desk and new
+  research state; no evidence from the first attempt enters the second. Revoked
+  access, changed grants, a corrupt or foreign pointer and unknown failures are
+  not retried. Each attempt is its own research run and staging LangSmith trace.
+- **Originals-only mode.** Only a verified index lag at the start permits it: the
+  record index is behind the log or not built yet. Searches and lists then
+  return no approved record for the whole attempt, even if the index catches
+  up. The other sources still answer, and the answer carries a notice.
+- **No approvals.** Ask never publishes a record. It can save a follow-up card,
+  as an unsent draft that only the asker sees
+  ([ADR-0053](../decisions/ADR-0053-chat-answers-may-carry-cards.md)).
 - **One model limiter.** `composition/model-call-limiter-v1.ts` allows six model
   calls at once, four of them background, and pauses after a rate-limit reply.
 
@@ -132,8 +234,9 @@ Ask and research call `anthropic/claude-sonnet-5.5` through OpenRouter
 search hints were retired on 2026-11-08. Meeting extraction uses
 `anthropic/claude-sonnet-4.6`, whose configuration digest is committed when a
 source is admitted, so changing it needs fresh state. On staging, the connector
-profile can select the Claude Agent SDK research engine, and one member can use
-their own Claude account; that code lives in
+profile can select the Claude Agent SDK research engine. A host operator can also
+select one signed-in Claude account, which then does all model work for every
+person on that Authority. That code lives in
 `providers/openrouter/src/claude-research/`.
 
 The native research finish contract distinguishes a finished investigation from
@@ -178,5 +281,4 @@ research-loop `trace` command that read them were retired on 2026-11-09; the
 path answers 404 and stays reserved.
 
 See also: [impact checks and open items](impact-checks-and-open-items.md),
-[global and project Ask](../features/global-project-ask-v1.md),
 [permissions](../components/permissions.md).

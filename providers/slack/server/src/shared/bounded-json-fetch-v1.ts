@@ -1,6 +1,6 @@
 import { abortableProviderOperationV1, BoundedJsonResponseErrorV1, disposeProviderResponseV1, readBoundedJsonResponseV1 } from '@echo-brain/provider-runtime/bounded-json-response-v1';
 
-export interface BoundedJsonFetchResultV1 {
+interface BoundedJsonFetchResultV1 {
   readonly status: number;
   readonly ok: boolean;
   readonly headers: Headers;

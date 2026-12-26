@@ -179,7 +179,7 @@ describe('verified Granola MCP contract', () => {
     const client: LlmProviderClient = { provider: 'fixture', verifyModel: async () => undefined,
       generateStructured: async (request) => { requests.push(request); return { content: '{"signals":[]}' }; } };
     const processor = new LlmDecisionProcessor({ adapter_id: 'llm', instance_id: 'local', settings: { model: 'fixture-model' } }, { client, validateProviderConfig: () => [], identityEndpoint: null });
-    await processor.extract(normalized, { processor_version: processor.identity.version, input_fingerprint: normalized.provenance.canonical_revision });
+    await processor.extract(normalized, { processor_version: processor.identity.version });
     expect(requests[0]?.userPrompt.split('\n')).toEqual([
       'Meeting: Beta launch',
       'Meeting date: 2026-10-02 (Friday), time zone America/Los_Angeles. Resolve relative dates from this date.',

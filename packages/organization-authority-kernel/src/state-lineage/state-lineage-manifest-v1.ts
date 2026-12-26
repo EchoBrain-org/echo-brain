@@ -7,7 +7,6 @@ import {
 } from "@echo-brain/federation-protocol";
 import type {
   FederationIdPrefix,
-  JsonValue,
   Sha256Digest,
 } from "@echo-brain/federation-protocol";
 
@@ -67,19 +66,19 @@ export const STATE_LINEAGE_ROLE_APPLICATION_IDS_V1: Readonly<
   'retrieval-content': 0x45524354,
 });
 
-export interface StateFileLocationV1 {
+interface StateFileLocationV1 {
   readonly kind: 'state_file';
   readonly filename: string;
 }
 
 /** One role names many files: each generation segment holds its own three retrieval databases. */
-export interface RetrievalSegmentTreeLocationV1 {
+interface RetrievalSegmentTreeLocationV1 {
   readonly kind: 'retrieval_segment_tree';
   readonly directory: string;
   readonly filename: string;
 }
 
-export type StateLineageLocationV1 =
+type StateLineageLocationV1 =
   | StateFileLocationV1
   | RetrievalSegmentTreeLocationV1;
 
@@ -117,7 +116,7 @@ const ROLE_LOCATIONS: Readonly<
   }),
 });
 
-export interface StateLineageDatabaseSlotV1 {
+interface StateLineageDatabaseSlotV1 {
   readonly role: StateLineageRoleV2;
   readonly location: StateLineageLocationV1;
   readonly application_id: number;
@@ -147,7 +146,7 @@ export interface StateLineageDatabaseManifestV1 {
   readonly creating_artifact_revision: string;
 }
 
-export interface StoredStateLineageDatabaseManifestV1 {
+interface StoredStateLineageDatabaseManifestV1 {
   readonly body: StateLineageDatabaseManifestV1;
   readonly manifest_sha256: Sha256Digest;
 }
@@ -326,7 +325,7 @@ function assertRole(
 function boundedDocument<T>(value: T, label: string): T {
   let bytes;
   try {
-    bytes = canonicalJsonBytes(value as unknown as JsonValue);
+    bytes = canonicalJsonBytes(value);
   } catch {
     fail(`${label} must be an I-JSON document`);
   }
@@ -364,8 +363,8 @@ function validateLocation(
     label,
   );
   if (
-    canonicalJson(record as unknown as JsonValue) !==
-    canonicalJson(expected as unknown as JsonValue)
+    canonicalJson(record) !==
+    canonicalJson(expected)
   ) {
     fail(`${label} does not match the canonical location for ${role}`);
   }
@@ -413,7 +412,7 @@ function validateSlots(
 }
 
 export function stateLineageRootManifestSha256V2(value: unknown): Sha256Digest {
-  return canonicalSha256(validateStateLineageRootManifestV2(value) as unknown as JsonValue);
+  return canonicalSha256(validateStateLineageRootManifestV2(value));
 }
 
 export function validateStateLineageRootManifestV2(value: unknown): StateLineageRootManifestV2 {
@@ -502,7 +501,7 @@ export function stateLineageDatabaseManifestSha256V1(
   value: unknown,
 ): Sha256Digest {
   return canonicalSha256(
-    validateStateLineageDatabaseManifestV1(value) as unknown as JsonValue,
+    validateStateLineageDatabaseManifestV1(value),
   );
 }
 
@@ -529,10 +528,10 @@ export function validateStoredStateLineageDatabaseManifestV1(
     fail(`${label} manifest_json is not JSON`);
   }
   const body = validateStateLineageDatabaseManifestV1(parsed);
-  if (record.manifest_json !== canonicalJson(body as unknown as JsonValue)) {
+  if (record.manifest_json !== canonicalJson(body)) {
     fail(`${label} manifest_json is not canonical`);
   }
-  const digest = canonicalSha256(body as unknown as JsonValue);
+  const digest = canonicalSha256(body);
   if (record.manifest_sha256 !== digest) {
     fail(`${label} manifest_sha256 does not match its body`);
   }

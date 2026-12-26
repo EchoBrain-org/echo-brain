@@ -1956,7 +1956,7 @@ describe("Person client", () => {
 
       // Ended again, then an explicit sign-out (as after signing in with an older client): no stale reason survives it.
       const store = new PersonSessionStore(home);
-      store.releaseRefresh(store.claimRefresh(), false, "sign_in_required");
+      store.releaseRefresh(store.tryClaimRefresh()!, false, "sign_in_required");
       expect(client.sessionEnded()).toEqual({ reason: "sign_in_required", authority_origin: "https://authority.example" });
       store.finishLogout();
       expect(client.sessionEnded()).toBeNull();

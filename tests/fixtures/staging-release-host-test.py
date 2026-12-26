@@ -524,6 +524,8 @@ class HostProtocol(unittest.TestCase):
         operation = self.root / 'clean-data/release'
         result = host.wrapper(self.root, operation, ['status'])
         self.assertEqual(result, (False, 'wrapper_failed'))
+        self.write('update-clean-v1.sh', b"#!/bin/sh\necho 'release environment drifted from the accepted release record' >&2\nexit 1\n", 0o755)
+        self.assertEqual(host.wrapper(self.root, operation, ['status']), (False, 'environment_drift'))
 
     def test_wrapper_bounds_flooding_descendant_output_and_reaps_the_group(self):
         started = self.root / 'descendant-started'

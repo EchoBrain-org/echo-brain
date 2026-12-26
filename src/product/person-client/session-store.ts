@@ -39,7 +39,7 @@ export interface StoredPersonClientSessionV1 {
   readonly session: OrganizationPersonSessionV2;
 }
 
-export interface PersonSessionStorePaths {
+interface PersonSessionStorePaths {
   readonly directory: string;
   readonly live: string;
   readonly refreshing: string;
@@ -50,7 +50,7 @@ export interface PersonSessionStorePaths {
   readonly ended: string;
 }
 
-export interface PersonSessionRefreshClaim {
+interface PersonSessionRefreshClaim {
   readonly claim_id: string;
   readonly stored: StoredPersonClientSessionV1;
 }
@@ -58,7 +58,7 @@ export interface PersonSessionRefreshClaim {
 /** Stored in the ended record, and printed by the CLI. */
 export type PersonSessionEndedCode = 'reauthentication_required' | 'sign_in_required';
 
-export interface PersonSessionEndedV1 {
+interface PersonSessionEndedV1 {
   readonly schema_version: 1;
   readonly kind: 'echo-person-client-session-ended';
   readonly reason: PersonSessionEndedCode;
@@ -470,16 +470,6 @@ export class PersonSessionStore {
     }
     fsyncDirectory(this.paths.directory);
     return claimId;
-  }
-
-  claimRefresh(): PersonSessionRefreshClaim {
-    const claimed = this.tryClaimRefresh();
-    if (claimed === undefined) {
-      throw new PersonClientSessionUnavailableError(
-        'Person session refresh is already claimed; sign in again if it was interrupted',
-      );
-    }
-    return claimed;
   }
 
   tryClaimRefresh(): PersonSessionRefreshClaim | undefined {

@@ -10,13 +10,13 @@ const JOURNEY_TELEMETRY_SCHEMA_VERSION_V1 = 2 as const;
 const JOURNEY_TELEMETRY_KIND_V1 = "echo-authority-journey-stage-v1" as const;
 
 const JOURNEY_ENVIRONMENTS_V1 = Object.freeze(["staging", "production"] as const);
-export type JourneyEnvironmentV1 = (typeof JOURNEY_ENVIRONMENTS_V1)[number];
+type JourneyEnvironmentV1 = (typeof JOURNEY_ENVIRONMENTS_V1)[number];
 const JOURNEY_WORKFLOWS_V1 = Object.freeze(["core_runtime"] as const);
-export type JourneyWorkflowV1 = (typeof JOURNEY_WORKFLOWS_V1)[number];
+type JourneyWorkflowV1 = (typeof JOURNEY_WORKFLOWS_V1)[number];
 const JOURNEY_STAGES_V1 = Object.freeze(["core_operation"] as const);
-export type JourneyStageV1 = (typeof JOURNEY_STAGES_V1)[number];
+type JourneyStageV1 = (typeof JOURNEY_STAGES_V1)[number];
 const JOURNEY_EVENTS_V1 = Object.freeze(["started", "succeeded", "failed"] as const);
-export type JourneyEventV1 = (typeof JOURNEY_EVENTS_V1)[number];
+type JourneyEventV1 = (typeof JOURNEY_EVENTS_V1)[number];
 const JOURNEY_FAILURE_CLASSES_V1 = Object.freeze([
   "authorization",
   "invalid_request",
@@ -31,18 +31,18 @@ const JOURNEY_FAILURE_CLASSES_V1 = Object.freeze([
 export type JourneyFailureClassV1 = (typeof JOURNEY_FAILURE_CLASSES_V1)[number];
 
 declare const journeyIdV1Brand: unique symbol;
-export type JourneyIdV1 = string & { readonly [journeyIdV1Brand]: "JourneyIdV1" };
+type JourneyIdV1 = string & { readonly [journeyIdV1Brand]: "JourneyIdV1" };
 
-export interface JourneyTelemetryContextInputV1 {
+interface JourneyTelemetryContextInputV1 {
   readonly environment: JourneyEnvironmentV1;
   readonly workflow: JourneyWorkflowV1;
   readonly release_sha: string;
   readonly build_number: number;
 }
 
-export type JourneyTelemetryContextV1 = JourneyTelemetryContextInputV1;
+type JourneyTelemetryContextV1 = JourneyTelemetryContextInputV1;
 
-export interface JourneyStageEventInputV1 {
+interface JourneyStageEventInputV1 {
   readonly stage: JourneyStageV1;
   readonly event: JourneyEventV1;
   readonly elapsed_ms: number;
@@ -67,16 +67,16 @@ export interface JourneyTelemetryEventV1 extends JourneyTelemetryContextV1 {
 
 export type JourneyTelemetryObserverV1 = (event: JourneyTelemetryEventV1) => void | Promise<void>;
 
-export interface JourneyTelemetryDependenciesV1 {
+interface JourneyTelemetryDependenciesV1 {
   readonly now?: () => string;
 }
 
-export interface JourneyTelemetryJourneyV1 {
+interface JourneyTelemetryJourneyV1 {
   readonly journey_id: JourneyIdV1;
   emit(input: JourneyStageEventInputV1): JourneyTelemetryEventV1 | null;
 }
 
-export interface JourneyTelemetryV1 {
+interface JourneyTelemetryV1 {
   resumeJourney(input: JourneyTelemetryContextInputV1 & {
     readonly journey_id: string;
     readonly previous_sequence: number;

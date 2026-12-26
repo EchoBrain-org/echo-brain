@@ -170,10 +170,10 @@ describe("Person session store", () => {
       const store = new PersonSessionStore(home);
       store.install("https://authority.example", AUTHORITY_ID, SESSION);
 
-      const claimed = store.claimRefresh();
+      const claimed = store.tryClaimRefresh()!;
       expect(claimed.stored.session.refresh_token).toBe(SESSION.refresh_token);
       expect(() => store.read()).toThrow(PersonClientSessionUnavailableError);
-      expect(() => store.claimRefresh()).toThrow(/already claimed/);
+      expect(store.tryClaimRefresh()).toBeUndefined();
 
       store.completeRefresh(claimed, NEXT);
       expect(store.read().session).toEqual(NEXT);
@@ -184,7 +184,7 @@ describe("Person session store", () => {
     withHome((home) => {
       const store = new PersonSessionStore(home);
       store.install("https://authority.example", AUTHORITY_ID, SESSION);
-      const claimed = store.claimRefresh();
+      const claimed = store.tryClaimRefresh()!;
       const installed = {
         ...SESSION,
         access_token: "C".repeat(43),
@@ -194,7 +194,7 @@ describe("Person session store", () => {
       store.install("https://authority.example", AUTHORITY_ID, installed);
 
       expect(() => store.completeRefresh(claimed, NEXT)).toThrow(/stale completion/);
-      const newer = store.claimRefresh();
+      const newer = store.tryClaimRefresh()!;
       store.releaseRefresh(claimed, false);
       store.releaseRefresh(newer, true);
       expect(store.read().session).toEqual(installed);
@@ -205,7 +205,7 @@ describe("Person session store", () => {
     withHome((home) => {
       const store = new PersonSessionStore(home);
       store.install("https://authority.example", AUTHORITY_ID, SESSION);
-      store.claimRefresh();
+      store.tryClaimRefresh();
       expect(() => new PersonSessionStore(home).read()).toThrow(
         /sign in again/,
       );

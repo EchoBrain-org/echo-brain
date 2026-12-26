@@ -86,7 +86,7 @@ export function claimsOf(blocks) {
   });
 }
 
-export function readingText(blocks) {
+function readingText(blocks) {
   return blocks.flatMap((block) => {
     const title = block.title === undefined || block.title.length === 0 ? [] : [block.title];
     switch (block.kind) {
@@ -236,7 +236,7 @@ export function gradeTrial(caseDefinition, read, evidence) {
   });
 }
 
-export function stableOf(trials) {
+function stableOf(trials) {
   const counts = new Map();
   for (const trial of trials) counts.set(trial.grade.main_shape, (counts.get(trial.grade.main_shape) ?? 0) + 1);
   return [...counts.entries()].some(([shape, count]) => shape !== "invalid" && count >= 2);

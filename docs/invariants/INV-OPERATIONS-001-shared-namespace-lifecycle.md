@@ -11,7 +11,7 @@ reviewed_at: 2026-10-11
 reviewed_ref: 3aea847cca4fa44cfa1ab28dbf44b1b707590b8b
 normative: MUST
 enforcement_status: partial
-enforcement_scope: Explicit proxy restart in the update, backup-maintenance and tracing operator paths; Compose restart propagation is declared but not exercised in CI
+enforcement_scope: Explicit proxy restart in five operator paths; Compose restart propagation is declared but not exercised in CI
 failure_pattern_ids:
   - FP-OPERATIONS-001
 ---
@@ -41,10 +41,12 @@ that declaration. The CI smoke that restarted the Authority and proved the
 proxy process was replaced (added in `5aa7a37`) was removed in `e75250d`, so
 CI no longer exercises Compose restart propagation.
 
-The tested mitigation is an explicit `compose restart proxy` after the
-Authority starts in `restart_and_prove` (`backup-authority-maintenance.sh`),
-`start_and_check` (`update-clean-v1.sh`) and `langsmith-tracing`
-(`onboard-clean-v1.sh`). Those restarts are asserted by
+The mitigation is an explicit `compose restart proxy` after the Authority
+starts. Five operator paths run it: `restart_and_prove`
+(`backup-authority-maintenance.sh`), `start_and_check` (`update-clean-v1.sh`),
+and `retry-extraction`, `personal-claude` and `langsmith-tracing`
+(`onboard-clean-v1.sh`). No test asserts the restart in `personal-claude`. The
+others are asserted by
 `tests/architecture/authority-backup-maintenance.test.ts`,
 `tests/architecture/organization-authority-release-record.test.ts` and
 `tests/architecture/organization-authority-deployment-profile.test.ts`; the

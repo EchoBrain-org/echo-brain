@@ -15,7 +15,7 @@ interface ReviewIdentity {
 
 export type ReviewDraft = ReviewIdentity & { kind: 'draft'; changes: ReviewChangeV1[]; result_sha256: string };
 export type ReviewReceipt = ReviewIdentity & { kind: 'saved' | 'restored'; previous_id: string };
-export type ReviewCommand = Extract<DocumentReviewRequestV1, { op: 'approve' | 'undo' }>;
+type ReviewCommand = Extract<DocumentReviewRequestV1, { op: 'approve' | 'undo' }>;
 
 export function documentReviewStateV1(db: Database.Database, actor: PersonAccessAuthorization, contextId: string) {
   const { organization_id, membership_id } = actor;

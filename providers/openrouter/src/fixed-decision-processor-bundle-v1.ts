@@ -3,7 +3,7 @@ import type { AdapterConfig } from "@echo-brain/organization-processing/core/con
 import type { DecisionProcessorAdapter } from "@echo-brain/organization-processing/core/ports/adapters";
 import type { DecisionProcessorBundleV1 } from "@echo-brain/organization-processing/ports/decision-processor-bundle-v1";
 
-export interface FixedDecisionProcessorPayerV1 {
+interface FixedDecisionProcessorPayerV1 {
   readonly label: string;
   readonly invalid_processor?: string;
   readonly version: string;

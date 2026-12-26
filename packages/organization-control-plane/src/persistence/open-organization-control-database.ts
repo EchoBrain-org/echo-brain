@@ -12,7 +12,7 @@ import Database from "better-sqlite3";
 // A provider's interaction handler reads this database before it must acknowledge, within seconds.
 const INTERACTION_SAFE_BUSY_TIMEOUT_MS = 2_000;
 
-export interface OpenOrganizationControlDatabaseOptions {
+interface OpenOrganizationControlDatabaseOptions {
   fileMustExist?: boolean;
 }
 

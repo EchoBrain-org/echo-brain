@@ -13,8 +13,6 @@ reviewed_ref: 3aea847cca4fa44cfa1ab28dbf44b1b707590b8b
 normative: MUST
 enforcement_status: partial
 enforcement_scope: Approval core frozen proposal and decision row; Slack presenter target check and click check
-failure_pattern_ids:
-  - FP-PERMISSIONS-001
 ---
 
 # INV-PERMISSIONS-013: Pending consequential work resolves under its frozen contract
@@ -42,25 +40,6 @@ frozen proposal and checks its stored target before every provider call
 (`providers/slack/server/test/private-approval/slack-approval-presenter-v1.test.ts`);
 and a Slack click is checked against the posted row and the current identity
 link when the decision is written (`slack-approval-click-v1.test.ts`).
-
-Frozen private Slack approval state was first implemented for the bounded
-owner-review path. These tests, at `83c8eb63`, proved it; they were removed
-with the Slack approval internals on 2026-10-07:
-
-- `private-slack-dm-approval-stager-v2.test.ts`:
-  the V2 pending contract is frozen before Slack I/O, a retry resolves from it
-  after current project state changes, and recipient drift or a missing
-  retained source refuses before provider I/O;
-- `sqlite-private-slack-approval-assignment-state-v1.test.ts`:
-  the frozen delivery and assignment are immutable, replay exactly after
-  restart, and complete a terminal from the frozen tuple after supersession,
-  while corrupted frozen evidence refuses;
-- `sqlite-stable-private-approval-authority-fence-v1.test.ts`:
-  the tap-time fence rejects a pending contract or card binding that differs
-  from the stored one; and
-- `sqlite-private-slack-approval-terminal-authority-v1.test.ts`:
-  a missing card or snapshot commitment, or a presentation spliced from
-  another frozen tuple, is rejected before V4.
 
 The diagnostic clause has no current enforcement point. The `doctor` path and
 its parity tests were deleted with the Mac runtime in `a254232c`, and no

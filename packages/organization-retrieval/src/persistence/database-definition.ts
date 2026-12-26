@@ -1,6 +1,6 @@
 import type { ReadableSearchPlane } from '../application/readable-search-contracts.js';
 
-export interface ReadableSearchPlaneDefinition {
+interface ReadableSearchPlaneDefinition {
   readonly plane: ReadableSearchPlane;
   readonly application_id: number;
 }

@@ -637,7 +637,7 @@ export function llmProcessingVersion(
   return `${LLM_DECISION_PROCESSOR_ADAPTER_VERSION}+processing.${digest}`;
 }
 
-export interface LlmDecisionProcessorOptions {
+interface LlmDecisionProcessorOptions {
   client: LlmProviderClient;
   validateProviderConfig: (config: AdapterConfig) => readonly string[];
   identityEndpoint: string | null;
@@ -789,10 +789,7 @@ export class LlmDecisionProcessor implements DecisionProcessorAdapter {
         false,
       );
     }
-    if (
-      context.processor_version !== this.identity.version ||
-      context.input_fingerprint.trim().length === 0
-    ) {
+    if (context.processor_version !== this.identity.version) {
       throw new AdapterError(
         'invalid_config',
         'decision extraction context is invalid',

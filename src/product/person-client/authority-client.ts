@@ -28,14 +28,14 @@ import {
   validateProjectMemberSetV1, validateProjectMembersV1, validateProjectMutationReceiptV1, validateProjectPageRequestV2, validateProjectRenameV1,
   validateProjectSettingsReceiptV1, validateProjectSummaryV2,
   type EmployeeInvitationV1, type EmployeeRosterV1, type OrganizationAuthorityDescriptorResponseV1, type OrganizationPersonOidcBeginRequestV2,
-  type OrganizationPersonOidcBeginResponseV2, type OrganizationPersonSessionV2, type PersonAnswerPreviousV1, type PersonAnswerResearchSubjectV1, type PersonAnswerThreadV1, type PersonAnswerResponseV8 as OrganizationPersonAnswerV8,
+  type OrganizationPersonOidcBeginResponseV2, type OrganizationPersonSessionV2, type PersonAnswerPreviousV1, type PersonAnswerResearchSubjectV1, type PersonAnswerThreadV1, type PersonAnswerResponseV8,
   type PersonAskCheckRequestV1, type PersonAskCheckV1, type PersonAskProgressStepEventV3, type PersonAskProgressTerminalEventV3, type PersonAskReceiptV3,
   type PersonChangesV1, type PersonDocumentAssociateV1,
   type PersonDocumentDissociateV1, type PersonDocumentSearchV2, type PersonListRequestV1,
   type PersonListResponseV1, type PersonOpenRequestV1, type PersonOpenResponseV1, type PersonProjectActivityV1, type PersonRecordListV2, type PersonRecordSearchV2,
   type PersonResearchEvalReadResponseV1, type PersonResearchEvalStartReceiptV1, type PersonResearchEvalStartRequestV1, type PersonRunsRequestV1, type PersonRunsResultsV1,
   type PersonSourceEvidenceReadRequestV1, type PersonSourceEvidenceV1, type PersonToolGetRequestV1, type PersonToolJsonRequestV1, type PersonToolTransportV1,
-  type PersonUpdateSubmitV3, type ProjectIdV1,
+  type ProjectIdV1,
 } from "@echo-brain/organization-api";
 import { DOCUMENT_REVIEW_REPLY_MAX_BYTES_V1, PERSON_DOCUMENT_REVIEWS_PATH_V1, parseDocumentReviewKeptAliveReplyV1, validateDocumentReviewRequestV1, validateDocumentReviewResultV1, type DocumentReviewRequestV1 } from '@echo-brain/organization-api';
 import type { DocumentSnapshot } from './document-file.js';
@@ -55,15 +55,10 @@ export const ASK_CHECK_TIMEOUT_MS = 2 * DEFAULT_TIMEOUT_MS;
 const MAXIMUM_ORDINARY_RESPONSE_BYTES = 64 * 1024;
 const MAXIMUM_PROJECT_ACTIVITY_WITH_NOTES_BYTES = 128 * 1024;
 const MAXIMUM_RECORDS_RESPONSE_BYTES = 512 * 1024;
-export type { EmployeeRosterV1, PersonRecordListItemV2, PersonRecordListV2, PersonRecordSearchItemV1, PersonRecordSearchV2 } from '@echo-brain/organization-api';
-
-export type PersonAnswerV8 = OrganizationPersonAnswerV8;
-export type PersonAskSourceEvidenceV1 = PersonSourceEvidenceV1;
-export type PersonListV1 = PersonListResponseV1;
-export type PersonOpenV1 = PersonOpenResponseV1;
+export type { EmployeeRosterV1, PersonRecordListV2, PersonRecordSearchV2 } from '@echo-brain/organization-api';
 
 export interface PersonLiveAnswerV3 {
-  readonly result: PersonAnswerV8;
+  readonly result: PersonAnswerResponseV8;
   readonly receipt: PersonAskReceiptV3;
 }
 export type PersonAskProgressSinkV3 = (event: PersonAskProgressStepEventV3) => void;
@@ -127,7 +122,7 @@ export function unknownDocumentMutation(requestId: string, status: number | null
     'Document submission outcome is unknown. Its exact file snapshot is retained. Check documents status-v2 with the same request ID, or retry the exact command.', requestId, 'unknown');
 }
 
-export interface PersonAuthorityClientOptions {
+interface PersonAuthorityClientOptions {
   readonly authority_origin: string;
   readonly fetch?: typeof fetch;
   readonly timeout_ms?: number;
@@ -394,8 +389,8 @@ function askHeaders(): Readonly<Record<string, string>> {
   return { [PERSON_ASK_CLIENT_NOW_HEADER_V1]: new Date().toISOString(), [PERSON_ASK_TIME_ZONE_HEADER_V1]: Intl.DateTimeFormat().resolvedOptions().timeZone };
 }
 
-function inAskScope(response: PersonAnswerV8, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[],
-  labels = false, researchClarification = false): PersonAnswerV8 {
+function inAskScope(response: PersonAnswerResponseV8, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[],
+  labels = false, researchClarification = false): PersonAnswerResponseV8 {
   const expectedScope = scope === undefined ? { kind: 'global' } : { kind: 'project', project_id: scope };
   if (canonicalJson(response.scope) !== canonicalJson(expectedScope)) {
     throw new PersonAuthorityClientError('invalid_response', 200, 'Person Authority returned different Ask scope');
@@ -670,10 +665,6 @@ export class PersonAuthorityClient {
       validate: selected.response, matches: result => selected.matches(result, request) });
   }
 
-  submitUpdateV3(accessToken: string, value: PersonUpdateSubmitV3) {
-    return this.context(accessToken, 'submitUpdateV3', value);
-  }
-
   async documentReview(accessToken: string, input: DocumentReviewRequestV1, signal?: AbortSignal) {
     const request = validateDocumentReviewRequestV1(input);
     const sent = await this.post({ path: PERSON_DOCUMENT_REVIEWS_PATH_V1, body: request, validate_request: validateDocumentReviewRequestV1, access_token: accessToken },
@@ -932,7 +923,7 @@ export class PersonAuthorityClient {
   }
 
   /** Model-free list (ADR-0024). Only the caller knows which page is first, so the header is checked here. */
-  async list(accessToken: string, value: PersonListRequestV1, signal?: AbortSignal): Promise<PersonListV1> {
+  async list(accessToken: string, value: PersonListRequestV1, signal?: AbortSignal): Promise<PersonListResponseV1> {
     const request = validatePersonListRequestV1(value);
     const response = await this.json({ path: PERSON_LIST_PATH_V1, body: request,
       validate_request: validatePersonListRequestV1, validate_response: validatePersonListResponseV1,
@@ -945,7 +936,7 @@ export class PersonAuthorityClient {
     return response;
   }
 
-  async open(accessToken: string, value: PersonOpenRequestV1, signal?: AbortSignal): Promise<PersonOpenV1> {
+  async open(accessToken: string, value: PersonOpenRequestV1, signal?: AbortSignal): Promise<PersonOpenResponseV1> {
     const request = validatePersonOpenRequestV1(value);
     const response = await this.json({ path: PERSON_OPEN_PATH_V1, body: request,
       validate_request: validatePersonOpenRequestV1, validate_response: validatePersonOpenResponseV1,
@@ -956,7 +947,7 @@ export class PersonAuthorityClient {
     return response;
   }
 
-  async askSourceEvidence(accessToken: string, value: PersonSourceEvidenceReadRequestV1): Promise<PersonAskSourceEvidenceV1> {
+  async askSourceEvidence(accessToken: string, value: PersonSourceEvidenceReadRequestV1): Promise<PersonSourceEvidenceV1> {
     const request = validatePersonSourceEvidenceReadRequestV1(value);
     const response = await this.json({ path: PERSON_SOURCE_EVIDENCE_PATH_V1, body: request,
       validate_request: validatePersonSourceEvidenceReadRequestV1, validate_response: validatePersonSourceEvidenceV1,

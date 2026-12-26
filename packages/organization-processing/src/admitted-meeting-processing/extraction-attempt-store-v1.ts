@@ -4,7 +4,7 @@ export const EXTRACTION_ATTEMPT_FAILURE_CODES_V1 = [
   'invalid_config', 'unauthorized', 'rate_limited', 'temporarily_unavailable',
   'permanently_rejected', 'timeout', 'unknown_outcome', 'invalid_output', 'cancelled', 'unknown',
 ] as const satisfies readonly (AdapterErrorCode | 'invalid_output' | 'cancelled' | 'unknown')[];
-export type ExtractionAttemptFailureCodeV1 = typeof EXTRACTION_ATTEMPT_FAILURE_CODES_V1[number];
+type ExtractionAttemptFailureCodeV1 = typeof EXTRACTION_ATTEMPT_FAILURE_CODES_V1[number];
 export type ExtractionAttemptOutcomeV1 = 'pending' | 'succeeded' | 'failed';
 export interface ExtractionAttemptBindingV1 {
   readonly authority_id: string;

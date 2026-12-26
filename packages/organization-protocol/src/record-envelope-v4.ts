@@ -163,7 +163,7 @@ export interface OrganizationRecordEnvelopeBodyV4 {
   readonly event: RecordHumanActEventV4;
 }
 
-export interface OrganizationRecordSignatureInputV4 {
+interface OrganizationRecordSignatureInputV4 {
   readonly schema_version: 4;
   readonly kind: typeof ORGANIZATION_RECORD_SIGNATURE_V4_KIND;
   readonly authority_id: string;

@@ -3,11 +3,11 @@ import {
   CAPTURE_MODEL_TIMEOUT_MS, type DocumentReviewRequestV1, PERSON_DOCUMENT_TRANSFER_DEADLINE_MS, isCanonicalPersonEmail, isExpectedPersonEmail, validateOrganizationPersonSession, validatePersonDocumentAssociateV1,
   validatePersonDocumentDissociateV1, validatePersonDocumentIdV1, validatePersonDocumentSearchV2, validatePersonListRequestV1, validatePersonOpenRequestV1,
   personQuestionToSend, validatePersonSourceEvidenceReadRequestV1, validatePersonUpdateRequestId, validateProjectIdV1,
-  type OrganizationDirectorySearchV1, type OrganizationPersonSessionV2, type PersonAnswerPreviousV1, type PersonAnswerResearchSubjectV1, type PersonAnswerThreadV1, type PersonAskCheckRequestV1, type PersonAskCheckV1,
+  type OrganizationPersonSessionV2, type PersonAnswerPreviousV1, type PersonAnswerResearchSubjectV1, type PersonAnswerResponseV8, type PersonAnswerThreadV1, type PersonAskCheckRequestV1, type PersonAskCheckV1,
   type PersonChangesV1, type PersonDocumentAssociateV1,
-  type PersonDocumentDissociateV1, type PersonDocumentSearchV2, type PersonListRequestV1, type PersonOpenRequestV1, type PersonProjectActivityV1,
+  type PersonDocumentDissociateV1, type PersonDocumentSearchV2, type PersonListRequestV1, type PersonListResponseV1, type PersonOpenRequestV1, type PersonOpenResponseV1, type PersonProjectActivityV1,
   type PersonResearchEvalReadResponseV1, type PersonResearchEvalStartReceiptV1, type PersonResearchEvalStartRequestV1, type PersonRunsRequestV1,
-  type PersonRunsResultsV1, type PersonSourceEvidenceReadRequestV1, type PersonToolSessionV1, type PersonUpdateSubmitV3, type ProjectIdV1, type ProjectPageRequestV2,
+  type PersonRunsResultsV1, type PersonSourceEvidenceReadRequestV1, type PersonSourceEvidenceV1, type PersonToolSessionV1, type ProjectIdV1,
 } from '@echo-brain/organization-api';
 import { prepareDocumentSnapshot, resumeDocumentSnapshot, listDocumentSnapshots, abandonDocumentSnapshot, reconcileDocumentSnapshot, saveDocumentDownload, type DocumentFileUploadV2, type DocumentSnapshot } from './document-file.js';
 import {
@@ -19,12 +19,8 @@ import {
   unknownContextMutation,
   unknownDocumentMutation,
   type EmployeeRosterV1,
-  type PersonAnswerV8,
-  type PersonAskSourceEvidenceV1,
   type PersonAskProgressSinkV3,
   type PersonLiveAnswerV3,
-  type PersonListV1,
-  type PersonOpenV1,
   type PersonRecordListV2,
   type PersonRecordSearchV2,
   type ContextReply,
@@ -54,7 +50,7 @@ interface PersonOidcLoopbackHandoff {
   readonly token: string;
 }
 
-export interface PersonClientOptions {
+interface PersonClientOptions {
   readonly home_directory: string;
   readonly fetch?: typeof fetch;
   readonly allow_insecure_loopback?: boolean;
@@ -68,7 +64,7 @@ export interface PersonClientOptions {
   readonly account?: { readonly authority: string; readonly membership_id: string };
 }
 
-export interface PersonClientSessionSummary {
+interface PersonClientSessionSummary {
   readonly authority_origin: string;
   readonly authority_id: string;
   readonly organization_id: string;
@@ -80,10 +76,10 @@ export interface PersonClientSessionSummary {
   readonly hard_reauthentication_at: string;
 }
 
-export type EmployeeMutationErrorCode = "invalid_email" | "invalid_name" | "invitation_output_invalid" | "employee_already_exists" | "employee_onboarding_complete"
+type EmployeeMutationErrorCode = "invalid_email" | "invalid_name" | "invitation_output_invalid" | "employee_already_exists" | "employee_onboarding_complete"
   | "owner_access_required" | "sign_in_required" | "reauthentication_required" | "invitation_save_failed" | "request_rejected" | "outcome_unknown";
 
-export type EmployeeMutationOutcome = "not_submitted" | "rejected" | "committed" | "unknown";
+type EmployeeMutationOutcome = "not_submitted" | "rejected" | "committed" | "unknown";
 
 export class EmployeeMutationError extends Error {
   constructor(public readonly code: EmployeeMutationErrorCode, public readonly mutation_outcome: EmployeeMutationOutcome, message: string) {
@@ -464,11 +460,6 @@ export class PersonClient {
       selected.mutation === undefined ? undefined : { request_id: (request as { readonly request_id: string }).request_id, upload: selected.mutation === 'upload' });
   }
 
-  projectsV2(value: ProjectPageRequestV2 = {}) { return this.context('projectsV2', value); }
-  organizationDirectory(value: OrganizationDirectorySearchV1 = {}) { return this.context('organizationDirectory', value); }
-  submitUpdateV3(value: PersonUpdateSubmitV3) { return this.context('submitUpdateV3', value); }
-  updateStatusV3(requestId: string) { return this.context('updateStatusV3', requestId); }
-
   async records(limit?: number, query?: string, recordSha256?: `sha256:${string}`): Promise<PersonRecordListV2 | PersonRecordSearchV2> {
     return this.withSession(async stored => query !== undefined
       ? await this.authority(stored.authority_origin).searchRecords(stored.session.access_token, query, limit)
@@ -476,7 +467,7 @@ export class PersonClient {
   }
 
   async askWithLiveSources(question: string, scope?: ProjectIdV1, signal?: AbortSignal, previous?: PersonAnswerPreviousV1,
-    threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string, places?: boolean): Promise<PersonAnswerV8> {
+    threads?: readonly PersonAnswerThreadV1[], labels?: boolean, researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string, places?: boolean): Promise<PersonAnswerResponseV8> {
     return (await this.askWithLiveProgress(question, scope, signal, () => undefined, previous, undefined, threads, labels, researchClarification, researchSubjects, meeting, places)).result;
   }
 
@@ -539,17 +530,17 @@ export class PersonClient {
     return this.withReadSession((authority, token) => authority.askCheck(token, value, signal), signal, ASK_CHECK_TIMEOUT_MS);
   }
 
-  async list(value: PersonListRequestV1, signal?: AbortSignal): Promise<PersonListV1> {
+  async list(value: PersonListRequestV1, signal?: AbortSignal): Promise<PersonListResponseV1> {
     const request = validatePersonListRequestV1(value);
     return this.withReadSession((authority, token) => authority.list(token, request, signal), signal);
   }
 
-  async open(value: PersonOpenRequestV1, signal?: AbortSignal): Promise<PersonOpenV1> {
+  async open(value: PersonOpenRequestV1, signal?: AbortSignal): Promise<PersonOpenResponseV1> {
     const request = validatePersonOpenRequestV1(value);
     return this.withReadSession((authority, token) => authority.open(token, request, signal), signal);
   }
 
-  async askSourceEvidence(value: PersonSourceEvidenceReadRequestV1): Promise<PersonAskSourceEvidenceV1> {
+  async askSourceEvidence(value: PersonSourceEvidenceReadRequestV1): Promise<PersonSourceEvidenceV1> {
     const request = validatePersonSourceEvidenceReadRequestV1(value);
     return this.withReadSession((authority, token) => authority.askSourceEvidence(token, request), undefined, 2 * DEFAULT_TIMEOUT_MS);
   }

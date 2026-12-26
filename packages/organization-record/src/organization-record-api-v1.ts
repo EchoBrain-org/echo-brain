@@ -6,11 +6,8 @@ export {
 export { openOrganizationRecordDatabase } from "./persistence/open-organization-record-database.js";
 export {
   OrganizationRecordAppenderV4,
-  V4RecordIdempotencyConflictError,
   type AppendV4RecordInput,
   type AppendedV4Record,
-  type V4ReceiptFactory,
-  type V4RecordEnvelopeFactory,
   type V4RecordEnvelopeView,
 } from "./log/record-log-v4-append.js";
 export {
@@ -21,22 +18,12 @@ export {
 export {
   RecordRetrievalSourceSnapshotPortV1,
   type RecordRetrievalSourceAtomV1,
-  type RecordRetrievalSourceHeadV1,
-  type RecordRetrievalSourceRowV1,
-  type RecordRetrievalSourceSignalV1,
   type RecordRetrievalSourceSnapshotV1,
-  type RecordRetrievalSourceSnapshotInputV1,
-  type RecordRetrievalSourceVerifiedEnvelopeV1,
 } from "./retrieve/record-retrieval-source-snapshot-v1.js";
-export {
-  RESTRICTED_REVIEWER_PERSON_POLICY_ID,
-  PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID,
-} from "./application/person-policy-fact-contracts-v2.js";
 export {
   createRecordPolicyFactProjectorRegistryV1,
 } from "./application/record-policy-fact-projection-v1.js";
 export type {
-  RecordApproverV1,
   RecordApproverProjectorV1,
 } from "./application/record-approver-projection-v1.js";
 export type {

@@ -5,10 +5,10 @@ import { asEnumerableRecord, assertExactKeys, assertTimestamp, fail, isCalendarD
 
 export const PERSON_REVIEWS_PATH_V1 = '/v1/person/reviews';
 /** `project_ids`: null = not kept, [] = Only me. `private`: filed in those projects for the reviewer alone. */
-export interface PersonMeetingRouteV2 { readonly signal_id: string; readonly project_ids: readonly string[] | null; readonly private?: true }
-export interface PersonMeetingRecordV2 { readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true }
+interface PersonMeetingRouteV2 { readonly signal_id: string; readonly project_ids: readonly string[] | null; readonly private?: true }
+interface PersonMeetingRecordV2 { readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true }
 
-export interface PersonMeetingReviewItemV2 {
+interface PersonMeetingReviewItemV2 {
   readonly signal_id: string; readonly kind: 'decision' | 'action'; readonly text: string; readonly subject: string | null;
   readonly status: 'proposed' | 'decided' | 'unresolved' | null;
   readonly due_at: string | null;
@@ -21,7 +21,7 @@ export interface PersonMeetingReviewItemV2 {
   readonly project_ids: readonly string[] | null;
   readonly private?: true;
 }
-export interface PersonMeetingReviewReasonV2 { readonly signal_id: string; readonly text: string; readonly supports: readonly string[]; readonly quotes: readonly string[] }
+interface PersonMeetingReviewReasonV2 { readonly signal_id: string; readonly text: string; readonly supports: readonly string[]; readonly quotes: readonly string[] }
 
 export interface PersonMeetingReviewV2 {
   readonly approval_id: string; readonly title: string; readonly project_ids: readonly string[];

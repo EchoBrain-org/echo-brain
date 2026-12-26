@@ -7,30 +7,24 @@ it was given. Design: [`docs/product/2026-10-06-research-loop-eval-v1.md`](../..
 
 Two triggers run the same loop:
 
-- **Ask**: a typed question, live budget, graded on the research result and the
-  answer.
-- **Approved record** (replaces Check): an approved meeting record, background
-  budget, graded on the research result and the impact card.
+- **Ask**: a typed question, `live` profile, graded on the research result and
+  the answer.
+- **Approved record**: an approved meeting record, `background` profile, graded
+  on the research result and the impact card.
 
-Neither budget sets a time limit
+The profile is a label and sets no limit
 ([Ask and research](../../../docs/architecture/ask-and-research.md)). The
 runner waits until the Authority ends the run, so a slow run is graded on its
-result and its time counts as cost.
+result and its time counts as cost. Every case runs at world state S0.
 
-Sweeps were retired on 2026-11-08
-([open items and Home v1](../../../docs/product/2026-10-08-open-items-and-home-v1.md),
-section 6). Their cases, the S1 world state, `--state`, the sweep grading and
-the export bindings only they used went with them; every case now runs at S0.
-
-**Which Ask it runs.** The Ask trigger here runs Ask as
-`POST /v7/person/ask` runs it, as desktops and `person ask` ask it: V8
-answers on the full catalog, which may also cite ECHO's shared follow-ups
-([ADR-0040](../../../docs/decisions/ADR-0040-follow-ups-as-ask-evidence.md)),
-the asker's projects, people and tools, and the Jira projects and Confluence
-spaces of the tools they connected
-([ADR-0042](../../../docs/decisions/ADR-0042-research-tool-contract.md)). To see
-a run's exact prompts, replies and tool calls, read its staging LangSmith trace
-([LangSmith staging tracing](../../../deploy/organization-authority/README.md#langsmith-staging-tracing)).
+**Which Ask it runs.** The Ask trigger runs the product's Ask: V8 answers on
+the full catalog of `POST /v7/person/ask`
+([ADR-0042](../../../docs/decisions/ADR-0042-research-tool-contract.md)). It
+differs in two ways. The endpoint does not tell research which project's page a
+question comes from, so a project case sees "one of the asker's projects" where
+the product names the project. It also sends no time zone, so dates are read in
+UTC. To see a run's exact prompts, replies and tool calls, read its staging
+[LangSmith trace](../../../deploy/organization-authority/README.md#langsmith-staging-tracing).
 
 The report keeps the loop and the renderers apart. **Research loop**: every
 trigger, graded on its research result (needs, found, read, handed,
@@ -41,128 +35,56 @@ relation and an owner per affected item (`world/README.md`).
 
 **List parts ([ADR-0041](../../../docs/decisions/ADR-0041-complete-lists-as-ask-evidence.md)).**
 A part of type `list` asks which items exist ("Which Confluence pages were
-created on October 4, 2026?"), and its evidence names every member of the list,
-each a whole item. It scores on the whole list, never item by item: found when
-research came across every member, read when a complete list research read
-holds every member, cited when the plan cites every member or a found
-`which_items` need cites, by id, a list holding it (a need saved without a kind
-is content, whose list ids mean nothing), handed over when the writer saw
-every member, and correct in the answer only when the answer names every
-member. The response does not say which statements code wrote, so a statement
-names a member only when it cites one of the member's items and its text names
-the member as code writes names: the member's title on one line, cut to 120
-characters (a cut title by code's cut name, ellipsis and all, or by its whole
-title), ignoring case, as a phrase of its own, never inside a longer word or a
-longer name the text holds. Members sharing a label share the one name code
-gives them, unless the statement cites some that record another status, owner
-or due date: code keeps those apart and writes the facts that differ after
-each label, so the text names such a member only with its own complete detail,
-including the owner or due prefix. A value inside another value ("open" in
-"not open") does not count. Details use the renderer's character limits:
-60 for status, 80 for owner and 40 for due, including a truncation ellipsis;
-calendar due dates use the renderer's written date. Citing
-a row never names it alone, whether a sentence cites it beside its text for the
-row's facts, its list id brings it, or the row carries text, as a follow-up's
-does. Every answer names every selected member
-([ADR-0051](../../../docs/decisions/ADR-0051-ask-answer-layout-v2.md), amended),
-so no count stands in for a name. Where the research result lacks the name
-code writes, the check errs toward not named: a meeting record is titled there
-by its meeting's label, while code names it by a line of its own text, which
-the result does not carry, so a member the key names by its meeting is never
-named. Naming 4 of 8 earns nothing,
-whatever the judge says. "Lists
-named in full" is that last check, made by code, so it is reported without a
-judge too, and a run whose answer misses a member is never complete and
-supported. An answer may cite the row of a member of a list research read,
-which counts as research evidence like an item read in full.
+created on October 4, 2026?"), and its evidence names every member of the list.
+It scores on the whole list, never item by item:
 
-Every Ask run reports `kinds`, its final plan's needs by declared kind
-(`which_items`, `which_say` and `content`, a need without one counting as
-content), and the report shows them beside each Ask case. A case's `expected_kinds`
-is scored by code as `declared_kinds`, beside each run's `kinds`: it passes when
-the set of kinds the final plan declares, a need without a kind counting as
-content, is exactly the case's ("need kinds as the case expects"). A failed run
-of such a case scores zero on it. It is a score of its own, never part of
-complete and supported. Every held-out Ask case names its kinds, so the score
-also measures the step prompt's kind rule on questions tuning never sees, and
-its examples name nothing any case asks about
-(`tests/architecture/ask-kind-examples-eval-independence.test.ts`), so the
-score never measures recall of an example. Only Ask cases have list parts: impact
-cards record no lists. The judge sees research's lists as rows
-(filter, completeness, members' titles, dates and details, never text), and
-for any part may take a member's own title, dates, status or owner from its
-row, never what the item says.
+- **Found:** research came across every member.
+- **Read:** a complete list that research read holds every member.
+- **Cited:** the plan cites every member, or a found `which_items` need cites, by
+  id, a list that holds it. A need saved without a kind is content, and its list
+  ids mean nothing.
+- **Handed over:** the writer saw every member.
+- **Lists named in full:** the answer names every member. Naming 4 of 8 earns
+  nothing, whatever the judge says. Code makes this check, so it is reported
+  without a judge too, and a run that misses a member is never complete and
+  supported.
 
-Ask's writer now also sees every list research read as rows without text. A
-row hands over a date, owner or status part, never other content, and rows
-count as neither noise nor distractors handed, so those numbers keep their
-meaning across ADR-0041. The writer answers such a part by selecting the
-member, and code states its row facts, citing the row: Ask leaves out a
-writer's sentence that cites only rows or list ids.
+A statement names a member only when it cites one of the member's items and its
+text holds the member's whole title, on one line and ignoring case, as a phrase
+of its own. A title inside a longer word or a longer name does not count, and
+neither does a citation alone. When cited items share a title, the text must
+also hold each status, owner or due date that tells them apart, in the words the
+kernel's list renderer writes. `lib/checks.mjs` holds the exact forms.
 
-**The `trace` command's retirement (2026-11-09).** `trace`, which saved one
-ordinary Ask's or run's exact payloads from a one-use diagnostic capture
-(`POST /v1/person/diagnostics`), is retired with those captures. A staging run's
-exact prompts, replies and tool calls live in its
-[LangSmith trace](../../../deploy/organization-authority/README.md#langsmith-staging-tracing),
-which `release-check` already reads. Runs, grading and reports are unchanged, so
-baselines stay comparable.
+The check errs toward not named. A member that the key names by its meeting is
+never named, because every record of a meeting shares its title and the research
+result leaves out the label that tells them apart.
 
-**Baselines across always-on gap details (2026-11-09).** The eval endpoint's
-Ask now carries typed `gap_details` on a part with a typed gap, as the
-desktop's Ask already did
-([ADR-0048](../../../docs/decisions/ADR-0048-retire-older-person-routes.md),
-update of 2026-11-09). Research, the writer, the answer's other fields and
-grading are unchanged (the judge never reads `gap_details`), so earlier Ask
-baselines stay comparable. Approved-record runs are unchanged. The same day,
-`bindings` stopped using the retired evidence search: it reads the THERM list
-and each meeting's record (step 4). A `bindings.json` written before stays
-valid; one written after may start the M2, M3 and M4 record cases from another of
-their decisions (the record's first, where the search ranked them), so compare
-approved-record runs under one `bindings.json`.
+An answer may cite the row of a member of a list that research read. The row
+counts as research evidence, like an item read in full. A row hands over a date,
+an owner or a status, never other content, so rows count as neither noise nor
+distractors handed. The judge sees research's lists as rows (filter,
+completeness, members' titles, dates and details, never text). For any part it
+may take a member's own title, dates, status or owner from its row, never what
+the item says. Only Ask cases have list parts: impact cards record no lists.
 
-**Baselines across the sweeps' retirement (2026-11-08).** The Sweep cases and
-the S1 world state went, and the judge's prompt and the report no longer
-cover sweep results or verdicts. The dataset and the judge prompt changed, so
-a report taken before then is not comparable on its cross-case aggregates:
-compare case by case, and regrade an earlier Ask or approved-record baseline
-with the current `grade` first. Ask research changed only where it reads
-follow-ups, which no longer carry a latest check
-([ADR-0040](../../../docs/decisions/ADR-0040-follow-ups-as-ask-evidence.md));
-approved-record runs are unchanged.
+**Need kinds.** Every Ask run reports `kinds`, the needs of its final plan by
+declared kind: `which_items`, `which_say` and `content`. A need without a kind
+counts as content. A case's `expected_kinds` is scored by code as
+`declared_kinds` ("need kinds as the case expects"): it passes when the set of
+kinds that the final plan declares is exactly the case's. A failed run of such a
+case scores zero on it. This is a score of its own, never part of complete and
+supported. Every held-out Ask case names its kinds, so the score also measures
+the step prompt's kind rule on questions that tuning never sees. The prompt's
+examples name nothing any case asks about
+(`tests/architecture/ask-kind-examples-eval-independence.test.ts`), so the score
+never measures recall of an example.
 
-**Baselines across the plain answer's retirement (2026-11-05).** The eval
-endpoint's Ask asked for no answer layout, so until then it got the plain
-writer and its answer. It now gets the writer desktops get and its answer in
-blocks ([ADR-0051](../../../docs/decisions/ADR-0051-ask-answer-layout-v2.md),
-amended): the writer's answer first, then code's list statements, which name
-every member in statements of at most 40 citations, with no count of
-statements. Research itself is unchanged, but the writer is handed less
-evidence, to make room for the block catalog and its longer reply. Take Ask
-baselines again on an endpoint built after it before comparing writer
-numbers; grading no longer credits the "and N more" count that only answers
-from before it could end a list statement with. Approved-record runs are
-unchanged.
-
-**Baselines across ADR-0041 (2026-10-17).** Ask's research and writer changed:
-a complete list is evidence, and code names its members. Ask baselines taken
-before it measure the old loop, and their saved runs carry no lists, so a list
-part in them is never read. Take Ask baselines again on an endpoint built
-after ADR-0041, and regrade any earlier one with the current `grade` before
-comparing it. Approved-record runs are unchanged.
-
-**Baselines across the research trigger contract.** Ask is byte-identical
-across that change, so an Ask baseline taken before or after it measures the
-same thing. Grading changed, though: the judge's prompt now covers the impact
-card, and the summary's Ask-writer `gaps_reported` now averages Ask cases only
-(the card's gaps have their own row). Regrade an older Ask baseline with the
-current `grade` before comparing it. Approved-record baselines must be taken
-after the change: their task text changed, and approved-record runs now return
-the impact card (a saved approved-record run without one is graded as
-failed). A run graded as failed for a missing result is still scanned for
-restricted leaks, so regrading an older approved-record run without its card
-can report a leak that grading used to hide (it counts in "runs with
-restricted leaks").
+**Compare only runs of one commit**, graded by that commit's `grade`: a change
+to the loop, the dataset or the judge's prompt moves the numbers. Compare
+approved-record runs under one `bindings.json`, because the case starts from
+the citation it binds. A run graded as failed for a missing result is still
+scanned for restricted leaks.
 
 A case whose start request cannot be built (a meeting not bound, or a
 citation of a kind that cannot start research) is saved as a
@@ -231,8 +153,7 @@ collections separately. For the current release trial, it requires the same sour
 coverage, no repeated refusal, unchecked-item disclosure, and a `finished`
 research stop, but imposes no round-count limit. Its report keeps the round
 counts and records `max_rounds: null`. The evaluation's four-round cost
-benchmark above and the live request's time and usage budgets are unchanged.
-See
+benchmark above still applies to its own runs. See
 [the release guide](../../../deploy/release/README.md#open-ended-ask-check).
 
 ## What is where
@@ -276,7 +197,7 @@ See
    meetings listed in THERM are found, so a meeting it cannot find may belong
    to no project (see "Approved-record scope").
 5. **Baseline at S0** (Ask and approved record, three runs each, plus one
-   background-budget run of every live Ask):
+   run of every live Ask under the `background` profile):
 
    ```bash
    npm run eval:research-loop -- run --run --model <loop-model-id> --split development --trials 3 --background-diagnostic --out ~/.local/state/echo-research-loop-eval-20261006
@@ -364,5 +285,3 @@ delete traces already uploaded.
   created on October 4 in UTC as well as in the trace's Los Angeles time.
 - History-only facts (when a ticket moved to Done) are expected to be not
   found: Ask cannot read Jira history today.
-- Questions over 240 characters are rejected at ingress, as in the product;
-  the report counts them as rejected rather than skipping them.

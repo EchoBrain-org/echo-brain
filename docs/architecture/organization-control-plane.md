@@ -149,8 +149,7 @@ completion evidence. When Nango no longer has that connection
 reproduces the stored verification evidence for the same app, workspace and
 bot, rebinds the bundle's Nango connection ID under the same handle; the state
 hash and the identity links stay unchanged
-([ADR-0027](../decisions/ADR-0027-rebind-lost-nango-slack-connection.md),
-proposed).
+([ADR-0027](../decisions/ADR-0027-rebind-lost-nango-slack-connection.md)).
 
 Existing-app adoption preserves these checks. Both newly created and adopted
 apps supply the saved client ID, client secret, and bot scopes in Nango's
@@ -223,6 +222,14 @@ code reply, then rechecks the current session, connection, DM, and recipient
 before it creates or reuses that membership's external identity link. No
 shared-channel fallback is supported.
 
+A DM-code proof belongs to the session that began it. With the challenge, the
+Authority stores a digest of the principal, the membership, the sign-in binding
+and the session family, and a digest of the active connection. A completion
+under another session or member, or with another code, is refused as a conflict
+and makes no link. A request ID that is sent again with other input is refused.
+An exact repeat of a finished completion returns the same link while that link
+is active, and does not read Slack again.
+
 Both paths prove one exact Slack `U...` or Enterprise Grid `W...` human in the
 exact workspace of the active connection. Provider issuer, tenant, subject,
 and granted scopes are derived from the authenticated provider lookup, never
@@ -237,7 +244,11 @@ retired ([ADR-0048](../decisions/ADR-0048-retire-older-person-routes.md)). No
 configured tool returns an empty list; an unavailable connection returns an
 unavailable row. An active Slack tool reports its workspace separately from
 the member's unlinked, linked, or revoked status. Failed reads return an
-error, never an inferred link status. The desktop app's Account > Connected
+error, never an inferred link status. The Authority checks the sign-in before
+it reads any tool, and again after the tools answer. If the person, the
+membership or the session changed in between, the read fails as
+`unauthorized`. A list that names the same tool twice fails the read.
+The desktop app's Account > Connected
 tools page is bound to the signed-in membership and clears when it changes,
 including between two employees with the same display name. Ask and Sources
 retain their existing Authority permissions without a Slack link. The provider
@@ -317,6 +328,22 @@ those facts.
   handle, never token bytes, authorization codes, or raw OAuth state, nonce, or
   PKCE material.
 - Commit the link before publishing success.
+- A stored Slack connection contract and a stored identity-link contract are
+  written once. The database refuses an update or a delete of either. Revoking a
+  link changes its current row, never its contract. Every read of the active
+  connection, and the lookup that picks a reviewer's link for an approval card,
+  parse the stored body, require canonical JSON, recompute the digest and
+  compare it with the stored digest and the current row. A body that is not
+  canonical, a digest that does not match its body, or a current row that
+  disagrees with its contract stops these reads with an error. They read a
+  current row with no matching stored contract as no connection or no link. For
+  an approval card or a click, a connection contract that names another
+  Authority, organization or state lineage also stops the read with an error,
+  and a link contract that names another one is not used. A person's own link
+  status checks the connection contract the same way and does not parse the link
+  contract. A repeated DM-code proof also checks the connection contract the
+  same way. It parses the link contract and checks neither its digest nor its
+  lineage.
 - Never reuse a provider event as authorization. A verified Slack click decides
   only when the clicker's active identity link maps to the reviewer's
   membership, read again inside the decision transaction.

@@ -43,7 +43,7 @@ export const FOLLOW_UPS_SOURCE_DESCRIPTOR_V1: FollowUpsSourceDescriptorV1 = Obje
 const STATUS_TEXT: Readonly<Record<PersonOpenItemStateV1, string>> = Object.freeze({ unsent: 'not sent yet', open: 'open', done: 'done', not_relevant: 'not relevant' });
 const KIND_TEXT: Readonly<Record<PersonOpenItemKindV1, string>> = Object.freeze({ action: 'meeting action', ticket: 'ticket', page: 'page', record: 'ECHO meeting record', document: 'ECHO document' });
 
-export interface FollowUpDeskFieldsV1 {
+interface FollowUpDeskFieldsV1 {
   readonly kind: typeof FOLLOW_UP_EVIDENCE_KIND_V1;
   readonly citation: PersonFollowUpCitationV1;
   readonly ref: PersonFollowUpRefV1;

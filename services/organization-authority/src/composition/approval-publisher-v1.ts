@@ -9,7 +9,7 @@ import { annotateCoreRuntimeV1, coreRuntimeIdentityV1, observeCoreRuntimeSyncV1,
 import type { ApprovalActorV1, ApprovalDecisionBodyV1 } from './approval-core-v1.js';
 import { buildApprovalDecisionRecordsV1 } from './approval-decision-projection-v1.js';
 
-export interface ApprovalDecisionReceiptRecordV1 {
+interface ApprovalDecisionReceiptRecordV1 {
   readonly approval_id: string; readonly project_ids: readonly string[]; readonly private?: true; readonly record_sha256: Sha256Digest; readonly receipt: Readonly<Record<string, unknown>>;
 }
 /** Stored as canonical JSON in authority_approval_decisions_v1.receipt_json. */
@@ -25,7 +25,7 @@ export function approvalDecisionReceiptJsonV1(records: readonly { readonly appro
       throw new Error('approval receipt does not name its record');
     }
     return { approval_id: record.approval_id, project_ids: [...record.project_ids], ...(record.private === true ? { private: true } : {}), record_sha256: record.record_sha256, receipt };
-  }) } as unknown as JsonValue);
+  }) });
 }
 
 export interface AfterApprovedRecordEventV1 {
@@ -46,7 +46,7 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   value !== null && (typeof value === 'object' || typeof value === 'function') && typeof (value as { then?: unknown }).then === 'function';
 const published = (records: readonly Pick<ApprovalDecisionReceiptRecordV1, 'approval_id' | 'project_ids' | 'private' | 'record_sha256'>[]) =>
   canonicalJson(records.map(({ approval_id, project_ids, private: kept, record_sha256 }) =>
-    ({ approval_id, project_ids: [...project_ids], ...(kept === true ? { private: true } : {}), record_sha256 })) as unknown as JsonValue);
+    ({ approval_id, project_ids: [...project_ids], ...(kept === true ? { private: true } : {}), record_sha256 })));
 
 async function publisherAppendOptionsV1(context: ApprovalWorkflowContextV1): Promise<RecordAppendFactoryOptionsV4> {
   const descriptor = await context.signer.inspect();

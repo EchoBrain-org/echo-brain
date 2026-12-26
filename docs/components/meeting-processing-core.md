@@ -15,8 +15,6 @@ decision_ids:
   - ADR-0031
   - ADR-0030
   - ADR-0001
-  - ADR-0003
-  - ADR-0004
   - ADR-0006
   - ADR-0014
 invariant_ids:
@@ -25,11 +23,8 @@ invariant_ids:
   - INV-ADAPTERS-005
   - INV-IDENTITY-005
 failure_pattern_ids:
-  - FP-ADAPTERS-003
   - FP-ADAPTERS-004
   - FP-ADAPTERS-005
-qualification_ids:
-  - QMAT-ADAPTERS-001
 ---
 
 # Meeting processing core
@@ -68,7 +63,3 @@ own) and receives approved-record policy projectors.
 - [Invariants](../invariants/README.md)
 - [Architecture decisions](../decisions/README.md)
 - [Failure patterns](../failure-patterns/README.md)
-
-Current links cover the LLM execution and source-grounding boundaries. Other
-core invariants remain indexed in the existing permission registry until
-incrementally migrated.

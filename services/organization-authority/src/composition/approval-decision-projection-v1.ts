@@ -1,4 +1,4 @@
-import { canonicalJson, canonicalSha256, type JsonObject, type JsonValue, type Sha256Digest } from '@echo-brain/federation-protocol';
+import { canonicalJson, canonicalSha256, type JsonObject, type Sha256Digest } from '@echo-brain/federation-protocol';
 import {
   APPROVAL_DECISION_CONSEQUENCE_KIND_V1, APPROVAL_DECISION_FIELD_V2, APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2, APPROVAL_DECISION_REF_KIND_V2,
   PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID, RESTRICTED_REVIEWER_PERSON_POLICY_ID, approvalDecisionSubsetSnapshotV2, approvalRecordIdV2, isPrivateApprovalRecordV2,
@@ -13,7 +13,7 @@ import type { ApprovalDecisionBodyV1, ApprovalDecisionRequestV1, ApprovalRouteV1
 const keysAre = (value: unknown, expected: string): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
   && Object.keys(value).sort().join(',') === expected;
-const same = (a: unknown, b: unknown) => canonicalJson(a as JsonValue) === canonicalJson(b as JsonValue);
+const same = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
 function refuse(): never { throw new Error('Approval decision witness differs from its record'); }
 
 interface ApprovalDecisionEvidenceWitnessV1 {
@@ -41,7 +41,7 @@ export function approvalDecisionWitnessV1(decision: { readonly sequence: number;
   const evidence: ApprovalDecisionEvidenceWitnessV1 = Object.freeze({ surface: body.surface, organization_id: body.actor.organization_id, principal_id: body.actor.principal_id,
     membership_id: body.actor.membership_id, kind: body.evidence.kind, sha256: body.evidence.sha256 });
   const audit: ApprovalDecisionAuditWitnessV1 = Object.freeze({ approval_id: r.approval_id, event_id: `audit:${r.command_id}`, sequence,
-    action_sha256: canonicalSha256(request as unknown as JsonValue), authorization_sha256: canonicalSha256(evidence as unknown as JsonValue), approved_at: body.decided_at });
+    action_sha256: canonicalSha256(request), authorization_sha256: canonicalSha256(evidence), approved_at: body.decided_at });
   return Object.freeze({ decision: request, evidence, audit, proposal_snapshot });
 }
 
@@ -63,7 +63,7 @@ export function approvalDecisionGroupsV1(request: { readonly approval_id: string
     }
     if (route.project_ids === null) continue;
     const kept = route.private === true;
-    const key = canonicalJson({ private: kept, project_ids: [...route.project_ids] } as JsonValue);
+    const key = canonicalJson({ private: kept, project_ids: [...route.project_ids] });
     const group = groups.get(key) ?? { project_ids: Object.freeze([...route.project_ids]), private: kept, signal_ids: [] };
     group.signal_ids.push(route.signal_id);
     groups.set(key, group);
@@ -99,7 +99,7 @@ export function buildApprovalDecisionRecordsV1(source: ApprovalDecisionRecordSou
     throw new Error('Approval decision has no frozen transcript source');
   }
   const snapshot = validateApprovedDecisionSnapshotV2(source.approved_snapshot);
-  const proposal_snapshot_sha256 = canonicalSha256(snapshot as unknown as JsonValue);
+  const proposal_snapshot_sha256 = canonicalSha256(snapshot);
   if (proposal_snapshot_sha256 !== body.request.snapshot_sha256) throw new Error('Approval decision names another frozen snapshot');
   const brief = snapshot.approved_payload.brief;
   if (!same(body.request.routes.map(route => route.signal_id), [...brief.decisions, ...brief.actions].map(signal => signal.id))) {
@@ -110,7 +110,7 @@ export function buildApprovalDecisionRecordsV1(source: ApprovalDecisionRecordSou
   const witness = approvalDecisionWitnessV1(source.decision, snapshot);
   return Object.freeze(groups.map(group => {
     const subset = approvalDecisionSubsetSnapshotV2(snapshot, group);
-    const approved_snapshot_sha256 = canonicalSha256(subset as unknown as JsonValue);
+    const approved_snapshot_sha256 = canonicalSha256(subset);
     const ids = [...group.project_ids];
     // A private group's projects only say where it is filed; they are not its audience.
     const shared = ids.length > 0 && group.private !== true;
@@ -118,7 +118,7 @@ export function buildApprovalDecisionRecordsV1(source: ApprovalDecisionRecordSou
     const policy_id = shared ? PROJECT_MEMBERS_READABLE_PERSON_POLICY_ID : RESTRICTED_REVIEWER_PERSON_POLICY_ID;
     const policy_contract_sha256 = shared ? projectMembersReadablePersonPolicyContractSha256() : restrictedReviewerPersonPolicyContractSha256();
     const consequence = { schema_version: 2 as const, kind: APPROVAL_DECISION_CONSEQUENCE_KIND_V1, policy_id, audience_project_ids: audience, association_project_ids: ids };
-    const policy_consequence_sha256 = canonicalSha256(consequence as unknown as JsonValue);
+    const policy_consequence_sha256 = canonicalSha256(consequence);
     const actions = new Set(subset.approved_payload.brief.actions.map(action => action.id));
     const ref = { schema_version: 2, kind: APPROVAL_DECISION_REF_KIND_V2, ...source.coordinates,
       approval_id: group.approval_id, proposal_approval_id: body.request.approval_id, command_id: body.request.command_id, action: 'approve', surface: body.surface,
@@ -126,7 +126,7 @@ export function buildApprovalDecisionRecordsV1(source: ApprovalDecisionRecordSou
       final_approver: { principal_id: body.actor.principal_id, membership_id: body.actor.membership_id },
       selected_policy_id: policy_id, policy_contract_sha256, policy_consequence_sha256, audience_project_ids: audience, association_project_ids: ids,
       action_owners: witness.decision.owners.filter(owner => actions.has(owner.signal_id)),
-      audit_event_id: witness.audit.event_id, audit_sequence: witness.audit.sequence, audit_entry_sha256: canonicalSha256(witness.audit as unknown as JsonValue),
+      audit_event_id: witness.audit.event_id, audit_sequence: witness.audit.sequence, audit_entry_sha256: canonicalSha256(witness.audit),
       provider_action_kind: APPROVAL_DECISION_PROVIDER_ACTION_KIND_V2, provider_action_schema_version: 2,
       provider_action_sha256: witness.audit.action_sha256, authorization_proof_sha256: witness.audit.authorization_sha256, approved_at: body.decided_at };
     const event = { kind: 'approved', approved_snapshot: subset, approved_snapshot_sha256, policy_id, policy_contract_sha256, policy_consequence: consequence, policy_consequence_sha256 };
@@ -169,8 +169,8 @@ function verifyApprovalDecisionWitnessV1(parsed: ReturnType<typeof validateAppro
   if (!keysAre(a, 'action_sha256,approval_id,approved_at,authorization_sha256,event_id,sequence')
     || a.approval_id !== ref.proposal_approval_id || a.event_id !== ref.audit_event_id || a.sequence !== ref.audit_sequence
     || a.action_sha256 !== ref.provider_action_sha256 || a.authorization_sha256 !== ref.authorization_proof_sha256 || a.approved_at !== ref.approved_at) refuse();
-  if (canonicalSha256(d as JsonValue) !== ref.provider_action_sha256 || canonicalSha256(e as JsonValue) !== ref.authorization_proof_sha256
-    || canonicalSha256(a as JsonValue) !== ref.audit_entry_sha256) refuse();
+  if (canonicalSha256(d) !== ref.provider_action_sha256 || canonicalSha256(e) !== ref.authorization_proof_sha256
+    || canonicalSha256(a) !== ref.audit_entry_sha256) refuse();
   let proposal: ApprovedDecisionSnapshotV2, subset: ApprovedDecisionSnapshotV2;
   try {
     proposal = validateApprovedDecisionSnapshotV2(w.proposal_snapshot);
@@ -179,10 +179,10 @@ function verifyApprovalDecisionWitnessV1(parsed: ReturnType<typeof validateAppro
     subset = approvalDecisionSubsetSnapshotV2(proposal, group);
   } catch { refuse(); }
   const brief = proposal.approved_payload.brief;
-  const proposal_sha256 = canonicalSha256(proposal as unknown as JsonValue);
+  const proposal_sha256 = canonicalSha256(proposal);
   if (proposal.approval_id !== d.approval_id || proposal_sha256 !== ref.proposal_snapshot_sha256 || proposal_sha256 !== d.snapshot_sha256
     || !same((d.routes as unknown[]).map(route => isRoute(route) ? route.signal_id : null), [...brief.decisions, ...brief.actions].map(signal => signal.id))
-    || canonicalSha256(subset as unknown as JsonValue) !== ref.approved_snapshot_sha256 || !same(subset, parsed.event.approved_snapshot)) refuse();
+    || canonicalSha256(subset) !== ref.approved_snapshot_sha256 || !same(subset, parsed.event.approved_snapshot)) refuse();
 }
 
 /** The decision must already be committed in authority_approval_decisions_v1 when its witness is used. */

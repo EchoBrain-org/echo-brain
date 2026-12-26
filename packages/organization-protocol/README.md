@@ -76,6 +76,18 @@ approval-decision proof above and appends only approval-decision records.
 Validation recomputes every joined digest and rejects mismatched
 provenance, event, policy, or predecessor facts.
 
+The Authority does not sign the envelope itself. `record_sha256` is the SHA-256
+of the canonical body. It sits beside the body, never inside it. The signature
+is over a separate canonical object of kind
+`echo-organization-record-signature-v4`. That object holds its schema version,
+the Authority, the organization, the state lineage, the signing key ID and
+`record_sha256`. A receipt is signed the same way. `receipt_sha256` is the
+digest of the receipt body. The signed object has kind
+`echo-organization-record-receipt-signature-v2` and holds `receipt_sha256` in
+place of `record_sha256`. Verification recomputes each digest and each signed
+object. It refuses a wrapper with a missing or extra field, a signature made for
+the other kind, and a key that is not the pinned Authority key.
+
 `record-append-factories-v4.ts` builds and verifies the signed envelope and
 receipt for every approval surface.
 

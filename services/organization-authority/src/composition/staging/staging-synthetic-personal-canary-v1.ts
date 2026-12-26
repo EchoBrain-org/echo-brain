@@ -7,7 +7,6 @@ import type { MeetingIntakePersonV1, MeetingIntakeSettingV1 } from '../../adapte
 import { queuePersonMeetingsV1, type createPersonMeetingRuntimeV1 } from '../person-meeting-runtime-v1.js';
 import type { StagingSyntheticCanaryOutcomeV1 } from '../organization-authority-runtime.js';
 
-export type { StagingSyntheticCanaryOutcomeV1 };
 const MAXIMUM_PASSES = 5;
 
 function stagingSyntheticOwnerV1(database: Database.Database): MeetingIntakePersonV1 {

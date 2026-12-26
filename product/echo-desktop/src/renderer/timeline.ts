@@ -492,7 +492,7 @@ function selectMessages(question: string, messages: readonly LocalMessage[], roo
   return selected.sort((left, right) => left.at - right.at).map(({ message, text }) => ({ ...message, text }));
 }
 
-export interface AskCarries {
+interface AskCarries {
   readonly previous?: AskPrevious;
   /** The answer names one by its place here. */
   readonly messages?: readonly RecalledMessageRef[];

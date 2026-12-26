@@ -134,7 +134,7 @@ export function saysNow(item: OpenItemView): string {
   return `“${current.says_now}”`;
 }
 
-export function dueWords(due: string | null): string | null {
+function dueWords(due: string | null): string | null {
   return due === null ? null : `Due ${monthDay(due) ?? due}`;
 }
 

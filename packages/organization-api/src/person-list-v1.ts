@@ -19,20 +19,20 @@ export const PERSON_LIST_RESPONSE_MAX_BYTES_V1 = 320 * 1024;
 export const PERSON_OPEN_RESPONSE_MAX_BYTES_V1 = 64 * 1024;
 export const PERSON_LIST_NOTICE_MEETINGS_UNAVAILABLE_V1 = 'meetings_unavailable';
 
-export type PersonItemKindV1 = 'imported_meeting' | 'note' | 'document' | 'meeting';
-export type PersonImportedMeetingRefV1 = `imported_meeting:cap_${string}`;
-export type PersonNoteRefV1 = `note:ctx_${string}`;
-export type PersonDocumentRefV1 = `document:doc_${string}`;
+type PersonItemKindV1 = 'imported_meeting' | 'note' | 'document' | 'meeting';
+type PersonImportedMeetingRefV1 = `imported_meeting:cap_${string}`;
+type PersonNoteRefV1 = `note:ctx_${string}`;
+type PersonDocumentRefV1 = `document:doc_${string}`;
 export type PersonMeetingRefV1 = `meeting:sha256:${string}`;
 export type PersonItemRefV1 = PersonImportedMeetingRefV1 | PersonNoteRefV1 | PersonDocumentRefV1 | PersonMeetingRefV1;
 /** A listed meeting is read as its record, never opened. */
 export type PersonOpenRefV1 = Exclude<PersonItemRefV1, PersonMeetingRefV1>;
 export type PersonListVisibilityV1 = 'only_me' | 'team' | 'project';
-export type PersonListNoticeV1 = 'meetings_unavailable';
+type PersonListNoticeV1 = 'meetings_unavailable';
 /** `only_me`: every item whose only reader is the caller, filed in a project or not. */
 export type PersonListScopeV1 = { readonly kind: 'project'; readonly project_id: ProjectIdV1 } | { readonly kind: 'only_me' };
 
-export interface PersonListProjectRefV1 { readonly project_id: ProjectIdV1; readonly name: string }
+interface PersonListProjectRefV1 { readonly project_id: ProjectIdV1; readonly name: string }
 interface PersonListRowBaseV1 {
   readonly ref: PersonItemRefV1;
   readonly kind: PersonItemKindV1;
@@ -42,16 +42,16 @@ interface PersonListRowBaseV1 {
   /** Only projects the caller joined, never an audience roster. */
   readonly projects: readonly PersonListProjectRefV1[];
 }
-export interface PersonListImportedMeetingRowV1 extends PersonListRowBaseV1 { readonly kind: 'imported_meeting'; readonly ref: PersonImportedMeetingRefV1 }
-export interface PersonListNoteRowV1 extends PersonListRowBaseV1 { readonly kind: 'note'; readonly ref: PersonNoteRefV1 }
-export interface PersonListDocumentRowV1 extends PersonListRowBaseV1 {
+interface PersonListImportedMeetingRowV1 extends PersonListRowBaseV1 { readonly kind: 'imported_meeting'; readonly ref: PersonImportedMeetingRefV1 }
+interface PersonListNoteRowV1 extends PersonListRowBaseV1 { readonly kind: 'note'; readonly ref: PersonNoteRefV1 }
+interface PersonListDocumentRowV1 extends PersonListRowBaseV1 {
   readonly kind: 'document';
   readonly ref: PersonDocumentRefV1;
   readonly media_type: PersonDocumentMediaTypeV1;
   readonly extraction_state: PersonDocumentExtractionStateV1;
   readonly size_bytes: number;
 }
-export interface PersonListMeetingRowV1 extends PersonListRowBaseV1 {
+interface PersonListMeetingRowV1 extends PersonListRowBaseV1 {
   readonly kind: 'meeting';
   readonly ref: PersonMeetingRefV1;
   readonly meeting_date?: string;
@@ -86,7 +86,7 @@ export interface PersonOpenRequestV1 {
   readonly ref: PersonOpenRefV1;
   readonly cursor?: string;
 }
-export interface PersonOpenDocumentChunkV1 {
+interface PersonOpenDocumentChunkV1 {
   readonly anchor: { readonly kind: 'page' | 'paragraph'; readonly start: number };
   readonly text: string;
 }
