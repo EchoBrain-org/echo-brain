@@ -7,11 +7,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # A newer commit may supersede a pull-request run. Every non-PR run has its
-  # own group: GitHub concurrency retains at most one pending run per group,
-  # even when cancel-in-progress is false.
-  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.run_attempt == 1 && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
 
 permissions:
   contents: read

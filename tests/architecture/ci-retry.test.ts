@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { retryCi, shouldRetry } from "../../tools/ci-retry.mjs";
 
 const repository = "EchoBrain-org/echo-brain";
+const apiUrl = "https://api.github.com";
 const repo = { full_name: repository };
 const head = { repo, ref: "topic", sha: "a".repeat(40) };
 const base = { repo, ref: "main", sha: "b".repeat(40) };
@@ -15,6 +16,7 @@ const run = {
 };
 const event = { action: "completed", workflow, workflow_run: run };
 const mac = {
+  check_run_url: `${apiUrl}/repos/${repository}/check-runs/2001`,
   id: 1, name: "macOS arm64 Person-client package", status: "completed", conclusion: "cancelled", steps: [],
 };
 const desktop = { ...mac, id: 2, name: "macOS arm64 desktop app" };
@@ -41,6 +43,7 @@ it("executes only the trusted retry script when ci finishes", () => {
   expect(listener).toContain("ref: ${{ github.sha }}\n          persist-credentials: false");
   expect(listener.match(/- run: .+/g)).toEqual(["- run: node tools/ci-retry.mjs"]);
   const ci = file("ci");
+  expect(ci).toContain("github.run_attempt == 1 && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id)");
   expect(ci).toContain(`name: ${mac.name}`);
   expect(ci).toContain(`name: ${gate.steps[0]!.name}`);
   expect(ci).toContain("name: ${{ matrix.name }} desktop app");
@@ -80,7 +83,7 @@ const runs = `/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head.
 const listJobs = "/actions/runs/42/attempts/1/jobs?per_page=100";
 const responses = {
   [listJobs]: { total_count: jobs.length, jobs },
-  "/check-runs/1/annotations?per_page=100": [annotation, capacity],
+  "/check-runs/2001/annotations?per_page=100": [annotation, capacity],
   [runs]: { total_count: 1, workflow_runs: [run] },
   "/pulls/7": pull,
   "/actions/runs/42": run,
@@ -98,7 +101,7 @@ function github(overrides: Record<string, unknown> = {}) {
     if (!(path in reads)) throw new Error(`Unexpected request ${path}`);
     return reads[path];
   }
-  return { event, repository, request, writes };
+  return { event, repository, apiUrl, request, writes };
 }
 
 describe("retrying a current CI run", () => {
@@ -107,6 +110,15 @@ describe("retrying a current CI run", () => {
     await retryCi(api);
     await retryCi(api);
     expect(api.writes).toEqual(["/actions/runs/42/rerun-failed-jobs"]);
+  });
+
+  it("rejects missing or foreign check links before it reads annotations", async () => {
+    for (const check_run_url of [undefined, mac.check_run_url.replace(repository, "fork/repo"), mac.check_run_url + "/other"]) {
+      const altered = [{ ...mac, check_run_url }, gate];
+      const api = github({ [listJobs]: { total_count: altered.length, jobs: altered } });
+      await retryCi(api);
+      expect(api.writes).toEqual([]);
+    }
   });
 
   it("ignores other workflows, events, attempts, forks and ambiguous PRs", async () => {

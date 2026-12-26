@@ -143,9 +143,11 @@ If GitHub cannot assign a hosted Mac on the first attempt, CI can request one
 rerun of the failed jobs. The retry workflow runs on the default branch. It
 checks the current pull request, its head and base, and the failed run. It only
 retries cancelled Mac jobs with no steps and GitHub's runner acquisition error.
-The aggregate must be the only failed job. A failed test, a new revision or
-missing evidence leaves the decision to the reviewer. If the retry also fails,
-inspect the job annotations before you rerun anything.
+The aggregate must be the only failed job. Reruns use a separate concurrency
+group so a late retry cannot cancel checks for a newer commit.
+A failed test, a new revision, or missing evidence leaves the decision to the
+reviewer. If the retry also fails, inspect the annotations before you rerun
+anything.
 
 The aggregate proves the current repository checks. Mandatory independent
 review and Code Owner approval protect the workflow, release tools, build

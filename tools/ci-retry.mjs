@@ -32,7 +32,7 @@ export function shouldRetry({ run, jobs, annotations }) {
   return cancelled;
 }
 
-export async function retryCi({ event, repository, request }) {
+export async function retryCi({ event, repository, apiUrl, request }) {
   const run = event.workflow_run;
   if (event.action !== 'completed' || !firstFailure(run) || run.path !== '.github/workflows/ci.yml' ||
       !Number.isSafeInteger(run.id) || !Number.isSafeInteger(run.workflow_id) ||
@@ -46,10 +46,14 @@ export async function retryCi({ event, repository, request }) {
   const { jobs, total_count } = await request(`${path}/attempts/1/jobs?per_page=100`);
   if (!Array.isArray(jobs) || jobs.length !== total_count) return false;
   const annotations = {};
+  const checkPrefix = `${apiUrl}/repos/${repository}/check-runs/`;
   for (const job of jobs) {
     if (job.conclusion !== 'cancelled') continue;
     if (!Number.isSafeInteger(job.id) || !MAC_JOBS.has(job.name)) return false;
-    annotations[job.id] = await request(`/check-runs/${job.id}/annotations?per_page=100`);
+    if (!job.check_run_url?.startsWith(checkPrefix)) return false;
+    const checkId = job.check_run_url.slice(checkPrefix.length);
+    if (!/^[1-9][0-9]*$/.test(checkId)) return false;
+    annotations[job.id] = await request(`/check-runs/${checkId}/annotations?per_page=100`);
   }
   if (!shouldRetry({ run, jobs, annotations })) return false;
 
@@ -71,6 +75,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const retried = await retryCi({
     event: JSON.parse(readFileSync(GITHUB_EVENT_PATH, 'utf8')),
     repository: GITHUB_REPOSITORY,
+    apiUrl: GITHUB_API_URL,
     async request(path, method = 'GET') {
       const response = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}${path}`, {
         method,
