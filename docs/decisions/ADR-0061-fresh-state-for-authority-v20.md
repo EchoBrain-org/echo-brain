@@ -358,7 +358,7 @@ Neither record is in this repository.
   `reserveOidcLoginAttemptBootstrapEmailMismatchRetry` of the session store,
   which reserved the one retry after a wrong Google account. The marks in a
   claim id that told a retry apart went with it. The column of item 17 replaces
-  both (recorded breaks in wave 1 and at the close).
+  that method and those marks (recorded breaks in wave 1 and at the close).
 - 13 wire fields and one header (items 27, 36, 42, 43, 45, 46 and 54).
 - Not in these counts: the routes, provider HTTP applications, desktop host
   methods, and terminal commands and options that items 37 and 49 to 52 drop or
@@ -405,8 +405,9 @@ The first and third conditions are not met in these places:
    found: a record digest that is not text, a record that is not an object, and
    a record with no approval id or no projects. The last two are refused only as
    a side effect of how the builder copies a record. With the builder's checks
-   of the digest and of the receipt's type removed, the four approval test files
-   (core, publisher, projection and schema) passed. The whole suite was not run.
+   that the digest is text and that the receipt is an object removed, the four
+   approval test files (core, publisher, projection and schema) passed. The
+   whole suite was not run.
 4. A supersession that lands inside `decide()`, after it has read the
    proposal's state, no longer stops the decision (measured). Wave 1's review
    found no caller that does this. If one did, the publisher would then append a
