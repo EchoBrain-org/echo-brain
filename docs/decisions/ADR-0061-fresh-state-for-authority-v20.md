@@ -356,6 +356,9 @@ Neither record is in this repository.
   stored meeting, the command digest of a tool setting, and the `verify` port
   of the record append.
 - 13 wire fields and one header (items 27, 36, 42, 43, 45, 46 and 54).
+- Not in these counts: the routes, provider HTTP applications, desktop host
+  methods, and terminal commands and options that items 37 and 49 to 52 drop or
+  rename, and the saved Ask fields of items 23 to 25.
 
 **The replacement chain and the negative tests.** Fifteen triggers guarded a
 table or column that is itself gone. A second check of the reader's own session
@@ -365,21 +368,31 @@ or a new note, is not checked again. The digests of the whole body and the
 whole snapshot replace the envelope's two hashes and `final_content_sha256`
 (recorded breaks in wave 1).
 Tests that refused only a retired thing, such as a sweep, a V2 note, a list
-cursor, a review policy or the snapshot's label, went with it. The first and
-third conditions are not met in these places:
+cursor or a review policy, went with it. The first and third conditions are not
+met in these places:
 
 1. `staged_content_sha256` has no replacement (item 14).
 2. Nothing checks that a decision starts unpublished. The database accepts one
    inserted with a receipt (measured), and the publisher would skip it. The
-   rule rests on the one INSERT, in `approval-core-v1.ts`, which names no
-   receipt column. A closing review made it write one, and 70 tests failed.
-   `approval-decision-schema.test.ts` lost the case that refused it.
+   database then also accepts an impact check for that record, which was never
+   appended (measured). The rule rests on the one INSERT, in
+   `approval-core-v1.ts`, which names no receipt column. A closing review made
+   it write one, and 70 tests failed. `approval-decision-schema.test.ts` lost
+   the case that refused it.
 3. Nothing refuses to store a receipt whose record id lacks the `apr_` prefix,
    whose projects are text, or whose records share an id (measured). Item 12's
-   "checks each receipt" means only that there is a record and that each
-   receipt names its own. The rest holds by how the publisher builds a receipt,
-   with recorded breaks at the close for the prefix and the shared id, and none
-   for the projects. The same test file lost these three cases.
+   "checks each receipt" means only that there is a record and that each receipt
+   names its own. The rest holds by how the publisher builds a receipt, with
+   recorded breaks at the close for the prefix and the shared id, and none for
+   the projects. The same test file lost all eleven of its cases of a malformed
+   receipt, these three among them. The database now stores all eleven
+   (measured). The publisher's builder still refuses the other eight (measured).
+   For four of the eight no test was found: a record digest that is not text, a
+   record that is not an object, and a record with no approval id or no
+   projects. The last two are refused only as a side effect of how the builder
+   copies a record. With the builder's checks of the digest and of the receipt's
+   type removed, the four approval test files (core, publisher, projection and
+   schema) passed. The whole suite was not run.
 4. A supersession that lands inside `decide()`, after it has read the
    proposal's state, no longer stops the decision (measured). Wave 1's review
    found no caller that does this. `approval-core-v1.test.ts`, which the
@@ -402,19 +415,35 @@ third conditions are not met in these places:
 7. In a running Authority nothing takes over an impact check whose last write
    failed. It waits for the next start (item 19). The store also accepts a
    finish from an earlier attempt at the same check (measured), though no code
-   path was found that sends one. `trigger-runs-v1.test.ts` lost its cases of a
-   lost lease.
+   path was found that sends one. `trigger-runs-v1.test.ts` and
+   `person-trigger-runs-v1.test.ts` lost their cases of an expired or lost
+   lease.
 8. `owner_match` no longer says whether an account or a name made someone the
    owner (item 44). The test of the Authority baseline lost its refusal of a
    ticket's account on a follow-up from a chat.
 9. An Ask progress step of an unknown kind is left out on purpose, where
    `person-ask-progress-v3.test.ts` used to refuse it (item 38).
+10. Nothing refuses a record whose snapshot does not carry the approval core's
+    label, because the label is gone (item 14).
+    `approval-decision-record-input-v2.test.ts` lost the case that refused
+    another label, and nothing new replaces it. The witness check, which was
+    there before this release, still refuses a record whose snapshot is not the
+    frozen one. No recorded break of it was found. With its whole comparison of
+    the snapshot off, six cases failed in
+    `approval-decision-projection-v1.test.ts`, which the invariant names for
+    another case. With only its two comparisons of the frozen snapshot's digest
+    off, the four approval test files passed. With the publisher's own
+    comparison of that digest off too, one case failed.
 
 Four proofs now hold only in the code that writes. The storage would not stop a
 second writer, and the schema test lost its cases for the first two:
 
 - A decision's staged proposal, snapshot digest and routes (item 12):
-  `approval-core-v1.test.ts`, recorded breaks in wave 1 and at the close.
+  `approval-core-v1.test.ts`, recorded breaks in wave 1 and at the close. The
+  audience trigger that stays reads a destination only when it is a list. The
+  database therefore accepts a text or object destination that names a project
+  the reviewer cannot read, and the publisher builds no record from it
+  (measured).
 - That a receipt names its record: `approval-publisher-v1.test.ts`, the same.
 - The four sign-in lengths (item 18): `person-session-limit-origin.test.ts` and
   `organization-authority-api-runtime.test.ts`, the same.
@@ -424,18 +453,22 @@ second writer, and the schema test lost its cases for the first two:
 
 **The rows.** This condition is met only once the reset has run. No row moves to
 the new lineage, and the reset discards them all on purpose. The archive on the
-host and the tool connections in Nango outlive it. Start-up is a weaker second
-guard than items 1 and 10 suggest:
+host and the tool connections in Nango outlive it. So do recovery points of the
+staging data volume in AWS Backup, if any exist. Whether that volume is enrolled
+was not checked. Start-up is a weaker second guard than items 1 and 10 suggest:
 
 - It refuses an older Authority database or record log (recorded breaks in wave
   0). The same code refuses older search files, but no test was found that
   holds this. With that check off, the nine nearest test files passed. The
   whole suite was not run.
-- It accepts a connection file that carries no binding, and binds it
-  (measured). Jira's file carried none before this release.
+- It accepts a connection file that carries no binding, and binds it (measured).
+  Jira's file carried none before this release. These files also carry no schema
+  version, so start-up does not refuse a table of an older shape, and reading a
+  stored tool setting from one fails (measured at the close). The reset deletes
+  these files, so both matter only if someone clears the state by hand.
 
 **The second text.** As this record reads it, the release changes no tuple
-member, stage boundary or inheritance rule. Three changes come close, and a
+member, stage boundary or inheritance rule. Four changes come close, and a
 stricter reading could count them:
 
 - A proposal's ID covers the meeting's revision string. When two participants
@@ -446,25 +479,33 @@ stricter reading could count them:
   as the page asks, but not the rest of the organization's projects (place 6).
 - The Ask audit store does not insist on a response digest (place 5). The audit
   of record reads is unchanged.
+- A new revision of a meeting gets no new proposal when its review digest equals
+  the last one's. That digest no longer covers the review policy (item 30),
+  which was the same four values for every candidate.
+  `sqlite-authority-meeting-processing-state-v1.test.ts`, which the invariant
+  names, lost the case that refused another policy.
 
 No qualification matrix or report was made for this release, and the tests and
-breaks named here are not one. The invariant page was not changed for any of
-the three. Two cuts that would replace a rule on that page were left out: the
+breaks named here are not one. The invariant page was not changed for any of the
+four. The release's one edit to that page adds `approval-publisher-v1.test.ts`
+to its tests. Two cuts that would replace a rule on that page were left out: the
 signed append receipt, and the processor fixed when a source is first used.
 
 Where a removed join or wire field stood for a tie, the Authority still derives
 the tie from its own state, and each test here has a recorded break. The
-invariant page names only the test of the first, a decision to its staged
-proposal (`approval-core-v1.test.ts`). The others tie a release or a list to its
-reader (`person-documents-v1.test.ts`, `project-context-sqlite.test.ts`), an
-audience to a real project (`authority-baseline-v20.test.ts`), a note's status
-to its uploader (`project-context-application-adversarial-v1.test.ts`), a
-meeting link to its creator (`chat-follow-ups-v1.test.ts`), and a tool setting
-to a project lead (`person-project-mapping-v1.test.ts`).
+invariant page names only the file of the first, a decision to its staged
+proposal (`approval-core-v1.test.ts`), and none of the cases it lists for that
+file is this one. The others tie a release or a list to its reader
+(`person-documents-v1.test.ts`, `project-context-sqlite.test.ts`), an audience
+to a real project (`authority-baseline-v20.test.ts`), a note's status to its
+uploader (`project-context-application-adversarial-v1.test.ts`), a meeting link
+to its creator (`chat-follow-ups-v1.test.ts`), and a tool setting to a project
+lead (`person-project-mapping-v1.test.ts`).
 
-Accepting this record accepts the departures named in this section: the nine
-places, the missing qualification, and the ties whose tests the invariant page
-does not name.
+Accepting this record accepts every departure named in this section: the
+numbered places, the four proofs that only the writing code holds, the gaps at
+start-up, the changes that come close to the second text, the missing
+qualification, and the ties whose tests the invariant page does not name.
 
 ## Migration, rollback, and evidence
 
