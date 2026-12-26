@@ -1,5 +1,5 @@
 import { validateProjectIdV1 } from './project-context-v1.js';
-import { asEnumerableRecord, assertExactKeys, assertTimestamp, utf8ByteLength, fail } from './validation.js';
+import { asEnumerableRecord, assertExactKeys, assertTimestamp, isCalendarDay, utf8ByteLength, fail } from './validation.js';
 import { PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_REQUEST_MAX_BYTES_V1, type PersonToolHostV1 } from './person-tool-client.js';
 
 export const PERSON_MEETINGS_PATH_V2 = '/v1/person/meetings';
@@ -52,8 +52,13 @@ export interface CaptureTaskStatus {
   readonly items: readonly { readonly id: string; readonly state: 'draft' | 'sent' | 'dismissed' }[];
 }
 export interface SavedMeetingSummary { readonly context_id: string; readonly title: string; readonly summary: string }
+/** Older saved suggestions precede the separate context field. */
+export interface MeetingTask { readonly task: string; readonly context?: string; readonly owner: string; readonly due: string }
+type Recap = Pick<SavedMeetingSummary, 'title' | 'summary'>;
 export type PersonMeetingOperationV2 =
   | { readonly operation: 'capture_status'; readonly context_ids: readonly string[] }
+  | { readonly operation: 'replay_summary'; readonly context_id: string }
+  | { readonly operation: 'replay_tasks'; readonly context_id: string }
   | { readonly operation: 'share_summary'; readonly context_id: string; readonly project_id: string }
   | { readonly operation: 'draft_tasks'; readonly context_id: string }
   | { readonly operation: 'home' }
@@ -79,9 +84,12 @@ export interface PersonMeetingResultsV2 {
   submit: { readonly status: 'queued'; readonly meeting_id: string } | ({ readonly status: 'saved'; readonly meeting_id: string } & SavedMeetingSummary);
   capture_status: { readonly meetings: readonly CaptureTaskStatus[] };
   draft_tasks: CaptureTaskStatus;
+  replay_summary: { readonly original: Recap; readonly regenerated: Recap };
+  replay_tasks: { readonly original: readonly MeetingTask[] | null; readonly regenerated: readonly MeetingTask[] };
   share_summary: { readonly status: 'shared' };
 }
 const fields: Record<PersonMeetingOperationV2['operation'], readonly string[]> = {
+  replay_summary: ['context_id'], replay_tasks: ['context_id'],
   share_summary: ['context_id','project_id'], capture_status: ['context_ids'], draft_tasks: ['context_id'],
   home: [], browse: ['folder_id'], open: ['meeting_id'],
   watch: ['watch', 'folder_id', 'project_id', 'settings_sha256', 'retain'], import: ['meeting_id', 'project_id', 'retain'],
@@ -130,7 +138,7 @@ function validateMeetingOperationFields(row: Record<string, unknown>, operation:
     else { text(item); if (key.endsWith('_sha256')) digest(item); }
   }
   if ('project_id' in row && row.project_id !== null) validateProjectIdV1(row.project_id);
-  const captureOnly = ['capture_status', 'draft_tasks', 'share_summary'].includes(operation);
+  const captureOnly = ['capture_status', 'draft_tasks', 'share_summary', 'replay_summary', 'replay_tasks'].includes(operation);
   if (captureOnly && row.tool_id !== 'desktop') fail(label);
   if (operation === 'share_summary' && row.project_id === null) fail(label);
   if (row.tool_id === 'desktop' && !captureOnly && (operation !== 'submit' || row.project_id !== null || utf8ByteLength(JSON.stringify(row)) > CAPTURE_REQUEST_BYTES)) fail('Invalid desktop capture');
@@ -149,7 +157,8 @@ export function validatePersonMeetingResultV2<K extends keyof PersonMeetingResul
   const row = asEnumerableRecord(value, 'Personal meeting response');
   const keys = { home: ['connected','email','workspace','folders','settings_sha256','sources'], browse: ['meetings'], open: ['id','title','notes','summary','truncated'],
     watch: ['status'], import: ['status'], submit: row.status === 'saved' ? ['status','meeting_id','context_id','title','summary'] : ['status','meeting_id'], cancel_import: ['status'],
-    share_summary: ['status'], capture_status: ['meetings'], draft_tasks: ['context_id','extracted','items'] };
+    share_summary: ['status'], capture_status: ['meetings'], draft_tasks: ['context_id','extracted','items'],
+    replay_summary: ['original','regenerated'], replay_tasks: ['original','regenerated'] };
   assertExactKeys(row, keys[operation], 'Personal meeting response');
   const object = (value: unknown, keys: readonly string[], optional: readonly string[] = []) => {
     const item = asEnumerableRecord(value, 'Meeting response item');
@@ -171,6 +180,21 @@ export function validatePersonMeetingResultV2<K extends keyof PersonMeetingResul
   };
   if (operation === 'capture_status') array(row.meetings).forEach(status);
   if (operation === 'draft_tasks') status(row);
+  if (operation === 'replay_summary') {
+    for (const value of [row.original, row.regenerated]) {
+      const recap = object(value, ['title', 'summary']);
+      text(recap.title, 200);
+      if (typeof recap.summary !== 'string' || !recap.summary.trim()) fail(label);
+    }
+  }
+  if (operation === 'replay_tasks') {
+    const plans = row.original === null ? [row.regenerated] : [row.original, row.regenerated];
+    for (const plan of plans) for (const value of array(plan)) {
+      const task = object(value, ['task', 'owner', 'due'], ['context']);
+      text(task.task, ANY);
+      if (typeof task.owner !== 'string' || ('context' in task && typeof task.context !== 'string') || (task.due !== '' && !isCalendarDay(task.due))) fail(label);
+    }
+  }
   if (operation === 'home') {
     if (typeof row.connected !== 'boolean') fail('Invalid meeting connection');
     nullableText(row.email); nullableText(row.workspace); digest(row.settings_sha256);
@@ -203,5 +227,5 @@ export function validatePersonMeetingResultV2<K extends keyof PersonMeetingResul
 export function personMeetingCommandV2<K extends PersonMeetingOperationV2['operation']>(host: PersonToolHostV1, request: PersonMeetingRequestV2 & { readonly operation: K }): Promise<PersonMeetingResultsV2[K]> {
   // Desktop capture carries both timestamped audio tracks in one authenticated request.
   return host.withToolSession(session => session.transport.json({ path: PERSON_MEETINGS_PATH_V2, body: validatePersonMeetingRequestV2(request), validate_request: validatePersonMeetingRequestV2,
-    validate_response: value => validatePersonMeetingResultV2(request.operation, value), maximum_request_bytes: request.tool_id === 'desktop' ? CAPTURE_REQUEST_BYTES : PERSON_TOOL_REQUEST_MAX_BYTES_V1, maximum_response_bytes: PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, timeout_ms: request.tool_id === 'desktop' && (request.operation === 'submit' || request.operation === 'draft_tasks') ? CAPTURE_MODEL_TIMEOUT_MS : 75_000 }));
+    validate_response: value => validatePersonMeetingResultV2(request.operation, value), maximum_request_bytes: request.tool_id === 'desktop' ? CAPTURE_REQUEST_BYTES : PERSON_TOOL_REQUEST_MAX_BYTES_V1, maximum_response_bytes: PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, timeout_ms: request.tool_id === 'desktop' && ['submit', 'draft_tasks', 'replay_summary', 'replay_tasks'].includes(request.operation) ? CAPTURE_MODEL_TIMEOUT_MS : 75_000 }));
 }

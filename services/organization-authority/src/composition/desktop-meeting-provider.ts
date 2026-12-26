@@ -19,7 +19,7 @@ function readCursor(cursor: string): { manual: string[] } {
   return { manual: ids };
 }
 
-export function openDesktopMeetingProvider(directory: string, coordinates: { authority_id: string; organization_id: string; state_lineage_id: string }, resources: Pick<PersonHttpRuntimeResourcesV1, 'database' | 'meeting_generation'>) {
+export function openDesktopMeetingProvider(directory: string, coordinates: { authority_id: string; organization_id: string; state_lineage_id: string }, resources: Pick<PersonHttpRuntimeResourcesV1, 'database' | 'meeting_generation'> & { readonly stagingReplay?: boolean }) {
   const { database: db, close } = openPersonProviderDatabaseV1(join(directory, 'desktop-meetings.sqlite'), {
     bind(database) {
       const { authority_id, organization_id, state_lineage_id } = coordinates;
@@ -28,7 +28,7 @@ export function openDesktopMeetingProvider(directory: string, coordinates: { aut
     },
   });
   function unavailable(): never { throw new AuthorityOperationError('not_found', 'Desktop meeting operation unavailable'); }
-  const notes = createDesktopMeetingNotes(db, resources.database, resources.meeting_generation);
+  const notes = createDesktopMeetingNotes(db, resources.database, resources.meeting_generation, resources.stagingReplay === true);
   const provider: PersonMeetingProviderV1 = {
     capture: notes.capture,
     id: 'desktop', listed: false, member_submission: true, custodian_assurance: 'authenticated_person_submission', normalizer_version: normalizer,

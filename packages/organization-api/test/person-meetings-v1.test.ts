@@ -5,6 +5,18 @@ const projectA = 'prj_00000000-0000-4000-8000-000000000001';
 const digest = `sha256:${'b'.repeat(64)}`;
 
 describe('person meetings v2', () => {
+  it('accepts staging replay requests only for a desktop capture and validates the returned suggestions', () => {
+    const request = { schema_version: 2, tool_id: 'desktop', context_id: 'ctx_' + 'a'.repeat(64) };
+    for (const operation of ['replay_summary', 'replay_tasks']) {
+      expect(validatePersonMeetingRequestV2({ ...request, operation }).operation).toBe(operation);
+      expect(() => validatePersonMeetingRequestV2({ ...request, operation, tool_id: 'synthetic' })).toThrow();
+    }
+    const summary = { title: 'Lab', summary: 'The lab chose a dataset.' };
+    expect(validatePersonMeetingResultV2('replay_summary', { original: summary, regenerated: summary }).original).toEqual(summary);
+    const task = { task: 'Label the data', owner: '', due: '' };
+    expect(validatePersonMeetingResultV2('replay_tasks', { original: [task], regenerated: [] }).original).toEqual([task]);
+    expect(() => validatePersonMeetingResultV2('replay_tasks', { original: null, regenerated: [{ ...task, turns: [] }] })).toThrow();
+  });
   it.each([{ operation: 'capture_brief' }, { operation: 'capture_transcript', offset: 0 }])(
     'rejects the retired desktop operation $operation', operation => {
       expect(() => validatePersonMeetingRequestV2({ ...operation, schema_version: 2, tool_id: 'desktop', context_id: 'ctx_' + 'a'.repeat(64) })).toThrow();
