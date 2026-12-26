@@ -93,28 +93,36 @@ Authority recovery infrastructure
 `Select CI jobs` runs [`tools/ci-select-jobs.mjs`](../../tools/ci-select-jobs.mjs)
 and publishes which jobs the run needs:
 
-- A pull request into `main` always runs `check`, the Authority container, and
-  the recovery infrastructure. It skips the desktop matrix or the macOS
-  Person-client package only when its tested merge commit leaves that job's
-  traced inputs identical to `main` and the latest `CI required checks` on
-  that `main` commit passed on its tree. The plan waits up to 150 seconds for
-  a `main` run still in progress. Pull-request skips are therefore anchored to
-  a green `main` base: after a red `main`, every later pull request runs every
-  job until a fix lands.
+- Every pull request runs `check`, the Authority container, and the recovery
+  infrastructure. CI skips the desktop matrix or the macOS Person-client
+  package only if the tested merge leaves that job's inputs unchanged and
+  `CI required checks` passed on the exact tree of the merge's first parent.
+- For a pull request into `main`, CI waits up to 150 seconds for a pending
+  check on that parent. For a pull request stacked on another branch, both
+  branches must belong to this repository and the base commit in the event
+  must match the first parent. If the parent is still waiting for a check,
+  the stacked pull request runs all jobs immediately.
 - A push to `main` is a verified light run when its tree is byte-identical to
   the head of the merged pull request and the head's latest
   `CI required checks` from app `15368` succeeded on that same tree. It runs
   only `Documentation history` (the history-dependent `check:docs`) and the
   Authority container, which binds this exact SHA and run ID into the image.
-- Every other run selects every job: a stacked pull request, a manual
-  dispatch, a push without a single verified pull request (including a bypass),
-  or any lookup failure.
+- A manual run, a push without a single verified pull request, or a failed
+  lookup selects every job.
 
 Every successful `CI required checks` run records the tree its jobs checked
 out as a `CI tested tree` notice annotation, and the plan trusts a green
-result only for that tree. A pull-request run tests a merge with its base, so
-a stacked pull request's green run against another branch never vouches for
-its head's own tree.
+result only for that tree. A green parent pull request cannot justify a skip
+if its tested merge tree differs from the tree at the parent branch tip.
+
+The [merge planner](../../tools/verification-plan.mjs) runs with Node and Git.
+Another runner can call `planTestedMerge` with `gitIn(checkout)` as `git`, the
+checked-out merge SHA as `sha`, the expected `head` and `expectedBase` commit
+IDs, and a trusted `verifyBase(commit, tree)` callback. Return `"passed"` only
+for an independently verified success on that commit and tree. Never take
+this result from the pull request. Without proof the planner selects every
+job. A runner must also build the Authority container on every run. GitHub
+still owns check lookup, retry permissions, and the required status.
 
 The aggregate uses `if: always()` and succeeds only when the plan succeeded,
 every selected job's result equals `success`, and every deselected job's
@@ -130,6 +138,16 @@ desktop runs come from one `desktop-app` matrix. Both matrices use
 dependency succeeds. Requiring the individual
 implementation checks separately would duplicate the committed topology in
 GitHub settings and make safe CI evolution brittle.
+
+If GitHub cannot assign a hosted Mac on the first attempt, CI can request one
+rerun of the failed jobs. The retry workflow runs on the default branch. It
+checks the current pull request, its head and base, and the failed run. It only
+retries cancelled Mac jobs with no steps and GitHub's runner acquisition error.
+The aggregate must be the only failed job. Reruns use a separate concurrency
+group so a late retry cannot cancel checks for a newer commit.
+A failed test, a new revision, or missing evidence leaves the decision to the
+reviewer. If the retry also fails, inspect the annotations before you rerun
+anything.
 
 The aggregate proves the current repository checks. Mandatory independent
 review and Code Owner approval protect the workflow, release tools, build
