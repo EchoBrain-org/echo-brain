@@ -13,7 +13,7 @@ import type { AppStatus, Expect, HostMethodName, HostReply, Result } from '../..
 const failed = (printed: Record<string, unknown>): CliRun =>
   ({ exit: 1, stdout: '', stderr: `${JSON.stringify({ ok: false, action: 'session-refresh', ...printed })}\n`, overflow: false });
 
-const WEEKLY = failed({ error: 'Person session requires authentication again', code: 'reauthentication_required' });
+const AT_LIMIT = failed({ error: 'Person session requires authentication again', code: 'reauthentication_required' });
 const REFUSED = failed({ error: 'Person session refresh was refused; sign in again', code: 'sign_in_required' });
 /** Never left the machine: the client put the session back. */
 const OFFLINE = failed({ error: 'Person Authority request failed', code: 'transport_failed', status: 0 });
@@ -23,16 +23,16 @@ const AMBIGUOUS = failed({ error: 'Person Authority request failed', code: 'unav
 const ELSEWHERE = failed({ error: 'Person session refresh is already claimed; sign in again if it was interrupted' });
 
 describe('a refresh the host ran before a call', () => {
-  it('names the weekly sign-in and a refused refresh, and nothing else', () => {
-    expect(sessionEnded(WEEKLY)).toBe('reauthentication_required');
+  it('names a session at its limit and a refused refresh, and nothing else', () => {
+    expect(sessionEnded(AT_LIMIT)).toBe('reauthentication_required');
     expect(sessionEnded(REFUSED)).toBe('sign_in_required');
     for (const run of [OFFLINE, AMBIGUOUS, ELSEWHERE]) expect(sessionEnded(run)).toBeNull();
     expect(sessionEnded({ exit: 0, stdout: '{"ok":true}\n', stderr: '', overflow: false })).toBeNull();
-    expect(sessionEnded({ ...WEEKLY, overflow: true })).toBeNull();
+    expect(sessionEnded({ ...AT_LIMIT, overflow: true })).toBeNull();
   });
 
   it('stops the call when it ended the session, though the client now reads as signed out and no longer due', () => {
-    expect(refreshStops(WEEKLY, false)).toBe(true);
+    expect(refreshStops(AT_LIMIT, false)).toBe(true);
     expect(refreshStops(REFUSED, false)).toBe(true);
   });
 

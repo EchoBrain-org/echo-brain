@@ -14,6 +14,7 @@ describe('the renderer\'s words for a failure', () => {
       'timed_out', 'stalled', 'research_failed', 'no_access', 'forbidden', 'identity_not_bound', 'invalid_file', 'document_extraction_failed',
       'document_completion_failed', 'source_admission_failed', 'invalid_retained_text', 'update_changed',
     ]) expect(message({ code, retryable: false }), code).not.toBe('Something went wrong. Try again.');
+    expect(message({ code: 'reauthentication_required', retryable: false })).toBe('Sign in again: ECHO asks you to sign in from time to time.');
     expect(message({ code: 'request_too_large', retryable: false })).toBe('That is more than ECHO can send in one request. Shorten it and try again.');
     expect(message({ code: 'never_heard_of', retryable: false })).toBe('Something went wrong. Try again.');
   });

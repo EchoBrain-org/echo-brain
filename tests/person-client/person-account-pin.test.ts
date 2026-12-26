@@ -57,10 +57,10 @@ describe('a run pinned to an account', () => {
   it('names why a refresh ended the session, never that the account changed', async () => {
     const home = sessionHome();
     const store = new PersonSessionStore(home);
-    // The weekly sign-in has passed: the refresh this run needs ends the session before anything is sent.
-    const later = () => '2026-11-08T10:00:00.000Z';
+    // The session has reached its limit: the refresh this run needs ends it before anything is sent.
+    const limit = store.read().session.hard_reauthentication_at;
     const fetch = vi.fn<typeof globalThis.fetch>();
-    expect((await runCli(['changes', ...pin()], { home_directory: home, now: later, fetch })).code).toBe(1);
+    expect((await runCli(['changes', ...pin()], { home_directory: home, now: () => limit, fetch })).code).toBe(1);
     expect(store.readEnded()).toMatchObject({ reason: 'reauthentication_required' });
     // Every pinned run after it says so too.
     expect(await run(home, ['changes', ...pin()], fetch)).toMatchObject({ code: 1, failure: { code: 'reauthentication_required', sent: false } });

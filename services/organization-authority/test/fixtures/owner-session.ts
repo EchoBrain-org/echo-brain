@@ -36,11 +36,12 @@ type OidcFailure = 'retryable_before_redemption' | 'terminal_failure';
 
 /**
  * An OIDC provider that verifies `email()` for the last begun login; `state()` is that login's state. `subject` and
- * `claims` replace the token's subject and add to or override its claims; `begun` names the login the next redemption
- * answers, and `fail` makes every redemption fail before redeeming, or terminally, until it is cleared.
+ * `claims` replace the token's subject and add to or override its claims; `issued_at` is when the person signed in
+ * there, in seconds, and now without it; `begun` names the login the next redemption answers, and `fail` makes every
+ * redemption fail before redeeming, or terminally, until it is cleared.
  */
 export function syntheticOidcProvider(oidc: { readonly issuer: string; readonly client_id: string }, email: () => string,
-  options: { readonly subject?: () => string; readonly claims?: () => Readonly<Record<string, unknown>> } = {}) {
+  options: { readonly subject?: () => string; readonly claims?: () => Readonly<Record<string, unknown>>; readonly issued_at?: () => number } = {}) {
   let attempt: BegunPersonOidcLogin | undefined;
   let failure: OidcFailure | undefined;
   return {
@@ -54,7 +55,7 @@ export function syntheticOidcProvider(oidc: { readonly issuer: string; readonly 
       if (attempt === undefined) throw new Error('OIDC begin was not called');
       return { kind: 'verified' as const, token: {
         issuer: oidc.issuer, subject: options.subject?.() ?? `fixture-${email()}`, audience: oidc.client_id, nonce: attempt.nonce,
-        issued_at: Math.floor(Date.now() / 1000), claims: { email: email(), email_verified: true, ...options.claims?.() },
+        issued_at: options.issued_at?.() ?? Math.floor(Date.now() / 1000), claims: { email: email(), email_verified: true, ...options.claims?.() },
       } };
     },
     state: () => attempt?.state ?? '',

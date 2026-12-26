@@ -165,10 +165,10 @@ takes the last one.
     redemption claim id and said it creates no schema field. The attempt still
     ends after ten minutes.
 18. The database no longer repeats the four sign-in lifetimes; in code, only
-    `person-session-rules.ts` states them, at the lengths ADR-0002 sets. The
-    trigger on new credentials now holds only that a credential belongs to a
-    live session and does not outlive it, and that a refresh credential ends
-    with it.
+    `person-session-rules.ts` states them, at the lengths ADR-0002 and
+    [ADR-0062](ADR-0062-sign-in-again-after-a-year.md) set. The trigger on new
+    credentials now holds only that a credential belongs to a live session and
+    does not outlive it, and that a refresh credential ends with it.
 19. An impact check has no lease; start-up queues again every check left
     running and counts no attempt for it.
     [ADR-0055](ADR-0055-a-limit-needs-a-reason.md) says the lease renews on

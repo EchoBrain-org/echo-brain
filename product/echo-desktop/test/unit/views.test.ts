@@ -103,7 +103,7 @@ describe('view models copy only what the renderer may see', () => {
     expect(home.drafts).toStrictEqual([draft]);
   });
 
-  it('status keeps the account and nothing else, not even when the weekly sign-in is due', () => {
+  it('status keeps the account and nothing else, not even when a new sign-in is due', () => {
     const view = statusView({
       schema_version: 1, kind: 'echo-person-client-status-v1', installed_version: '1', signed_in: true,
       client_build: { source_sha: 'a'.repeat(40), source_kind: 'materialized-commit' },

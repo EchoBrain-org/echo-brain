@@ -79,6 +79,7 @@ separately.
 | [ADR-0059](ADR-0059-a-task-about-a-meeting-is-filed-on-it.md) | A task Ask drafts about a meeting is filed on that meeting, and the model decides which | proposed |
 | [ADR-0060](ADR-0060-private-document-reviews.md) | Review a private document change from a note | proposed |
 | [ADR-0061](ADR-0061-fresh-state-for-authority-v20.md) | Authority V20 accepts only fresh state and drops storage no code reads | proposed |
+| [ADR-0062](ADR-0062-sign-in-again-after-a-year.md) | A person signs in again after a year, not a week | proposed |
 
 The numbers ADR-0003, ADR-0004, ADR-0005, ADR-0028 and ADR-0029 stay reserved.
 None of the five is in force. Their text is in git at `39db068`.
