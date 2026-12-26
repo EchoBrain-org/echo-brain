@@ -324,6 +324,148 @@ takes the last one.
     twice conflicts. The sentence in ADR-0026 that writes "retain only the
     latest command digest for exact retry" is no longer true.
 
+### How the release stands against the rule for deleting proofs
+
+[INV-IDENTITY-005](../invariants/INV-IDENTITY-005-adapter-to-echo-identity-chain.md)
+limits deletions in two texts. The first lets tables, fields, ports and proofs
+go "only after the replacement chain is complete, every surviving row is on the
+new lineage or intentionally discarded, and no negative test loses its
+enforcement point". The second asks for a contract update and new qualification
+when "a tuple member, stage boundary, or inheritance rule" changes, and lets a
+join or field go only when the same tie "is derived from the trusted server
+context and remains covered by these cases". The release does not meet all of
+this. Every place found where it does not is named here.
+
+Neither text names a trigger. This section counts one as a proof. The release
+was built and reviewed in waves 0 to 4 and then closed. A "recorded break" means
+that one of these steps broke the check on purpose and a test failed.
+"Measured" means that the input was run against the release for this section.
+Neither record is in this repository.
+
+**What goes**, counted from the baselines and contracts before and after:
+
+- 36 triggers: four on approval decisions, 17 that moved the authorization
+  revision and two that guarded it, six on V1 notes and note work, one on a
+  follow-up's last check, three on organization-wide reader facts and three on
+  related atoms.
+- Six tables, four named indexes, and 18 columns of tables that stay, with the
+  keys and checks that named them. Three rules on what stays are looser: the
+  four sign-in lengths, the hashes of a cancelled or timed-out Ask, and the
+  values of `owner_match`.
+- Two fields of the signed envelope, seven of the approved snapshot, 12 of a
+  stored meeting, the command digest of a tool setting, and the `verify` port
+  of the record append.
+- 13 wire fields and one header (items 27, 36, 42, 43, 45, 46 and 54).
+
+**The replacement chain and the negative tests.** Fifteen triggers guarded a
+table or column that is itself gone. A second check of the reader's own session
+and grants stands in for the 17 that moved the revision (item 7, recorded
+breaks in wave 0 and at the close). What else those covered, such as a rename
+or a new note, is not checked again. The digests of the whole body and the
+whole snapshot replace the envelope's two hashes and `final_content_sha256`
+(recorded breaks in wave 1).
+Tests that refused only a retired thing, such as a sweep, a V2 note, a list
+cursor, a review policy or the snapshot's label, went with it. The first and
+third conditions are not met in these places:
+
+1. `staged_content_sha256` has no replacement (item 14).
+2. Nothing checks that a decision starts unpublished. The database accepts one
+   inserted with a receipt (measured), and the publisher would skip it. The
+   rule rests on the one INSERT, in `approval-core-v1.ts`, which names no
+   receipt column. A closing review made it write one, and 70 tests failed.
+   `approval-decision-schema.test.ts` lost the case that refused it.
+3. Nothing refuses to store a receipt whose record id lacks the `apr_` prefix,
+   whose projects are text, or whose records share an id (measured). Item 12's
+   "checks each receipt" means only that there is a record and that each
+   receipt names its own. The rest holds by how the publisher builds a receipt,
+   with recorded breaks at the close for the prefix and the shared id, and none
+   for the projects. The same test file lost these three cases.
+4. A supersession that lands inside `decide()`, after it has read the
+   proposal's state, no longer stops the decision (measured). Wave 1's review
+   found no caller that does this. `approval-core-v1.test.ts`, which the
+   invariant names, lost the case "rolls back to stale when a supersession
+   lands inside the decision".
+5. The Ask audit store now checks only whose live release it is given (item
+   20). It accepts an answered row whose `response_sha256` is null or not a
+   digest, and an item named by its title (measured). That rows hold only ids
+   and digests now rests on the callers (recorded breaks in wave 1).
+   `person-agentic-ask-audit.test.ts` lost its refusals of a wrong role, an
+   unknown trigger, outcome or budget, a negative count, more rounds than
+   calls, a repeated receipt, and named citations that are not distinct
+   digests. `person-workspace-evidence-v1.test.ts` lost its refusal of anything
+   but workspace items by their ids.
+6. A document read and a new review version no longer refuse when the
+   document's project links change before they finish (measured). Only the
+   second sign-in check runs at that point. `person-documents-v1.test.ts` and
+   `person-document-history-v1.test.ts` now change a grant or a session
+   instead. The audit digest of a project read no longer covers the revision.
+7. In a running Authority nothing takes over an impact check whose last write
+   failed. It waits for the next start (item 19). The store also accepts a
+   finish from an earlier attempt at the same check (measured), though no code
+   path was found that sends one. `trigger-runs-v1.test.ts` lost its cases of a
+   lost lease.
+8. `owner_match` no longer says whether an account or a name made someone the
+   owner (item 44). The test of the Authority baseline lost its refusal of a
+   ticket's account on a follow-up from a chat.
+9. An Ask progress step of an unknown kind is left out on purpose, where
+   `person-ask-progress-v3.test.ts` used to refuse it (item 38).
+
+Four proofs now hold only in the code that writes. The storage would not stop a
+second writer, and the schema test lost its cases for the first two:
+
+- A decision's staged proposal, snapshot digest and routes (item 12):
+  `approval-core-v1.test.ts`, recorded breaks in wave 1 and at the close.
+- That a receipt names its record: `approval-publisher-v1.test.ts`, the same.
+- The four sign-in lengths (item 18): `person-session-limit-origin.test.ts` and
+  `organization-authority-api-runtime.test.ts`, the same.
+- A record's form and signature before the append commits it (item 15), which
+  its one production builder checks: `record-envelope-v4.test.ts`, recorded
+  breaks in wave 1.
+
+**The rows.** This condition is met only once the reset has run. No row moves to
+the new lineage, and the reset discards them all on purpose. The archive on the
+host and the tool connections in Nango outlive it. Start-up is a weaker second
+guard than items 1 and 10 suggest:
+
+- It refuses an older Authority database or record log (recorded breaks in wave
+  0). The same code refuses older search files, but no test was found that
+  holds this. With that check off, the nine nearest test files passed. The
+  whole suite was not run.
+- It accepts a connection file that carries no binding, and binds it
+  (measured). Jira's file carried none before this release.
+
+**The second text.** As this record reads it, the release changes no tuple
+member, stage boundary or inheritance rule. Three changes come close, and a
+stricter reading could count them:
+
+- A proposal's ID covers the meeting's revision string. When two participants
+  of a Granola meeting share a name, that string no longer also hashes their
+  ids (item 33). It still hashes the participants as Granola reports them. The
+  normalizer version, which the admission digest covers, stayed `2.4.0`.
+- The last check of a project or document read still compares the same reader,
+  as the page asks, but not the rest of the organization's projects (place 6).
+- The Ask audit store does not insist on a response digest (place 5). The audit
+  of record reads is unchanged.
+
+No qualification matrix or report was made for this release, and the tests and
+breaks named here are not one. The invariant page was not changed for any of
+the three. Two cuts that would replace a rule on that page were left out: the
+signed append receipt, and the processor fixed when a source is first used.
+
+Where a removed join or wire field stood for a tie, the Authority still derives
+the tie from its own state, and each test here has a recorded break. The
+invariant page names only the test of the first, a decision to its staged
+proposal (`approval-core-v1.test.ts`). The others tie a release or a list to its
+reader (`person-documents-v1.test.ts`, `project-context-sqlite.test.ts`), an
+audience to a real project (`authority-baseline-v20.test.ts`), a note's status
+to its uploader (`project-context-application-adversarial-v1.test.ts`), a
+meeting link to its creator (`chat-follow-ups-v1.test.ts`), and a tool setting
+to a project lead (`person-project-mapping-v1.test.ts`).
+
+Accepting this record accepts the departures named in this section: the nine
+places, the missing qualification, and the ties whose tests the invariant page
+does not name.
+
 ## Migration, rollback, and evidence
 
 - **Migration:** none. Staging moves by the authorized reset in the
