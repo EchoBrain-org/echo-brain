@@ -21,6 +21,7 @@ export const SANITIZED_GIT_ENV_KEYS = Object.freeze([
   'GIT_GRAFT_FILE',
   'GIT_IMPLICIT_WORK_TREE',
   'GIT_INDEX_FILE',
+  'GIT_INTERNAL_SUPER_PREFIX',
   'GIT_NAMESPACE',
   'GIT_NO_REPLACE_OBJECTS',
   'GIT_OBJECT_DIRECTORY',
@@ -96,21 +97,13 @@ export function verifyWorktreeRoot(
   return assertWorktreeBound(directory, result.stdout, { exactRoot, fail });
 }
 
-export function worktreeGit(
-  directory,
-  args,
-  {
-    encoding = 'utf8',
-    env = process.env,
-    maxBuffer,
-    stdio = ['ignore', 'pipe', 'pipe'],
-  } = {},
-) {
+/** @returns {Buffer} */
+export function worktreeGit(directory, args, { env = process.env, maxBuffer, timeout } = {}) {
   return execFileSync('git', ['-C', directory, ...args], {
     cwd: directory,
-    encoding,
     env: sanitizedGitEnv(env),
     ...(maxBuffer === undefined ? {} : { maxBuffer }),
-    stdio,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout,
   });
 }

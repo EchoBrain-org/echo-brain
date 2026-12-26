@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyWorktreeRoot, worktreeGit } from '../../../tools/lib/git-env.mjs';
 
 const LINUX = 'product/echo-desktop/linux/';
 const APP = './opt/ECHO';
@@ -168,8 +169,9 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   try {
     if (args.length !== 1) fail('usage: node scripts/check-deb.mjs PACKAGE.deb');
     const repository = resolve(import.meta.dirname, '../../..');
-    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
-    checkDesktopDeb(readFileSync(args[0]), source => execFileSync('git', ['show', `${head}:${source}`], { cwd: repository, maxBuffer: 1024 * 1024 }));
+    verifyWorktreeRoot(repository, { exactRoot: true });
+    const head = worktreeGit(repository, ['rev-parse', 'HEAD']).toString('utf8').trim();
+    checkDesktopDeb(readFileSync(args[0]), source => worktreeGit(repository, ['show', `${head}:${source}`], { maxBuffer: 1024 * 1024 }));
     process.stdout.write(`${JSON.stringify({ status: 'checked', source_sha: head })}\n`);
   } catch (error) {
     process.stderr.write(`ECHO deb check failed: ${error.message}\n`);
