@@ -110,6 +110,21 @@ class OpenRouterStreamAssemblerV1 {
   }
 }
 
+function assertOpenRouterChatCompletionsControlsV1(url: string, init: RequestInit): void {
+  if ((init.method ?? 'GET').toUpperCase() !== 'POST') return;
+  let pathname: string;
+  try { pathname = new URL(url).pathname.replace(/\/+$/u, ''); } catch { return; }
+  if (!pathname.endsWith('/chat/completions')) return;
+  let parsed: Record<string, unknown> | undefined;
+  if (typeof init.body === 'string') {
+    try { parsed = record(JSON.parse(init.body) as unknown); } catch { parsed = undefined; }
+  }
+  const provider = record(parsed?.['provider']);
+  if (provider?.['data_collection'] !== 'deny' || provider?.['require_parameters'] !== true) {
+    throw new Error('OpenRouter /chat/completions requests must set provider.data_collection="deny" and provider.require_parameters=true');
+  }
+}
+
 export async function callOpenRouterV1(input: {
   readonly fetch: typeof fetch;
   readonly url: string;
@@ -120,6 +135,7 @@ export async function callOpenRouterV1(input: {
   readonly max_output_tokens: number;
   readonly on_progress?: () => void;
 }): Promise<{ readonly response: Response; readonly reply: OpenRouterReplyV1 }> {
+  assertOpenRouterChatCompletionsControlsV1(input.url, input.init);
   // No output token decodes to more than 4 KiB, and 256 more such allowances hold the framing kept beside the output.
   const capacity = (Math.max(0, input.max_output_tokens) + 256) * 4096;
   // Held before it is decoded: a JSON escape takes up to six wire bytes per decoded byte (`\u0041` for `A`).
