@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,7 +11,7 @@ import { codeChecks } from "../lib/checks.mjs";
 import { discoverMeetings } from "../lib/bindings.mjs";
 import { rejectedAtIngress, savedResult, startRequest } from "../lib/requests.mjs";
 import { aggregate, markdownReport, runScores } from "../lib/report.mjs";
-import { JUDGE_SYSTEM, judgeInput, parseJudge } from "../lib/judge.mjs";
+import { JUDGE_SYSTEM, createOpenRouterJudge, judgeInput, parseJudge } from "../lib/judge.mjs";
 import { CALIBRATION_SAMPLE_RUNS, agreement, blindSheet, calibrationSheet, calibrationStatus, judgeChecks, scoreCalibration } from "../lib/calibration.mjs";
 import { privateDirectory, readJson, savedRunFiles, writePrivateJson } from "../lib/private-files.mjs";
 
@@ -475,6 +475,24 @@ test("reports weigh cases equally and keep unknowns unknown", () => {
   const unread = ticket("THERM-46", { id: "E9", read: false });
   const unreadCitation = codeChecks(testCase, completedRun(testCase, [unread], { writer_evidence: ["E9"], response: { outcome: "answered", parts: [{ statements: [{}] }], citations: [{ citation: unread.citation }] } }), dataset);
   assert.equal(runScores({ checks: unreadCitation, judge: judged }).complete_and_supported, false);
+});
+
+test("the OpenRouter judge denies provider data collection and requires parameter support", async () => {
+  const dir = privateDirectory(mkdtempSync(join(tmpdir(), "research-loop-judge-")));
+  const key = join(dir, "openrouter.key");
+  writeFileSync(key, "offline-fixture-openrouter-key-0001", { mode: 0o600 });
+  chmodSync(key, 0o600);
+  let sent;
+  const judge = await createOpenRouterJudge({
+    credential_file: key,
+    model: "anthropic/claude-sonnet-5.5",
+    fetch: async (_url, init) => {
+      sent = JSON.parse(init.body);
+      return new Response(JSON.stringify({ choices: [{ message: { content: "{\"ok\":true}" } }] }), { status: 200 });
+    },
+  });
+  assert.deepEqual(await judge({ case: { id: "fixture" } }), { ok: true });
+  assert.deepEqual(sent.provider, { require_parameters: true, data_collection: "deny" });
 });
 
 test("judge replies must cover every part and need, and one run cannot calibrate a judge", () => {
