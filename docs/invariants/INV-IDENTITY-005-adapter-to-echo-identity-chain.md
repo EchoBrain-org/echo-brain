@@ -167,9 +167,13 @@ proposal's ID, or a reviewer's principal and membership. A stage boundary says
 what fetching, deciding, publishing, rebuilding search, reading and each step of
 a read must check, and what they must not need. An inheritance rule says what a
 new or changed membership, source, processor or meeting revision does not take
-over, such as an earlier proposal, decision, record or Slack link. "These cases"
-are the tests named in this section, and the twelve cases that an end-to-end
-suite was to cover are in this page's history at `4e23da4`.
+over, such as an earlier proposal, decision, record or Slack link. A semantic
+edge is one tie that this page requires between two things, such as an identity
+link to one exact membership, or one arrow of the record read. The trusted
+server context is what the Authority resolves or takes from its own state, never
+a value from a request. "These cases" are the tests named in this section, and
+the twelve cases that an end-to-end suite was to cover are in this page's
+history at `4e23da4`.
 
 ## Decision and migration status
 
