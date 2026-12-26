@@ -20,6 +20,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { readValidatedPersonClientReleaseArtifact, sha256File } from './release-artifact-validation.mjs';
 import { canonicalJson, verifyUpdateBootstrap } from './verify-person-onboarding-kit.mjs';
+import { sanitizedGitEnv, verifyWorktreeRoot } from '../../tools/lib/git-env.mjs';
 
 const releaseDirectory = resolve(import.meta.dirname);
 const repository = resolve(releaseDirectory, '..', '..');
@@ -86,6 +87,7 @@ function run(command, args, description, cwd = repository) {
   const result = spawnSync(command, args, {
     cwd,
     encoding: 'utf8',
+    env: sanitizedGitEnv(),
     maxBuffer: 32 * 1024 * 1024,
   });
   if (result.status !== 0) {
@@ -162,11 +164,12 @@ function updateBootstrap(path) {
 }
 
 function committedSource(release, paths, description) {
-  const head = run('git', ['rev-parse', 'HEAD'], 'source identity is unavailable').trim();
-  const dirty = run('git', ['status', '--porcelain=v1', '--untracked-files=all'], 'source status is unavailable');
+  verifyWorktreeRoot(repository, { exactRoot: true, fail });
+  const head = run('git', ['-C', repository, 'rev-parse', 'HEAD'], 'source identity is unavailable').trim();
+  const dirty = run('git', ['-C', repository, 'status', '--porcelain=v1', '--untracked-files=all'], 'source status is unavailable');
   if (dirty || head !== release.source_sha) fail(`${description} requires clean committed source matching the release`);
   return Object.fromEntries(paths.map(path => {
-    const bytes = Buffer.from(run('git', ['show', `${head}:${path}`], 'committed setup source is unavailable'));
+    const bytes = Buffer.from(run('git', ['-C', repository, 'show', `${head}:${path}`], 'committed setup source is unavailable'));
     if (!bytes.equals(readFileSync(join(repository, path)))) fail('setup source does not match its committed source');
     return [path, bytes];
   }));
