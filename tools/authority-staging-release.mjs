@@ -9,6 +9,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalJson, readCleanV1Release, validateCleanV1Release } from './clean-v1-release.mjs';
 import { readRuntimeProfile, validateRuntimeProfile } from './clean-v1-runtime-profile.mjs';
+import { verifyWorktreeRoot, worktreeGit } from './lib/git-env.mjs';
 import { privateDirectory, privateFile as boundedPrivateFile, runAwsCliOnce, sha256 as digest, withReceiptLock, writePrivateFile } from './lib/operator-io.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,8 +45,10 @@ function releaseAction(action) {
 }
 
 function git(args) {
-  try { return execFileSync('git', ['-C', REPO, ...args], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 2 * 1024 * 1024 }); }
-  catch { fail('reviewed_source_unavailable'); }
+  try {
+    verifyWorktreeRoot(REPO, { exactRoot: true });
+    return worktreeGit(REPO, args, { maxBuffer: 2 * 1024 * 1024 });
+  } catch { fail('reviewed_source_unavailable'); }
 }
 
 function sourceFile(commit, path) {

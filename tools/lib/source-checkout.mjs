@@ -3,6 +3,8 @@
 // refusal keeps that tool's error prefix and wording.
 import { execFileSync } from "node:child_process";
 import { lstatSync } from "node:fs";
+import process from "node:process";
+import { sanitizedGitEnv, verifyWorktreeRoot } from "./git-env.mjs";
 
 const SOURCE_SHA = /^[0-9a-f]{40}$/;
 
@@ -13,6 +15,7 @@ export function sourceCheckout(fail) {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
         ...options,
+        env: sanitizedGitEnv(options.env ?? process.env),
       });
     } catch {
       fail(`${file} did not complete successfully`);
@@ -45,6 +48,7 @@ export function sourceCheckout(fail) {
 
   function checkedCommit(sourceRoot) {
     regularDirectory(sourceRoot, "source root");
+    verifyWorktreeRoot(sourceRoot, { exactRoot: true, fail });
     const status = run("git", [
       "-C",
       sourceRoot,

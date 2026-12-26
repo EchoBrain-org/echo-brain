@@ -6,8 +6,8 @@ title: Packaging command builds a different worktree than the claimed source
 component_ids:
   - CMP-OPERATIONS-RELEASE
 created_at: 2026-08-13
-reviewed_at: 2026-12-25
-reviewed_ref: 4e23da4a08ffb149fbeab9ff9e4028a8f9fdbe4e
+reviewed_at: 2026-12-26
+reviewed_ref: d5dd5c42d37b57ccccfb9b8d9c2ca77a6ec1e2da
 origin: live
 evidence_status: observed-live
 status: mitigating
@@ -20,7 +20,9 @@ evidence_ids:
   - EVID-JOB-AB-LEDGER-001
 implementation_refs:
   - commit:70062802fc938441151af0e9bf4dfbc09fbb1eda
-regression_test_refs: []
+  - commit:d5dd5c42d37b57ccccfb9b8d9c2ca77a6ec1e2da
+regression_test_refs:
+  - tests/architecture/packaging-git-env.test.ts@d5dd5c42d37b57ccccfb9b8d9c2ca77a6ec1e2da
 ---
 
 # FP-RELEASE-001: Packaging command builds a different worktree than the claimed source
@@ -56,4 +58,6 @@ embedded SHA before install or publication. The live artifact was safely
 rebuilt. The packaging tools now run in their own repository and refuse a source
 that does not match
 ([INV-RELEASE-001](../invariants/INV-RELEASE-001-worktree-bound-artifact.md)).
-Nothing yet clears an inherited Git environment, and no test covers one.
+The regression test sets `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` to
+point at another checkout. It verifies that the packaging tools still read
+the intended source.

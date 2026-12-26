@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { canonicalJson, readCleanV1Release } from './clean-v1-release.mjs';
+import { sanitizedGitEnv, verifyWorktreeRoot } from './lib/git-env.mjs';
 import { parseUpdateConfig, parseUpdateManifest, updateDigest, verifyUpdateEnvelope, UPDATE_ARTIFACT_LIMIT, UPDATE_METADATA_LIMIT } from '../src/product/person-client/dist/client-update-contract.js';
 import { extractClientUpdateKit, validateClientUpdateRelease } from '../src/product/person-client/dist/client-update-kit.js';
 import { checkDesktopDeb } from '../product/echo-desktop/scripts/check-deb.mjs';
@@ -97,7 +98,8 @@ function validateKit(archive, target, manifest, release, config, directory) {
   } finally { rmSync(temporary, { recursive: true, force: true }); }
 }
 function committed(release, source) {
-  return execFileSync('git', ['show', `${release.source_sha}:${source}`], { cwd: REPO, maxBuffer: 1024 * 1024 });
+  verifyWorktreeRoot(REPO, { exactRoot: true, fail });
+  return execFileSync('git', ['-C', REPO, 'show', `${release.source_sha}:${source}`], { cwd: REPO, env: sanitizedGitEnv(), maxBuffer: 1024 * 1024 });
 }
 
 // Desktop artifacts (ADR-0035 "Desktop release identity"). The ZIP is read
