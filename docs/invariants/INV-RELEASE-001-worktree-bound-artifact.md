@@ -6,11 +6,11 @@ title: Artifact identity is bound to the exact source worktree
 component_ids:
   - CMP-OPERATIONS-RELEASE
 created_at: 2026-08-13
-reviewed_at: 2026-12-25
-reviewed_ref: 4e23da4a08ffb149fbeab9ff9e4028a8f9fdbe4e
+reviewed_at: 2026-12-26
+reviewed_ref: d5dd5c42d37b57ccccfb9b8d9c2ca77a6ec1e2da
 normative: MUST
 enforcement_status: partial
-enforcement_scope: Person client, desktop and Authority image packaging; an inherited Git environment is unguarded
+enforcement_scope: Person client, desktop and Authority packaging, staging release checks and client updates
 failure_pattern_ids:
   - FP-RELEASE-001
 ---
@@ -41,5 +41,12 @@ the release record. `tools/build-authority-image.mjs` checks the image label
 against `HEAD`. For a release, `product/echo-desktop/scripts/package.mjs`
 requires `HEAD` to be the release's `source_sha`.
 
-One gap is open. No tool clears `GIT_DIR` or `GIT_WORK_TREE`, so an inherited
-value can make Git answer for another repository. No test covers that case.
+The packaging and release checks use `tools/lib/git-env.mjs` to discard
+inherited Git settings that can select another repository, worktree or index.
+They check the worktree root before reading the commit. The runtime profile
+can use a tracked subdirectory of that worktree.
+
+`tests/architecture/packaging-git-env.test.ts` points Git at a second
+repository. It checks that the build records the intended commit, that a
+clean second repository cannot hide local edits and that the Linux package
+checker compares files with the intended commit.
