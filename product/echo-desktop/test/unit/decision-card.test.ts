@@ -64,7 +64,8 @@ describe('the decision card', () => {
     expect(rows.map(row => byTestId(elements(row).find(node => node.props.class === 'card-row-body')!, 'route-chip').length)).toEqual([1, 1, 1]);
     expect(text(byTestId(tree, 'route-all')[0])).toBe('THERM');
     expect(locks(tree, 'route-all-lock')).toEqual([[false, false]]);
-    expect(text(byTestId(tree, 'route-summary')[0])).toBe('3 to THERM');
+    expect(text(byTestId(tree, 'route-summary')[0])).toBe('Members of THERM can read 3 items.');
+    expect(text(byTestId(tree, 'decision-approve')[0])).toBe('Approve and share');
     expect(byTestId(tree, 'decision-approve')[0]!.props.disabled).toBe(false);
     expect(text(tree)).not.toMatch(/transcript|Seen by/i);
     expect(text(tree)).toContain('Why · 1 reason from the meeting');
@@ -91,7 +92,8 @@ describe('the decision card', () => {
     expect(text(byTestId(tree, 'route-all')[0])).toBe('Mixed');
     const all = byTestId(tree, 'route-all-lock')[0]!;
     expect([all.props['aria-pressed'], text(all), all.props['aria-label']]).toEqual(['mixed', '1 of 2', 'Only me: all items: 1 of 2']);
-    expect(text(byTestId(tree, 'route-summary')[0])).toBe('1 to THERM +1 · 1 to No project, only me · 1 not kept');
+    expect(text(byTestId(tree, 'route-summary')[0])).toBe('Members of THERM or ECHO can read 1 item. Only you can read 1 item. 1 not kept.');
+    expect(text(byTestId(tree, 'decision-approve')[0])).toBe('Approve and share 1 of 2');
     const owner = elements(tree).find(node => node.props['aria-label'] === 'Owner for: Send the revised quote')!;
     expect(owner.props.disabled).toBe(true);
     const { destinationLabel } = await import('../../src/renderer/screens/decision.js');
@@ -107,14 +109,15 @@ describe('the decision card', () => {
     expect(readers(tree)).toEqual(['Only you can read it, filed in the project', 'Project members can read it', 'Only you can read it, filed in these projects']);
     expect(text(byTestId(tree, 'route-all')[0])).toBe('Mixed');
     expect(text(byTestId(tree, 'route-all-lock')[0])).toBe('2 of 3');
-    expect(text(byTestId(tree, 'route-summary')[0])).toBe('1 to THERM, only me · 1 to THERM · 1 to THERM +1, only me');
+    expect(text(byTestId(tree, 'route-summary')[0])).toBe('Only you can read 1 item in THERM. Members of THERM can read 1 item. Only you can read 1 item in THERM and ECHO.');
     const one = await page(decision({ routes: { 'dec-1': mine(THERM), 'dec-2': to(THERM), 'act-1': to(THERM) } }));
     expect([text(byTestId(one, 'route-all')[0]), ...locks(one, 'route-all-lock')]).toEqual(['THERM', ['mixed', false]]);
     expect(text(byTestId(one, 'route-all-lock')[0])).toBe('1 of 3');
     const all = await page(decision({ routes: { 'dec-1': mine(THERM), 'dec-2': mine(THERM), 'act-1': mine(THERM) } }));
     const control = byTestId(all, 'route-all')[0]!;
     expect([text(control), control.props['aria-label'], ...locks(all, 'route-all-lock')]).toEqual(['THERM', 'Where all items go: THERM', [true, false]]);
-    expect(text(byTestId(all, 'route-summary')[0])).toBe('3 to THERM, only me');
+    expect(text(byTestId(all, 'route-summary')[0])).toBe('Only you can read 3 items in THERM.');
+    expect(text(byTestId(all, 'decision-approve')[0])).toBe('Approve privately');
     const none = await page(decision({ routes: { 'dec-1': ONLY_ME, 'dec-2': ONLY_ME, 'act-1': null } }));
     expect([text(byTestId(none, 'route-all')[0]), ...locks(none, 'route-all-lock')]).toEqual(['No project', [true, true]]);
   });
@@ -122,11 +125,17 @@ describe('the decision card', () => {
   it('counts the summary by destination, so two that read alike stay apart, and never shows Mixed as not kept', async () => {
     const tree = await page(decision({ routes: { 'dec-1': to(THERM, ECHO), 'dec-2': to(THERM, SUPPLIER), 'act-1': to(THERM, ECHO) } }));
     expect(chips(tree)).toEqual(['THERM +1', 'THERM +1', 'THERM +1']);
-    expect(text(byTestId(tree, 'route-summary')[0])).toBe('2 to THERM +1 · 1 to THERM +1');
+    expect(text(byTestId(tree, 'route-summary')[0])).toBe('Members of THERM or ECHO can read 2 items. Members of THERM or SUPPLIER can read 1 item.');
     const all = byTestId(tree, 'route-all')[0]!;
     expect(text(all)).toBe('Mixed');
     expect(all.props.class).toBe('route-chip');
     expect(byTestId(await page(decision({ routes: { 'dec-1': null, 'dec-2': null, 'act-1': null } })), 'route-all')[0]!.props.class).toBe('route-chip dropped');
+  });
+
+  it('keeps the audience explicit when a project name is unavailable', async () => {
+    const tree = await page(decision({ routes: { 'dec-1': to('inaccessible'), 'dec-2': null, 'act-1': null } }));
+    expect(text(byTestId(tree, 'route-summary')[0])).toBe('Members of an unavailable project can read 1 item. 2 not kept.');
+    expect(text(tree)).not.toContain('inaccessible');
   });
 
   it('says why a decision could not be opened', async () => {
@@ -223,6 +232,7 @@ describe('the decision card', () => {
       items: [{ ...items[0]!, project_ids: [THERM], private: true as const }, { ...items[1]!, project_ids: [THERM] }, { ...items[2]!, owner: null, owner_editable: false, project_ids: [THERM], private: true as const }] };
     const tree = await page(decision({ open: decided }));
     expect(elements(tree).filter(node => node.props.class === 'impact').map(node => node.props['aria-label'])).toEqual(['Impact · THERM, only me', 'Impact · THERM']);
+    expect(text(byTestId(tree, 'route-summary')[0])).toBe('Only you can read 2 items in THERM. Members of THERM can read 1 item.');
     const final = byTestId(tree, 'route-final');
     expect(final.map(node => [text(node), node.props.title, byTestId(node, 'route-final-lock').length])).toEqual([
       ['THERM', 'THERM, only me', 1], ['THERM', 'THERM', 0], ['THERM', 'THERM, only me', 1]]);

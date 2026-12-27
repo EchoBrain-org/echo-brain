@@ -46,6 +46,13 @@ describe('person-owned review contract', () => {
     expect(() => validatePersonReviewResultV1('review', { status: 'pending', decided_on: 'desktop' })).toThrow();
     expect(() => validatePersonReviewResultV1('review', { status: 'approved', decided_on: 'email' })).toThrow();
   });
+  it('accepts only true when a review result marks an earlier decision', () => {
+    const outcome = { status: 'approved', decided_on: 'desktop', already_decided: true };
+    expect(validatePersonReviewResultV1('review', outcome)).toEqual(outcome);
+    for (const already_decided of [false, null, undefined, 1, 'true']) {
+      expect(() => validatePersonReviewResultV1('review', { ...outcome, already_decided })).toThrow();
+    }
+  });
   it('refuses provider-selected requests before opening a session', () => {
     const withToolSession = vi.fn();
     expect(() => personReviewCommandV1({ withToolSession }, { schema_version: 1, operation: 'reviews', tool_id: 'granola' } as never)).toThrow();

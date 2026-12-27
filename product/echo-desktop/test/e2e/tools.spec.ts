@@ -126,7 +126,7 @@ test('a meeting added through Granola reaches Home as a decision to approve, eac
   await expect(card.getByTestId('route-chip')).toHaveText(['Thermostat redesign', 'Thermostat redesign', 'Thermostat redesign']);
   await expect(card.getByTestId('route-readers')).toHaveText(['Project members can read it', 'Project members can read it', 'Project members can read it']);
   await expect(card.getByTestId('route-all')).toHaveText('Thermostat redesign');
-  await expect(card.getByTestId('route-summary')).toHaveText('3 to Thermostat redesign');
+  await expect(card.getByTestId('route-summary')).toHaveText('Members of Thermostat redesign can read 3 items.');
   await expect(card.getByText(/transcript/i)).toHaveCount(0);
   await expect(card.getByText('Seen by')).toHaveCount(0);
   await routeAll(card, 'No project');

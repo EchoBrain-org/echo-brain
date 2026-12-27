@@ -85,6 +85,7 @@ const fresh = () => ({
   failNextReviews: false,
   listed: true,
   failOpen: false,
+  dropped: [] as string[],
   failNextHome: false,
   failNextLive: false,
   failLiveItems: 0,
@@ -150,7 +151,8 @@ async function authority(method: string, params: { project_id?: string; request?
       const decided = review.status !== 'pending' && review.status !== 'superseded';
       if (params.request?.operation === 'review_open') return fx.failOpen ? unavailable : ok({ review, snapshot_sha256: 'snapshot', participants: [], reasons: [],
         suggested_projects: [], records: review.records,
-        items: reviewItems.map(entry => ({ ...entry, owner_editable: !decided && entry.owner_editable, project_ids: decided ? review.records[0]?.project_ids ?? null : [] })) });
+        items: reviewItems.map(entry => ({ ...entry, owner_editable: !decided && entry.owner_editable,
+          project_ids: decided ? fx.dropped.includes(entry.signal_id) ? null : review.records[0]?.project_ids ?? null : [] })) });
       break;
     }
     case 'runs':
@@ -410,17 +412,48 @@ describe('Home rows', () => {
 });
 
 describe('Home decisions and impact checks', () => {
-  it('says when the meeting was already approved, or rejected, in Slack', async () => {
+  it.each([
+    ['approve', 'approved', 'desktop'],
+    ['reject', 'publishing', 'desktop'],
+    ['approve', 'rejected', 'desktop'],
+    ['approve', 'approved', 'slack'],
+    ['reject', 'rejected', 'slack'],
+  ] as const)('shows the saved decision after %s conflicts with %s on %s', async (action, status, decided_on) => {
     const store = await start();
-    for (const [decision, status] of [['approve', 'approved'], ['reject', 'rejected']] as const) {
-      await store.openDecision(approval);
-      await flush();
-      rpc.mockImplementationOnce(async () => ok({ status, decided_on: 'slack' }));
-      await store.decide(decision);
-      expect(store.getState().toast).toBe(`Already ${status} in Slack`);
-      expect(store.getState().route).toEqual({ page: 'home' });
-    }
+    await store.openDecision(approval);
+    store.setDecisionRoutes({ projects: [project.project_id], private: false });
+    store.setDecisionOwner('act-1', 'New owner');
+    fx.review = { ...fx.review, status, decided_on };
+    rpc.mockImplementationOnce(async () => ok({ status, decided_on, already_decided: true }));
+    await store.decide(action);
+    const state = store.getState();
+    expect(state.route.page).toBe('decision');
+    expect(state.toast).toBeNull();
+    expect(state.decision?.open?.review).toMatchObject({ status, decided_on });
+    const { Decision } = await import('../../src/renderer/screens/decision.js');
+    const card = render(Decision({ state, decision: state.decision! }));
+    expect(text(card)).toContain(`Already ${status === 'rejected' ? 'rejected' : 'approved'}${decided_on === 'slack' ? ' in Slack' : ''}. Your changes were not applied.`);
+    expect(byTestId(card, 'decision-approve')).toHaveLength(0);
+    expect(text(card)).not.toContain('New owner');
+    if (status === 'approved') expect(text(card)).toContain('Only you can read 2 items.');
+    if (status === 'rejected') expect(byTestId(card, 'route-summary')).toHaveLength(0);
   });
+
+  it('keeps a confirmed conflict visible when the saved routes cannot be read', async () => {
+    const store = await start();
+    await store.openDecision(approval);
+    fx.failOpen = true;
+    rpc.mockImplementationOnce(async () => ok({ status: 'approved', decided_on: 'desktop', already_decided: true }));
+    await store.decide('approve');
+    const state = store.getState();
+    expect(state.route.page).toBe('decision');
+    const { Decision } = await import('../../src/renderer/screens/decision.js');
+    const card = render(Decision({ state, decision: state.decision! }));
+    expect(text(card)).toContain('Already approved. Your changes were not applied.');
+    expect(byTestId(card, 'decision-approve')).toHaveLength(0);
+    expect(byTestId(card, 'route-summary')).toHaveLength(0);
+  });
+
   it('covers meeting rows and a private decision when another app is in front', async () => {
     const store = await start();
     cover(store);
@@ -445,12 +478,14 @@ describe('Home decisions and impact checks', () => {
     store.setDecisionRoutes({ projects: [project.project_id], private: false });
     store.setDecisionOwner('act-1', 'Someone else');
     expect(store.getState().decision).toMatchObject({ routes: { 'dec-1': store.ONLY_ME, 'act-1': null }, owners: { 'act-1': 'Rafael Moreno' } });
+    fx.review = { ...fx.review, status: 'approved', decided_on: 'desktop' };
+    fx.dropped = ['act-1'];
     rpc.mockImplementationOnce(async () => ok({ status: 'approved', decided_on: 'desktop' }));
     await store.decide('approve');
     expect(reviews()).toHaveLength(2);
     expect(reviews()[1]).toEqual(reviews()[0]);
     expect(reviews()[0]).toMatchObject({ action: 'approve', routes: [{ signal_id: 'dec-1', project_ids: [] }, { signal_id: 'act-1', project_ids: null }], owners: [] });
-    expect(store.getState().toast).toBe('Approved · checking what it changes');
+    expect(store.getState().toast).toBe('Approved · Only you can read it');
   });
 
   it('starts each item at the review\'s destination, and sends every item\'s route and the owners of kept actions', async () => {
@@ -700,11 +735,13 @@ describe('Home decisions and impact checks', () => {
     const checks = () => rpc.mock.calls.filter(([method]) => method === 'changes.read').length;
     const [checked, checkedIn] = [checks(), checkIns().length];
     // Back on Home within ten seconds of that check, a page opened alone would not ask for another.
+    fx.review = { ...fx.review, status: 'approved', decided_on: 'desktop' };
     rpc.mockImplementationOnce(async () => ok({ status: 'publishing', decided_on: 'desktop' }));
     await store.decide('approve');
     await flush();
     expect(store.getState().route).toEqual({ page: 'home' });
     expect([checks(), checkIns().length]).toEqual([checked + 1, checkedIn + 1]);
+    fx.review = { ...fx.review, status: 'pending', decided_on: null };
     await vi.advanceTimersByTimeAsync(10_000);
     await store.openDecision(approval);
     await flush();

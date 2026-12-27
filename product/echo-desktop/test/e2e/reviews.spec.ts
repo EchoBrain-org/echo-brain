@@ -19,8 +19,12 @@ test('a staging approval remains reviewable without an advertised meeting source
   await row.click();
   const card = page.getByTestId('decision');
   await expect(card.getByRole('heading', { name: 'SYNTHETIC STAGING CANARY' })).toBeVisible();
+  await expect(card.getByTestId('decision-approve')).toHaveText('Approve and share');
   await routeAll(card, 'No project');
+  await expect(card.getByTestId('route-summary')).toHaveText('Only you can read 3 items.');
+  await expect(card.getByTestId('decision-approve')).toHaveText('Approve privately');
   await card.getByTestId('decision-approve').click();
+  await expect(page.getByTestId('toast')).toHaveText('Approved · Only you can read these items');
   await expect.poll(() => reviews().filter(body => body?.operation === 'review').length).toBe(1);
   expect(reviews()).toEqual(expect.arrayContaining([
     expect.objectContaining({ schema_version: 1, operation: 'review_open' }),
@@ -28,4 +32,18 @@ test('a staging approval remains reviewable without an advertised meeting source
   ]));
   expect(reviews().every(body => body !== undefined && !('tool_id' in body))).toBe(true);
   expect(run.calls().some(call => call.path === '/v1/person/meetings')).toBe(false);
+});
+
+test('a private approval elsewhere wins over a stale request to share', async () => {
+  run = await launch('synthetic-review', { 'approved-privately': '' });
+  const { page } = run;
+  await page.getByTestId('need-row').filter({ hasText: 'SYNTHETIC STAGING CANARY' }).click();
+  const card = page.getByTestId('decision');
+  await expect(card.getByTestId('route-summary')).toHaveText('Members of Apollo can read 3 items.');
+  await card.getByTestId('decision-approve').click();
+  await expect(card).toContainText('Already approved. Your changes were not applied.');
+  await expect(card.getByTestId('route-summary')).toHaveText('Only you can read 3 items.');
+  await expect(card.getByTestId('route-final')).toHaveText(['No project', 'No project', 'No project']);
+  await expect(card.getByTestId('decision-approve')).toHaveCount(0);
+  await expect(page.getByTestId('toast')).toHaveCount(0);
 });
