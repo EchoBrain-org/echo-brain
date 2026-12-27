@@ -1125,7 +1125,7 @@ import json, os, pathlib, sys, tempfile`;
       expect(finalizations[0]?.includes("--staging-synthetic-meetings-dir /echo-clean/meetings"))
         .toBe(synthetic);
       if (synthetic) {
-        expect(waiting.stdout).toContain("Approve the four synthetic meetings on the desktop");
+        expect(waiting.stdout).toMatch(/verify-visibility\.mjs pin[\s\S]*Approve the four synthetic meetings on the desktop/);
         expect(waiting.stdout).not.toContain("./update-clean-v1.sh canary");
       } else {
         expect(waiting.stdout).toContain("./update-clean-v1.sh canary");

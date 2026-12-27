@@ -646,6 +646,15 @@ describe('personal meeting intake uses the shared processing path', () => {
       await runtime.processing.appendFinalizedApprovalsToV4(new AbortController().signal);
       expect(f.extracted()).toBe(1); expect(calls).toHaveLength(1);
       expect((await f.reviewCall(runtime, { operation: 'reviews' })).reviews).toHaveLength(1);
+
+      await f.call(runtime, { ...submit, meeting: { ...meeting, id: 'synthetic-custom-cohort-copy' } }, 'owner', 'synthetic');
+      for (let i = 0; i < 3; i++) await runtime.processing.pollAndStageAdmittedMeetings(new AbortController().signal);
+      const { reviews } = await f.reviewCall(runtime, { operation: 'reviews' });
+      expect(reviews).toHaveLength(2);
+      expect(reviews.find(row => row.approval_id === pending!.approval_id)?.status).toBe('approved');
+      expect(reviews.find(row => row.approval_id !== pending!.approval_id)).toMatchObject({ title: pending!.title, status: 'pending' });
+      expect(f.extracted()).toBe(2);
+      expect(calls).toHaveLength(1);
       expect(f.db.prepare("SELECT source_custodian_assurance FROM authority_live_source_admission_v2 WHERE source_adapter_id='staging-synthetic-meeting'").pluck().get()).toBe('staging_synthetic');
     } finally { storage.close(); }
   });
@@ -1837,14 +1846,32 @@ describe('personal meeting intake uses the shared processing path', () => {
     expect(f.db.prepare('SELECT count(*) FROM authority_approval_decisions_v1 WHERE receipt_json IS NOT NULL').pluck().get()).toBe(1);
     expect(calls).toEqual([expect.objectContaining({ approval_id: approvalRecordIdV2(pending!.approval_id, []), proposal_approval_id: pending!.approval_id })]);
   });
+  it.each([
+    { audience: 'Only me', first: [], later: [project] },
+    { audience: 'a project', first: [project], later: [] },
+  ])('keeps $audience and flags a conflicting approval but accepts an exact retry', async ({ first, later }) => {
+    const f = await fixture(), runtime = f.create();
+    f.grantProject();
+    const { pending, opened } = await f.pendingReview(runtime);
+    const review = { operation: 'review' as const, approval_id: pending!.approval_id, snapshot_sha256: opened.snapshot_sha256,
+      command_id: 'first', action: 'approve' as const, routes: f.routes(opened, first), owners: [] };
+    await expect(f.reviewCall(runtime, review)).resolves.toStrictEqual({ status: 'publishing', decided_on: 'desktop' });
+    await runtime.processing.recoverV4Appends(new AbortController().signal);
+    await expect(f.reviewCall(runtime, review)).resolves.toStrictEqual({ status: 'approved', decided_on: 'desktop' });
+    const conflict = await f.reviewCall(runtime, { ...review, command_id: 'later', routes: f.routes(opened, later) });
+    const saved = await f.reviewCall(runtime, { operation: 'review_open', approval_id: review.approval_id });
+    expect(saved.records.map(record => record.project_ids)).toEqual([first]);
+    expect(f.count('authority_approval_decisions_v1')).toBe(1);
+    expect(conflict).toEqual({ status: 'approved', decided_on: 'desktop', already_decided: true });
+  });
   it('returns an earlier decision and writes no second row', async () => {
     const f = await fixture(), runtime = f.create();
     const { pending, opened } = await f.pendingReview(runtime);
     const review = { operation: 'review' as const, approval_id: pending!.approval_id, snapshot_sha256: opened.snapshot_sha256, command_id: 'reject-once', action: 'reject' as const, routes: [], owners: [] };
     await expect(f.reviewCall(runtime, review)).resolves.toEqual({ status: 'rejected', decided_on: 'desktop' });
     await expect(f.reviewCall(runtime, review)).resolves.toEqual({ status: 'rejected', decided_on: 'desktop' });
-    await expect(f.reviewCall(runtime, { ...review, command_id: 'approve-later', action: 'approve', routes: f.routes(opened) })).resolves.toEqual({ status: 'rejected', decided_on: 'desktop' });
-    await expect(f.reviewCall(runtime, { ...review, command_id: 'approve-stale', action: 'approve', routes: f.routes(opened), snapshot_sha256: canonicalSha256('other') })).resolves.toEqual({ status: 'rejected', decided_on: 'desktop' });
+    await expect(f.reviewCall(runtime, { ...review, command_id: 'approve-later', action: 'approve', routes: f.routes(opened) })).resolves.toEqual({ status: 'rejected', decided_on: 'desktop', already_decided: true });
+    await expect(f.reviewCall(runtime, { ...review, command_id: 'approve-stale', action: 'approve', routes: f.routes(opened), snapshot_sha256: canonicalSha256('other') })).resolves.toEqual({ status: 'rejected', decided_on: 'desktop', already_decided: true });
     expect(f.count('authority_approval_decisions_v1')).toBe(1);
   });
   it('approves into two projects with a confirmed owner through the route', async () => {
@@ -1864,7 +1891,7 @@ describe('personal meeting intake uses the shared processing path', () => {
     (await runtime.approvals()).decide('slack', slackReview, () => ({ actor: f.person, evidence: { kind: 'slack-click', sha256: canonicalSha256('slack click') } }));
     expect((await f.reviewCall(runtime, { operation: 'review_open', approval_id: pending!.approval_id })).review.decided_on).toBe('slack');
     await expect(f.reviewCall(runtime, { operation: 'review', approval_id: pending!.approval_id, command_id: 'c2', snapshot_sha256: opened.snapshot_sha256,
-      action: 'reject', routes: [], owners: [] })).resolves.toEqual({ status: 'publishing', decided_on: 'slack' });
+      action: 'reject', routes: [], owners: [] })).resolves.toEqual({ status: 'publishing', decided_on: 'slack', already_decided: true });
   });
   it('names the first decision, the action count and the meeting time on review rows', async () => {
     const f = await fixture({ ownedAction: true, started: '2026-10-06T16:00:00.000Z' }), runtime = f.create();

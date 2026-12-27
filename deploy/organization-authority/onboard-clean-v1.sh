@@ -2168,8 +2168,9 @@ resume() {
       ready_to_start)
         start_runtime
         if [[ -n "$(staging_meetings_directory)" ]]; then
+          printf 'OPERATOR ACTION: Before the first approval, save the four pending review IDs on the owner Mac with verify-visibility.mjs pin as described in deploy/organization-authority/README.md. Keep the original file for the owner check.\n'
           printf 'FOUNDER ACTION: Approve the four synthetic meetings on the desktop (or in Slack, if linked): share the first three with a project the employee belongs to and choose Only me for the commercial exception.\n'
-          printf 'OPERATOR ACTION: Verify the release-installed owner client can list and search the approved meetings; then verify the employee can read the project records and cannot read the commercial exception.\n'
+          printf 'OPERATOR ACTION: List and search the approved meetings with the installed owner client. Run verify-visibility.mjs owner on the owner Mac, then verify-visibility.mjs employee on the employee Mac.\n'
           printf 'HOST ACTION: Rerun ./onboard-clean-v1.sh resume, then ./onboard-clean-v1.sh status after the approved head and search generation are current.\n'
           printf 'PROOF: Terminal green requires all four published fixture approvals and current owner reads; the visibility choices and employee permission checks require separate manual verification.\n'
           print_status "$(setup_status)"

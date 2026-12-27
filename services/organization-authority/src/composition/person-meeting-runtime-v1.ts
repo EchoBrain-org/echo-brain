@@ -422,7 +422,7 @@ export function createPersonMeetingRuntimeV1(options: {
       current(); const a = authenticate(token);
       return { actor: { organization_id: a.organization_id, principal_id: a.principal_id, membership_id: a.membership_id }, evidence: { kind: 'person-session', sha256: a.authorization_sha256 } };
     });
-    if (decided.kind === 'already_decided') return { status: decided.status, decided_on: decided.surface };
+    if (decided.kind === 'already_decided') return { status: decided.status, decided_on: decided.surface, already_decided: true };
     if (decided.kind === 'stale') throw new AuthorityOperationError('stale_access_state', 'Meeting review has changed');
     return { status: decided.status, decided_on: decided.surface };
   }

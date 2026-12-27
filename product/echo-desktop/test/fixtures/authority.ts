@@ -1202,7 +1202,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
         .map(route => [route.signal_id, route]));
       const review = { approval_id: 'apr_' + 'a'.repeat(64), title: syntheticReview ? 'SYNTHETIC STAGING CANARY' : 'Pilot planning',
         project_ids: [...new Set(records.flatMap(record => record.project_ids))].sort(),
-        status: granolaApproved ? 'approved' : 'pending', decided_on: decidedOn,
+        status: granolaApproved ? granolaReview?.action === 'reject' ? 'rejected' : 'approved' : 'pending', decided_on: decidedOn,
         first_line: 'Launch the pilot next week.', action_count: 2, meeting_at: '2026-10-06T16:00:00.000Z', all_day: false, records };
       switch (body?.operation) {
         case 'home': {
@@ -1248,6 +1248,11 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
             suggested_projects: named, records });
         }
         case 'review':
+          if (elsewhere('approved-privately')) {
+            granolaApproved = true;
+            granolaReview = { action: 'approve', routes: routesTo([]), owners: [] };
+            return json({ status: 'approved', decided_on: 'desktop', already_decided: true });
+          }
           granolaReview = body; granolaApproved = true;
           if (body?.action === 'approve' && granolaRun === null) {
             granolaRun = { state: 'pending' };
@@ -1260,7 +1265,7 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
             const first = recordsOf(body)[0];
             meetings.push(pilotMeeting(first?.project_ids ?? [], first?.private === true));
           }
-          return json({ status: 'publishing', decided_on: 'desktop' });
+          return json({ status: body?.action === 'reject' ? 'rejected' : 'publishing', decided_on: 'desktop' });
       }
     }
     // Impact checks: approving queues one run per destination; a check-in

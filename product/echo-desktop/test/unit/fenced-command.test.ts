@@ -7,7 +7,7 @@ vi.mock('../../src/renderer/api.js', () => ({ rpc, dropFile: vi.fn() }));
 const apollo = project(1, 30, { name: 'Apollo' });
 const opened = { snapshot_sha256: `sha256:${'a'.repeat(64)}`, suggested_projects: [], participants: [], reasons: [], records: [],
   items: [{ signal_id: 's1', kind: 'decision', text: 'Ship it', subject: null, status: 'decided', due_at: null, due_on: null, quotes: [], owner: null, owner_editable: false, project_ids: [] }],
-  review: { status: 'pending', records: [] } };
+  review: { approval_id: 'apr_1', status: 'pending', records: [] } };
 let held: Held;
 /** Status reads say signed out while set: the session ended elsewhere. */
 let signedOut = false;
@@ -39,13 +39,14 @@ describe('a meeting command answered while another app is in front', () => {
     const deciding = store.decide('approve');
     await flush();
     cover(store);
+    held.hold('reviews')(ok({ ...opened, review: { ...opened.review, status: 'approved', decided_on: 'desktop' } }));
     review(ok({ status: 'approved', decided_on: 'desktop' }));
     await deciding;
     uncover(store);
     await flush();
     expect(store.getState().decision?.failure).toBeUndefined();
     expect(store.getState().route.page).toBe('home');
-    expect(store.getState().toast).toBe('Approved · checking what it changes');
+    expect(store.getState().toast).toBe('Approved · Only you can read it');
   });
 
   it('the decision read while away shows once ECHO is back', async () => {

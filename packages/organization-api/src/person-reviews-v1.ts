@@ -46,7 +46,7 @@ export interface PersonReviewResultsV1 {
     /** Only projects the reviewer can read. */
     readonly suggested_projects: readonly { readonly project_id: string; readonly name: string }[];
     readonly records: readonly PersonMeetingRecordV2[] };
-  review: { readonly status: 'publishing' | 'approved' | 'rejected'; readonly decided_on: 'desktop' | 'slack' };
+  review: { readonly status: 'publishing' | 'approved' | 'rejected'; readonly decided_on: 'desktop' | 'slack'; readonly already_decided?: true };
 }
 const fields: Record<PersonReviewOperationV1['operation'], readonly string[]> = {
   reviews: [], review_open: ['approval_id'], review: ['approval_id', 'command_id', 'snapshot_sha256', 'action', 'routes', 'owners'],
@@ -121,7 +121,8 @@ export function validatePersonReviewResultV1<K extends keyof PersonReviewResults
   if (typeof operation !== 'string' || !Object.hasOwn(fields, operation)) fail('Personal review response operation is invalid');
   const row = asEnumerableRecord(value, 'Personal review response');
   const keys = { reviews: ['reviews','next_cursor'],
-    review_open: ['review','snapshot_sha256','participants','items','reasons','suggested_projects','records'], review: ['status','decided_on'] };
+    review_open: ['review','snapshot_sha256','participants','items','reasons','suggested_projects','records'],
+    review: ['status','decided_on', ...(row.already_decided === true ? ['already_decided'] : [])] };
   assertExactKeys(row, keys[operation], 'Personal review response');
   const bound = operation === 'review_open' ? PERSON_REVIEW_OPEN_RESPONSE_MAX_BYTES_V1 : PERSON_REVIEW_RESPONSE_MAX_BYTES_V1;
   if (!(joined && operation === 'reviews') && utf8ByteLength(JSON.stringify(row)) > bound) fail('Personal review response exceeds its bound');
