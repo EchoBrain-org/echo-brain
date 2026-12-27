@@ -646,6 +646,15 @@ describe('personal meeting intake uses the shared processing path', () => {
       await runtime.processing.appendFinalizedApprovalsToV4(new AbortController().signal);
       expect(f.extracted()).toBe(1); expect(calls).toHaveLength(1);
       expect((await f.reviewCall(runtime, { operation: 'reviews' })).reviews).toHaveLength(1);
+
+      await f.call(runtime, { ...submit, meeting: { ...meeting, id: 'synthetic-custom-cohort-copy' } }, 'owner', 'synthetic');
+      for (let i = 0; i < 3; i++) await runtime.processing.pollAndStageAdmittedMeetings(new AbortController().signal);
+      const { reviews } = await f.reviewCall(runtime, { operation: 'reviews' });
+      expect(reviews).toHaveLength(2);
+      expect(reviews.find(row => row.approval_id === pending!.approval_id)?.status).toBe('approved');
+      expect(reviews.find(row => row.approval_id !== pending!.approval_id)).toMatchObject({ title: pending!.title, status: 'pending' });
+      expect(f.extracted()).toBe(2);
+      expect(calls).toHaveLength(1);
       expect(f.db.prepare("SELECT source_custodian_assurance FROM authority_live_source_admission_v2 WHERE source_adapter_id='staging-synthetic-meeting'").pluck().get()).toBe('staging_synthetic');
     } finally { storage.close(); }
   });

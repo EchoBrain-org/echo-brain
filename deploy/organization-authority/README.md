@@ -510,23 +510,47 @@ through an explicit release-bound canary request or custom submission. The wrapp
 same selected directory through setup finalization and normal service startup;
 the Compose default is empty.
 
-Continue the usual human browser login steps with `resume`.
-When the selected source becomes ready, `resume` starts the normal runtime and
-prints the four-meeting proof: approve the first three meetings on the desktop
-(or in Slack, if linked), sharing them with a project the employee belongs to,
-and the commercial exception as Only me; verify the release-installed owner
-client can list and search the approved notes; then verify the employee can
-read the project's records and cannot read the commercial exception. Rerun
-`resume` and `status` after the approved head and search generation are
-current. Terminal green
-requires all four distinct fixture meetings to have published approval
-records, a current search generation, and later owner list and search reads.
-It does not verify the chosen visibility policies or employee access: the
-three-project/one-Only-me choices and employee read/denial checks are separate
-required manual rehearsal evidence. Do not run the
-single-record `update-clean-v1.sh canary` for this initial fixture proof. It
-does not change the separate final approval required to promote a candidate
-release.
+Continue the usual human browser login steps with `resume`. When all four
+reviews are pending, choose a project the test employee belongs to. On the
+owner Mac, find its ID in the release-installed client's `person projects
+list-v2` output. Set `PROJECT_ID` to that ID. From this directory in the
+matching checkout, save the four original review IDs **before approving**.
+
+```sh
+node ../../demo/staging/verify-visibility.mjs pin "$PROJECT_ID" /absolute/private/originals.json
+```
+
+On the desktop, share every item of meetings 01–03 with that project and
+approve 04 (Commercial exception review) as **Only me**. Check the readers
+on each card. The first decision is final. A replay with a new ID creates
+a different review and cannot repair an original. After publication, use
+the owner client to list and search the approved notes and check that
+the saved item destinations and published records match the originals.
+
+```sh
+node ../../demo/staging/verify-visibility.mjs owner /absolute/private/originals.json /absolute/private/audiences.json
+```
+
+The owner result leaves employee access untested. Privately transfer only
+`audiences.json` to the authorized employee Mac on the same build. Both
+commands create new mode-`0600` files with identifiers and no note text.
+On that Mac, with the employee signed in, run the following check.
+
+```sh
+node ../../demo/staging/verify-visibility.mjs employee /absolute/private/audiences.json
+```
+
+This requires listing and opening all three shared records, absence of the
+private record from the list, and an explicit `not_found` on its direct read.
+Keep the result separately from the owner proof. These checks cover record
+access. Check search and Ask separately.
+
+Rerun `resume` and `status` after the approved head and search generation
+are current. Terminal green requires published approvals for all four
+distinct fixtures, a current search generation and subsequent owner list
+and search reads. It does not verify audiences or employee access. Do not
+run the single-record `update-clean-v1.sh canary` for this initial fixture
+proof. Candidate promotion still requires separate final approval.
 
 ### Reuse provider credentials for a fresh staging rehearsal
 
