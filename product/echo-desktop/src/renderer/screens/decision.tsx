@@ -4,7 +4,7 @@ import type { ProjectSummary } from '../../shared/protocol.js';
 import { dateTime } from '../format.js';
 import { dueOnWords } from '../needs.js';
 import {
-  decide, destinationFrom, keptItems, lockDecisionRoute, lockDecisionRoutes, ONLY_ME, retryImpact,
+  approvalAudience, decide, destinationFrom, keptItems, lockDecisionRoute, lockDecisionRoutes, ONLY_ME, retryImpact,
   setDecisionOwner, setDecisionRoute, setDecisionRoutes, tickDecisionRoute, tickDecisionRoutes, type DecisionState, type Destination,
   type State,
 } from '../store.js';
@@ -42,15 +42,21 @@ function ChipFace({ label, locked }: { label: string; locked: boolean }) {
 }
 
 /** Counted by destination, not by its words: two destinations can read alike ("THERM +1") and are two records. */
-function summary(items: readonly Item[], routes: DecisionState['routes'], names: ReadonlyMap<string, string>): string {
+function summary(items: readonly Item[], names: ReadonlyMap<string, string>, routes?: DecisionState['routes']): string {
   const counts = new Map<string, { destination: Destination; count: number }>();
   for (const item of items) {
-    const destination = routes[item.signal_id] ?? null;
+    const destination = routes ? routes[item.signal_id] ?? null : destinationFrom(item);
     const key = JSON.stringify(destination && [destination.private, ...destination.projects]);
     counts.set(key, { destination, count: (counts.get(key)?.count ?? 0) + 1 });
   }
   return [...counts.values()].sort((a, b) => Number(a.destination === null) - Number(b.destination === null))
-    .map(({ destination, count }) => (destination === null ? `${count} not kept` : `${count} to ${destinationLabel(destination, names)}`)).join(' · ');
+    .map(({ destination, count }) => {
+      if (destination === null) return `${count} not kept.`;
+      const what = `${count} ${count === 1 ? 'item' : 'items'}`;
+      const projects = destination.projects.map(id => names.get(id) ?? 'an unavailable project');
+      const places = new Intl.ListFormat('en', { type: destination.private ? 'conjunction' : 'disjunction' }).format(projects);
+      return destination.private ? `Only you can read ${what}${places ? ` in ${places}` : ''}.` : `Members of ${places} can read ${what}.`;
+    }).join(' ');
 }
 
 function placeLabel(destination: Destination, names: ReadonlyMap<string, string>): string {
@@ -225,7 +231,9 @@ function Proposal({ state, decision }: { state: State; decision: DecisionState }
   const names = namesOf(projects);
   // Sending, or maybe sent: Approve and Reject resend the same choices.
   const frozen = decision.busy || decision.unknown === true;
-  const approvable = !decision.busy && keptItems(decision).length > 0;
+  const { total, shared } = approvalAudience(decision);
+  const approve = total === 0 ? 'Approve' : shared === 0 ? 'Approve privately'
+    : shared === total ? 'Approve and share' : `Approve and share ${shared} of ${total}`;
   const quotes = notesOf(open.items);
   const holds = counts(open.items);
   const route = (item: Item) => <ItemRoute item={item} decision={decision} projects={projects} names={names} frozen={frozen} />;
@@ -261,10 +269,11 @@ function Proposal({ state, decision }: { state: State; decision: DecisionState }
               frozen={frozen} name="Where all items go" lockName="Only me: all items" testid="route-all" lockTestid="route-all-lock" onTick={tickDecisionRoutes}
               onNoProject={() => setDecisionRoutes(ONLY_ME)} onDrop={() => setDecisionRoutes(null)} onLock={lockDecisionRoutes} />
           </div>
-          <div class="route-summary" data-testid="route-summary">{summary(open.items, decision.routes, names)}</div>
+          <div class="route-summary" id="decision-readers" data-testid="route-summary" aria-live="polite">{summary(open.items, names, decision.routes)}</div>
           {decision.failure && <div class="error" data-testid="decision-error" aria-live="polite">{decision.failure}</div>}
           <div class="card-rule" />
-          <button type="button" class="primary-button" data-testid="decision-approve" disabled={!approvable} onClick={() => void decide('approve')}>Approve</button>
+          <button type="button" class="primary-button" data-testid="decision-approve" aria-describedby="decision-readers"
+            disabled={decision.busy || total === 0} onClick={() => void decide('approve')}>{approve}</button>
           <button type="button" class="plain-button" data-testid="decision-reject" disabled={decision.busy} onClick={() => void decide('reject')}>Reject</button>
           {decision.busy && <span class="asking card-busy"><i /><i /><i /><span>Sending</span></span>}
         </section>
@@ -301,6 +310,8 @@ function Impact({ state, decision }: { state: State; decision: DecisionState }) 
       <article class="card-main" aria-labelledby="decision-ask">
         <CardHead kind="done" verb={standing} where={open.review.title} title={approved ? ask : open.review.title} id="decision-ask"
           meta={quotes.length > 0 ? <NotesButton open={notes} onToggle={() => setNotes(!notes)} /> : undefined} />
+        {decision.alreadyDecided && <div role="alert">{decision.alreadyDecided}</div>}
+        {approved && <div class="route-summary" data-testid="route-summary">{summary(open.items, names)}</div>}
         {notes && <NotesPanel quotes={quotes} />}
         {status === 'publishing' && <ImpactSection run={undefined} busy={decision.busy} followUps={null} onRetry={() => undefined} />}
         {open.records.map(record => {
@@ -325,10 +336,15 @@ function Impact({ state, decision }: { state: State; decision: DecisionState }) 
 export function Decision({ state, decision }: { state: State; decision: DecisionState }) {
   const box = useRef<HTMLDivElement>(null);
   // The heading takes the focus, so Enter or Space cannot change a choice or open a source.
-  useEffect(() => { box.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true }); }, [decision.loading]);
+  useEffect(() => {
+    box.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: !decision.alreadyDecided });
+  }, [decision.loading, decision.alreadyDecided]);
   if (decision.loading) return <div class="column center" aria-busy="true" data-testid="decision-loading"><span class="asking"><i /><i /><i /></span></div>;
   if (!decision.open) {
-    return <div class="column center" data-testid="decision-error"><div class="error">{decision.failure ?? 'The decision could not be read.'}</div></div>;
+    return <div class="column center" data-testid="decision-error">
+      {decision.alreadyDecided && <div role="alert">{decision.alreadyDecided}</div>}
+      <div class="error">{decision.failure ?? 'The decision could not be read.'}</div>
+    </div>;
   }
   const pending = decision.open.review.status === 'pending';
   return (

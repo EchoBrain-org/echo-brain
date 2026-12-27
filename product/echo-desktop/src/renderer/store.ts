@@ -5478,6 +5478,7 @@ export interface DecisionState {
   loading: boolean;
   failure?: string;
   open: ReviewOpen | null;
+  alreadyDecided?: string;
   /** The card's idempotency key: one per opening. */
   command: string;
   routes: Readonly<Record<string, Destination>>;
@@ -5979,14 +5980,18 @@ async function readDecision(mine: number, approval_id: string, again = false): P
   }
   const decision = decisionShown(mine);
   if (!decision || (again && (decision.busy || decision.unknown))) return;
+  if (again && open.review.status === 'pending' && (decision.alreadyDecided || (decision.open && decision.open.review.status !== 'pending'))) return;
   const same = again && decision.open?.snapshot_sha256 === open.snapshot_sha256;
-  const read: DecisionState = { ...decision, approval_id: open.review.approval_id, loading: false, open, ...(decision.open ? {} : { failure: undefined }),
-    ...(same ? {} : { ...choicesOf(open), ...(again ? { command: crypto.randomUUID() } : {}) }) };
+  showDecision({ ...decision, approval_id: open.review.approval_id, loading: false, open, ...(decision.open ? {} : { failure: undefined }),
+    ...(same && open.review.status === 'pending' ? {} : choicesOf(open)), ...(again && !same ? { command: crypto.randomUUID() } : {}) });
+}
+
+function showDecision(read: DecisionState): void {
   const home = homeUnder();
-  const runs = recordRuns(read, home ? state.home?.runs ?? [] : []);
-  set({ decision: { ...read, runs } });
-  void loadRecordLines({ ...read, runs });
-  if (!home) void readRecordRuns(mine);
+  const decision = { ...read, runs: recordRuns(read, home ? state.home?.runs ?? [] : []) };
+  set({ decision });
+  void loadRecordLines(decision);
+  if (!home) void readRecordRuns(decision.seq);
 }
 
 function editDecision(patch: Partial<DecisionState>): void {
@@ -6006,6 +6011,18 @@ function routedItems(decision: DecisionState): readonly ReviewOpen['items'][numb
 }
 export function keptItems(decision: DecisionState): readonly ReviewOpen['items'][number][] {
   return routedItems(decision).filter(item => (decision.routes[item.signal_id] ?? null) !== null);
+}
+
+export function approvalAudience(decision: DecisionState) {
+  const kept = keptItems(decision);
+  return { total: kept.length, shared: kept.filter(item => !decision.routes[item.signal_id]!.private).length };
+}
+
+function approvalToast(decision: DecisionState): string {
+  const { total, shared } = approvalAudience(decision);
+  if (shared === 0) return total === 1 ? 'Approved · Only you can read it' : 'Approved · Only you can read these items';
+  if (shared === total) return 'Approved · Shared with project members';
+  return `Approved · ${shared} for project members · ${total - shared} only for you`;
 }
 
 /** One item's destination: not kept (null), Only me, or exactly these projects, locked or not. */
@@ -6082,14 +6099,15 @@ export function lockDecisionRoutes(): void {
  */
 export async function decide(action: 'approve' | 'reject'): Promise<void> {
   const decision = state.decision;
-  if (!decision?.open || decision.busy || !decisionShown(decision.seq)) return;
+  if (decision?.open?.review.status !== 'pending' || decision.busy || !decisionShown(decision.seq)) return;
   const mine = decision.seq;
   editDecision({ busy: true, failure: undefined });
   // Every item in the card's order with its destination; owners only of kept actions the meeting proposed one for.
   const items = decision.open.items;
   const owner = (item: ReviewOpen['items'][number]) => (decision.owners[item.signal_id] ?? '').trim();
+  let result: PersonReviewResultsV1['review'];
   try {
-    const result = await reviewsCommand({
+    result = await reviewsCommand({
       operation: 'review', approval_id: decision.approval_id, command_id: decision.command, snapshot_sha256: decision.open.snapshot_sha256, action,
       // Projects with the lock go as `private: true`; no other route says it.
       routes: action === 'approve' ? items.map(item => {
@@ -6099,17 +6117,46 @@ export async function decide(action: 'approve' | 'reject'): Promise<void> {
       owners: action === 'approve' ? items.flatMap(item => (item.owner_editable && (decision.routes[item.signal_id] ?? null) !== null && owner(item)
         ? [{ signal_id: item.signal_id, owner: owner(item) }] : [])) : [],
     });
-    // Before Home opens, so its page check joins this one.
-    if (action === 'approve') freshness.approved();
-    if (!decisionShown(mine)) return;
-    const toast = result.decided_on === 'slack' ? `Already ${result.status === 'rejected' ? 'rejected' : 'approved'} in Slack`
-      : result.status === 'rejected' ? 'Rejected' : 'Approved · checking what it changes';
-    goHome();
-    set({ toast });
   } catch (error) {
     const unknown = outcomeUnknown(failureOf(error), decision.unknown === true);
     if (decisionShown(mine)) editDecision({ busy: false, unknown, failure: error instanceof Error ? error.message : 'That was not sent. Try again.' });
+    return;
   }
+
+  const rejected = result.status === 'rejected';
+  if (!rejected) freshness.approved();
+  if (!decisionShown(mine)) return;
+  const conflict = result.already_decided || result.decided_on === 'slack' || rejected !== (action === 'reject');
+  if (rejected && !conflict) {
+    goHome();
+    set({ toast: 'Rejected' });
+    return;
+  }
+  // Older Authorities return the winning status without saying whose choices won. Read the saved routes even while publishing.
+  const saved = await reviewsCommand({ operation: 'review_open', approval_id: decision.approval_id }).catch(() => null);
+  if (!decisionShown(mine)) return;
+  const where = result.decided_on === 'slack' ? ' in Slack' : '';
+  const notice = `Already ${rejected ? 'rejected' : 'approved'}${where}. Your changes were not applied.`;
+  if (!saved || saved.review.approval_id !== decision.approval_id || saved.snapshot_sha256 !== decision.open.snapshot_sha256
+    || (rejected ? saved.review.status !== 'rejected' : saved.review.status !== 'publishing' && saved.review.status !== 'approved')) {
+    editDecision({ open: null, busy: false, unknown: false, owners: {}, routes: {},
+      alreadyDecided: conflict ? notice : 'A decision was saved.',
+      failure: conflict ? 'The saved decision could not be read.' : 'ECHO could not confirm who can read it.' });
+    return;
+  }
+  const read = { ...decision, open: saved, ...choicesOf(saved), busy: false, unknown: false, failure: undefined };
+  const matches = saved.items.length === items.length && saved.items.every(item => {
+    const id = item.signal_id;
+    return JSON.stringify(read.routes[id]) === JSON.stringify(decision.routes[id])
+      && (item.kind !== 'action' || !read.routes[id] || (item.owner ?? '') === owner(item));
+  });
+  if (conflict || !matches) {
+    showDecision({ ...read, alreadyDecided: notice });
+    if (homeUnder()) void loadHome(false);
+    return;
+  }
+  goHome();
+  set({ toast: approvalToast(read) });
 }
 
 /**
