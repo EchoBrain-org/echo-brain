@@ -472,25 +472,41 @@ describe('Authority V20 fresh-state-only and retired storage regression guard (A
   ] as const)(
     'baseline applier %s refuses non-empty, prior-version, stamped-app-id, and already-applied databases without mutation',
     (_label, version, appId, apply) => {
+      const snapshot = (db: Database.Database) => ({
+        userVersion: db.pragma('user_version', { simple: true }),
+        applicationId: db.pragma('application_id', { simple: true }),
+        objects: db
+          .prepare(`SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name`)
+          .all(),
+        bytes: db.serialize(),
+      });
+      const expectRefusalWithoutMutation = (db: Database.Database): void => {
+        const before = snapshot(db);
+        expect(() => apply(db)).toThrow(/completely empty/);
+        const after = snapshot(db);
+        expect(after.userVersion).toBe(before.userVersion);
+        expect(after.applicationId).toBe(before.applicationId);
+        expect(after.objects).toEqual(before.objects);
+        expect(after.bytes.equals(before.bytes)).toBe(true);
+      };
+
       const occupied = memoryDb();
       occupied.exec('CREATE TABLE prior_state (id INTEGER PRIMARY KEY) STRICT');
-      expect(() => apply(occupied)).toThrow(/completely empty/);
-      expect(occupied.pragma('user_version', { simple: true })).toBe(0);
+      expectRefusalWithoutMutation(occupied);
 
       const priorVersion = memoryDb();
       priorVersion.pragma(`user_version = ${version - 1}`);
-      expect(() => apply(priorVersion)).toThrow(/completely empty/);
-      expect(priorVersion.pragma('user_version', { simple: true })).toBe(version - 1);
+      expectRefusalWithoutMutation(priorVersion);
 
       const priorAppId = memoryDb();
       priorAppId.pragma(`application_id = ${appId}`);
-      expect(() => apply(priorAppId)).toThrow(/completely empty/);
-      expect(priorAppId.pragma('user_version', { simple: true })).toBe(0);
+      expectRefusalWithoutMutation(priorAppId);
 
       const alreadyApplied = memoryDb();
       apply(alreadyApplied);
       expect(alreadyApplied.pragma('user_version', { simple: true })).toBe(version);
-      expect(() => apply(alreadyApplied)).toThrow(/completely empty/);
+      expect(alreadyApplied.pragma('application_id', { simple: true })).toBe(appId);
+      expectRefusalWithoutMutation(alreadyApplied);
     },
   );
 
@@ -544,7 +560,11 @@ describe('Authority V20 fresh-state-only and retired storage regression guard (A
 
     const mismatchedDigestCases: readonly (readonly [string, string])[] = [
       ['authority-digest', 'authority.sqlite'],
+      ['control-digest', 'integrations.sqlite'],
+      ['record-log-digest', 'record-log.sqlite'],
       ['retrieval-facts-digest', join(relativeSegment, 'facts.sqlite')],
+      ['retrieval-lexical-digest', join(relativeSegment, 'lexical.sqlite')],
+      ['retrieval-content-digest', join(relativeSegment, 'content.sqlite')],
     ];
     for (const [label, relativeDb] of mismatchedDigestCases) {
       const stateDir = cloneClean(label);
