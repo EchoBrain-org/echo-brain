@@ -32,6 +32,8 @@ const LIFETIME_CONSTANTS: ReadonlyMap<string, number> = new Map([
 const hardReauthSeconds = PERSON_SESSION_HARD_REAUTHENTICATION_MS / 1_000;
 const DUPLICATE_CONSTANT_NAME_RE =
   /^(?:PERSON_)?(?:SESSION_)?(?:HARD_REAUTH|REAUTHENTICATION|ACCESS_CREDENTIAL|LOGIN_GRANT|OIDC_LOGIN_ATTEMPT).*_(?:MS|SECONDS|DAYS|HOURS|MINUTES|TTL|LIFETIME)$|^SESSION_(?:LIFETIME|TTL|MAX_AGE|DURATION)_(?:MS|SECONDS|DAYS)$/i;
+const SESSION_CONTEXT_RE =
+  /person-session-rules|authority_person_session_|hard_reauthentication|reauth|session|sign[_-]?in|login|credential/i;
 const AUTHORITY_SESSION_PATH_RE =
   /^(?:packages\/organization-authority-kernel|services\/organization-authority)\//;
 const AUTHORITY_SESSION_CONTEXT_RE =
@@ -101,6 +103,8 @@ function findCodeSessionLifetimeViolations(path: string, source: string): string
     true,
     path.endsWith('.tsx') || path.endsWith('.jsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
+  const inSessionContext =
+    SESSION_CONTEXT_RE.test(path) || SESSION_CONTEXT_RE.test(source);
   const inAuthoritySessionContext =
     AUTHORITY_SESSION_PATH_RE.test(path) && AUTHORITY_SESSION_CONTEXT_RE.test(source);
   const violations: string[] = [];
@@ -113,7 +117,7 @@ function findCodeSessionLifetimeViolations(path: string, source: string): string
     if (value === undefined) return false;
     const text = node.getText(parsed);
     const line = lineNumber(parsed, node);
-    if (value === PERSON_SESSION_HARD_REAUTHENTICATION_MS) {
+    if (inSessionContext && value === PERSON_SESSION_HARD_REAUTHENTICATION_MS) {
       violations.push(
         `${path}:${line}: restates PERSON_SESSION_HARD_REAUTHENTICATION_MS (${text}); import PERSON_SESSION_HARD_REAUTHENTICATION_MS from @echo-brain/organization-authority-kernel/domain/person-session-rules`,
       );
@@ -189,31 +193,72 @@ function stripSqlComments(sql: string): string {
   return sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
+const CREATE_TRIGGER_RE = /^\s*CREATE\s+(?:TEMP|TEMPORARY\s+)?TRIGGER\b/i;
+
+function splitSqlStatements(sql: string): string[] {
+  const statements: string[] = [];
+  let start = 0;
+  let inTriggerBody = false;
+  let caseDepth = 0;
+  let i = 0;
+
+  while (i < sql.length) {
+    const ch = sql[i]!;
+    if (ch === "'" || ch === '"') {
+      i += 1;
+      while (i < sql.length) {
+        if (sql[i] === ch) {
+          if (sql[i + 1] === ch) {
+            i += 2;
+            continue;
+          }
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+
+    if (/[A-Za-z_]/.test(ch)) {
+      const wordStart = i;
+      while (i < sql.length && /[A-Za-z0-9_]/.test(sql[i]!)) i += 1;
+      const keyword = sql.slice(wordStart, i).toUpperCase();
+      if (!inTriggerBody) {
+        if (keyword === 'BEGIN' && CREATE_TRIGGER_RE.test(sql.slice(start, wordStart))) {
+          inTriggerBody = true;
+          caseDepth = 0;
+        }
+      } else if (keyword === 'CASE') {
+        caseDepth += 1;
+      } else if (keyword === 'END') {
+        if (caseDepth > 0) {
+          caseDepth -= 1;
+        } else {
+          inTriggerBody = false;
+        }
+      }
+      continue;
+    }
+
+    if (ch === ';' && !inTriggerBody) {
+      const statement = sql.slice(start, i + 1).trim();
+      if (statement.length > 0) statements.push(statement);
+      start = i + 1;
+    }
+    i += 1;
+  }
+
+  const tail = sql.slice(start).trim();
+  if (tail.length > 0) statements.push(tail);
+  return statements;
+}
+
 function findSqlSessionLifetimeViolations(path: string, sql: string): string[] {
   const cleaned = stripSqlComments(sql);
   const violations: string[] = [];
-  // Split into top-level DDL statements while keeping BEGIN ... END trigger bodies intact.
-  const statements: string[] = [];
-  let current = '';
-  let inTriggerBody = false;
-  for (const rawLine of cleaned.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (/^BEGIN\b/i.test(line)) inTriggerBody = true;
-    current += `${rawLine}\n`;
-    if (inTriggerBody) {
-      if (/\bEND\s*;\s*$/i.test(line)) {
-        statements.push(current);
-        current = '';
-        inTriggerBody = false;
-      }
-    } else if (/;\s*$/.test(line)) {
-      statements.push(current);
-      current = '';
-    }
-  }
-  if (current.trim().length > 0) statements.push(current);
 
-  for (const statement of statements) {
+  for (const statement of splitSqlStatements(cleaned)) {
     if (!SESSION_SQL_TABLES_RE.test(statement)) continue;
     const matches = statement.match(SQL_LIFETIME_OFFSET_RE);
     if (matches === null) continue;
@@ -240,7 +285,7 @@ describe('person session lifetime single source of truth (ADR-0062)', () => {
   it('catches restated session lifetimes in tests, constants, and SQL baselines while ignoring unrelated values', () => {
     expect(
       findCodeSessionLifetimeViolations(
-        'probe.test.ts',
+        'session-probe.test.ts',
         [
           'const MINUTE = 60_000;',
           'const HOUR = 60 * MINUTE;',
@@ -292,6 +337,17 @@ describe('person session lifetime single source of truth (ADR-0062)', () => {
     expect(
       findSqlSessionLifetimeViolations(
         'packages/organization-authority-kernel/baselines/probe.sql',
+        `CREATE TRIGGER check_session_family_inline BEFORE INSERT ON authority_person_session_families BEGIN
+          SELECT CASE WHEN NEW.created_at IS NULL THEN RAISE(ABORT, 'missing') END;
+          SELECT CASE WHEN NEW.hard_reauthentication_at > strftime('%Y-%m-%dT%H:%M:%fZ', NEW.created_at, '+365 days')
+            THEN RAISE(ABORT, 'too long') END;
+        END;`,
+      ),
+    ).toEqual([expect.stringContaining("repeats a person-session lifetime ('+365 days')")]);
+
+    expect(
+      findSqlSessionLifetimeViolations(
+        'packages/organization-authority-kernel/baselines/probe.sql',
         `CREATE TABLE authority_person_session_families (
           upstream_assertion_issued_at TEXT NOT NULL CHECK (
             upstream_assertion_issued_at <= strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+60 seconds')
@@ -306,6 +362,7 @@ describe('person session lifetime single source of truth (ADR-0062)', () => {
         [
           "// 365 * 24 * 60 * 60 * 1000 in a comment is ignored",
           "export const header = 'public, max-age=31536000, immutable';",
+          'export const auditRetentionMs = 365 * 24 * 60 * 60 * 1000;',
           'export const transferDeadlineMs = 10 * 60 * 1000;',
         ].join('\n'),
       ),
