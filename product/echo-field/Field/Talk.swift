@@ -82,7 +82,10 @@ struct TalkSession: Equatable {
             return stop(showing: .cancelled)
         case (.finishing(let hold), .settled), (.finishing(let hold), .cancelled):
             return send(hold, orShow: .nothingHeard)
+        case (.finishing(let hold), .failed(let problem)):
+            return send(hold, orShow: .unavailable(problem))
         case (.holding(let hold), .ended):
+            if hold.away { return stop(showing: .cancelled) }
             return send(hold, orShow: .unavailable(.failed))
         case (.holding, .failed(let problem)):
             return stop(showing: .unavailable(problem))
