@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -24,6 +25,7 @@ function fixture(shared = true) {
     bootstrap_entrypoints: ['services/authority/src/index.ts'],
   };
   return {
+    source,
     import(from: string, target: string) { source(`${from}/src/index.ts`, `import '${name(target)}';`); },
     check() {
       const errors: string[] = [];
@@ -64,5 +66,51 @@ describe('shared provider library ownership', () => {
     const { errors, report } = fixture(false).check();
     expect(errors).toEqual([]);
     expect(report.shared_provider_roots).toEqual([]);
+  });
+});
+
+describe('Swift source ownership', () => {
+  const root = 'product/echo-field';
+  const projectPath = `${root}/EchoField.xcodeproj/project.pbxproj`;
+  const project = () => readFileSync(resolve(import.meta.dirname, '../..', projectPath), 'utf8');
+  const swiftError = (path: string) => `Swift source is retired and has no builder: ${path}`;
+
+  it('admits the desktop capture helper and the actual iPhone app and test target sources', () => {
+    const repository = fixture();
+    repository.source(projectPath, project());
+    repository.source('product/echo-desktop/native/MeetingCapture.swift', '');
+    for (const folder of ['Field', 'FieldTests', 'FieldUITests']) {
+      const files = readdirSync(resolve(import.meta.dirname, '../..', root, folder));
+      expect(files.some(file => file.endsWith('.swift'))).toBe(true);
+      for (const file of files.filter(file => file.endsWith('.swift'))) {
+        repository.source(`${root}/${folder}/${file}`, '');
+      }
+    }
+    expect(repository.check().errors).toEqual([]);
+  });
+
+  it('keeps target membership when Xcode annotates IDs and writes short objects inline', () => {
+    const repository = fixture();
+    const saved = project()
+      .replace(/\b[A-F0-9]{24}\b/g, '$& /* Xcode label */')
+      .replace(/\{\s*isa = PBX(?:BuildFile|FileReference);[^{}]+\};/g, object => object.replace(/\s+/g, ' '))
+      .replace('"Field/FieldApp.swift"', 'Field/FieldApp.swift');
+    repository.source(projectPath, saved);
+    repository.source(`${root}/Field/FieldApp.swift`, '');
+    expect(repository.check().errors).toEqual([]);
+  });
+
+  it('refuses Swift files outside their declared target, including a file reference without a sources build phase', () => {
+    const repository = fixture();
+    const unbuilt = `${root}/Field/FieldApp.swift`;
+    const misplaced = `${root}/Field/NotATest.swift`;
+    const projectText = project()
+      .replace('isa = PBXSourcesBuildPhase;', 'isa = PBXResourcesBuildPhase;')
+      .replace('FieldTests/CaptureTests.swift', 'Field/NotATest.swift');
+    repository.source(projectPath, projectText);
+    const paths = [unbuilt, misplaced, `${root}/Field/Stray.swift`, `${root}/FieldTests/Stray.swift`,
+      `${root}/FieldUITests/Stray.swift`, `${root}/Stray.swift`, 'product/unregistered.swift', 'providers/alpha/Stray.swift'];
+    for (const path of paths) repository.source(path, '');
+    expect(repository.check().errors).toEqual(paths.map(swiftError));
   });
 });

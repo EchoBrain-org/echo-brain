@@ -1,0 +1,144 @@
+import base64
+import datetime
+import html
+import json
+import secrets
+import socket
+import uuid
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlsplit
+
+HOST, PORT = "127.0.0.1", 45710
+PROJECT_ID = "prj_173204b6-3dc1-481d-b131-0026ef251242"
+ORGANIZATION = f"org_{uuid.uuid4()}"
+PEOPLE = {}
+handoffs = {}
+submissions = []
+mode = "deliver"
+person = "A"
+
+
+def expiry():
+    return (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=15)).isoformat(
+        timespec="milliseconds"
+    ).replace("+00:00", "Z")
+
+
+def make_person(name):
+    expires = expiry()
+    return {
+        "organization_id": ORGANIZATION,
+        "principal_id": f"prn_{uuid.uuid4()}",
+        "membership_id": f"mem_{uuid.uuid4()}",
+        "display_name": f"Field Tester {name}",
+        "membership_type": "employee",
+        "identity_binding_id": f"oib_{uuid.uuid4()}",
+        "session_family_id": f"psf_{uuid.uuid4()}",
+        "access_token": name * 43,
+        "refresh_token": name.lower() * 43,
+        "access_expires_at": expires,
+        "refresh_expires_at": expires,
+        "hard_reauthentication_at": expires,
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def send(self, status, value=None, mime="application/json"):
+        body = json.dumps(value).encode() if mime == "application/json" and value is not None else value or b""
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def authorized(self):
+        return self.headers.get("Authorization") == f"Bearer {PEOPLE[person]['access_token']}"
+
+    def drop_connection(self):
+        self.connection.shutdown(socket.SHUT_RDWR)
+        self.close_connection = True
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == "/test":
+            self.send(200, submissions)
+        elif path.startswith("/browser/") and path.removeprefix("/browser/") in handoffs:
+            handoff = handoffs.pop(path.removeprefix("/browser/"))
+            session = base64.urlsafe_b64encode(json.dumps(PEOPLE[person]).encode()).decode().rstrip("=")
+            page = f"""<!doctype html><title>Echo Field test sign-in</title>
+<form id="handoff" method="post" action="{html.escape(handoff['url'])}">
+<input type="hidden" name="token" value="{html.escape(handoff['token'])}">
+<input type="hidden" name="session" value="{session}">
+<button>Continue as Field Tester</button>
+</form>"""
+            self.send(200, page.encode(), "text/html; charset=utf-8")
+        elif path == "/v2/person/projects" and self.authorized():
+            if mode == "offline":
+                self.drop_connection()
+                return
+            self.send(200, {
+                "schema_version": 2, "kind": "echo-project-list-v2", "next_cursor": None,
+                "items": [{"schema_version": 2, "kind": "echo-project-summary-v2", "project_id": PROJECT_ID,
+                           "name": "Site Survey", "created_at": expiry(), "role": "member", "status": "active"}],
+            })
+        else:
+            self.send(404)
+
+    def do_POST(self):
+        global mode, person
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.path == "/test":
+            settings = json.loads(body)
+            mode, person = settings["mode"], settings["person"]
+            if settings.get("reset"):
+                submissions.clear()
+                PEOPLE.update({name: make_person(name) for name in ("A", "B")})
+            self.send(200, submissions)
+        elif self.path == "/v2/session/oidc/begin":
+            begin = json.loads(body)
+            if begin.get("kind") != "existing_identity_login":
+                self.send(400)
+                return
+            handoff = str(uuid.uuid4())
+            handoffs[handoff] = begin["loopback_handoff"]
+            self.send(201, {"authorization_url": f"http://{HOST}:{PORT}/browser/{handoff}", "expires_at": expiry()})
+        elif self.path == "/v2/session/revocations":
+            self.send(204)
+        elif self.path == "/v2/session/refresh" and mode in ("revoked", "renew"):
+            session = PEOPLE[person]
+            if json.loads(body) != {"refresh_token": session["refresh_token"]}:
+                self.send(401)
+                return
+            session.update(access_token=secrets.token_urlsafe(32), refresh_token=secrets.token_urlsafe(32))
+            if mode == "renew":
+                mode = "deliver"
+            self.send(200, session)
+        elif self.path == "/v3/person/updates" and self.authorized():
+            submissions.append(body.decode())
+            if mode in ("offline", "drop_upload"):
+                self.drop_connection()
+                return
+            if mode in ("revoked", "renew"):
+                self.send(401)
+                return
+            if mode == "forbidden":
+                self.send(403)
+                return
+            capture = json.loads(body)
+            self.send(202, {
+                "schema_version": 3, "kind": "echo-person-update-receipt-v3", "state": "received",
+                "request_id": capture["request_id"] if mode == "deliver" else str(uuid.uuid4()),
+                "context_id": "ctx_" + "a" * 64, "received_at": expiry(),
+                "association_project_ids": capture["association_project_ids"], "audience": capture["audience"],
+            })
+        else:
+            self.send(401)
+
+
+if __name__ == "__main__":
+    PEOPLE.update({name: make_person(name) for name in ("A", "B")})
+    HTTPServer((HOST, PORT), Handler).serve_forever()

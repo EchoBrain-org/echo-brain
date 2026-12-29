@@ -64,10 +64,12 @@ are listed in `tools/check-architecture-boundaries.mjs`.
 Every production module has an owner. The gate follows whole modules, including
 unused re-exports, namespace/side-effect imports, type queries and literal dynamic
 imports. Runtime asset references obey the same direction. The native Swift
-app, its assemblies and the JavaScript source assembly of the retired Journey
-Explorer are gone. The gate rejects any Swift source under `product/` or
-`providers/`, except the Mac capture helper
-`product/echo-desktop/native/MeetingCapture.swift`, which it skips by name
+Mac app, its assemblies and the JavaScript source assembly of the retired
+Journey Explorer are gone. The gate rejects Swift under `providers/`. Under
+`product/` it admits only the Mac capture helper
+`product/echo-desktop/native/MeetingCapture.swift` and Swift files in the
+[Echo Field iPhone project's](../../product/echo-field/README.md) application,
+unit-test and UI-test target source build phases
 (`tools/lib/provider-ownership.mjs`).
 There is no provider-name registry, symbol-based
 traversal or exception mechanism.

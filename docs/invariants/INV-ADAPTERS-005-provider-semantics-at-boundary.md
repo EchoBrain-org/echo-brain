@@ -88,9 +88,10 @@ workspace cycles are rejected.
 The single architecture gate traverses whole modules, including type imports
 and inline import types, side effects, namespaces, unused barrel exports and
 literal dynamic imports. Runtime assets follow the same ownership direction.
-The gate rejects Swift source under `product/` or `providers/`, except the Mac
-meeting capture helper, `product/echo-desktop/native/MeetingCapture.swift`, which
-it skips by name. Checks inspect source instead of stale emitted code.
+The gate rejects Swift under `providers/`. Under `product/` it admits only the
+Mac meeting capture helper, `product/echo-desktop/native/MeetingCapture.swift`,
+and Swift files in the Echo Field iPhone application's and test targets' source
+build phases. Checks inspect source instead of stale emitted code.
 Architecture mutation tests cover each mechanism with
 positive controls, and an isolated build removes all provider/application
 workspaces before compiling the neutral packages. In a workspace that has a

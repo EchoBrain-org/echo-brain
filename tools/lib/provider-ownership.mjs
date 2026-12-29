@@ -6,6 +6,48 @@ const MODULE = /\.[cm]?[jt]sx?$/;
 const TEST = /(?:^|\/)(?:tests?|__tests__)\//;
 const within = (path, root) => path === root || path.startsWith(`${root}/`);
 
+function fieldBuildSources(tree) {
+  const root = 'product/echo-field';
+  const project = (textFile(tree, `${root}/EchoField.xcodeproj/project.pbxproj`) ?? '')
+    .replace(/"(?:\\.|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, match => match.startsWith('/') ? '' : match);
+  const objects = new Map();
+  const definitions = /^([ \t]+)([A-F0-9]{24})\s*=\s*\{([^\n{}]*|[\s\S]*?^\1)\};/gm;
+  for (const [, , id, body] of project.matchAll(definitions)) objects.set(id, body);
+
+  const object = id => objects.get(id) ?? '';
+  const field = (body, key) => body.match(new RegExp('(?:^|;)\\s*' + key + '\\s*=\\s*([^;]+);'))?.[1]
+    .trim().replace(/^"(.*)"$/, '$1');
+  const ids = (body, key) => field(body, key)?.match(/\b[A-F0-9]{24}\b/g) ?? [];
+  const projectRoot = object(project.match(/^\s*rootObject\s*=\s*([A-F0-9]{24})\s*;/m)?.[1]);
+  const targetDirectories = new Map([
+    ['EchoField', ['Field', 'application']],
+    ['FieldTests', ['FieldTests', 'bundle.unit-test']],
+    ['FieldUITests', ['FieldUITests', 'bundle.ui-testing']],
+  ]);
+  const sources = new Set();
+  if (field(projectRoot, 'isa') !== 'PBXProject') return sources;
+  for (const targetId of ids(projectRoot, 'targets')) {
+    const target = object(targetId);
+    const ownership = targetDirectories.get(field(target, 'name'));
+    if (!ownership || field(target, 'isa') !== 'PBXNativeTarget' ||
+        field(target, 'productType') !== `com.apple.product-type.${ownership[1]}`) continue;
+    const [directory] = ownership;
+    for (const phaseId of ids(target, 'buildPhases')) {
+      const phase = object(phaseId);
+      if (field(phase, 'isa') !== 'PBXSourcesBuildPhase') continue;
+      for (const fileId of ids(phase, 'files')) {
+        const buildFile = object(fileId);
+        if (field(buildFile, 'isa') !== 'PBXBuildFile') continue;
+        const reference = object(field(buildFile, 'fileRef'));
+        if (field(reference, 'isa') !== 'PBXFileReference' || field(reference, 'sourceTree') !== 'SOURCE_ROOT') continue;
+        const path = field(reference, 'path');
+        if (path && posix.dirname(path) === directory && /^[A-Za-z0-9_-]+\.swift$/.test(posix.basename(path))) sources.add(`${root}/${path}`);
+      }
+    }
+  }
+  return sources;
+}
+
 export function repositoryWorkspaces(tree) {
   const json = path => JSON.parse(textFile(tree, path));
   return json('package.json').workspaces.map(root => {
@@ -39,9 +81,9 @@ export function checkProviderOwnership(tree, architecture, resolveRelative, erro
   }
   const workspaces = repositoryWorkspaces(tree);
   const graph = providerModuleGraph(tree, resolveRelative, errors);
-  // The desktop build compiles this one native helper.
+  const fieldSources = fieldBuildSources(tree);
   for (const path of tree.keys()) {
-    if (path === 'product/echo-desktop/native/MeetingCapture.swift') continue;
+    if (path === 'product/echo-desktop/native/MeetingCapture.swift' || fieldSources.has(path)) continue;
     if ((path.startsWith('product/') || path.startsWith('providers/')) && path.endsWith('.swift')) {
       errors.push(`Swift source is retired and has no builder: ${path}`);
     }
