@@ -1,0 +1,98 @@
+import XCTest
+@testable import EchoField
+
+final class CaptureTests: XCTestCase {
+    private let owner = CaptureAccount(authority: "https://echo.example", organizationID: "o",
+                                       principalID: "p", membershipID: "m")
+    private let other = CaptureAccount(authority: "https://echo.example", organizationID: "o",
+                                       principalID: "q", membershipID: "n")
+
+    func testSaveReloadAndConfirmOnlyMatchingReceipt() throws {
+        let location = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            .appending(path: "outbox.json")
+        defer { try? FileManager.default.removeItem(at: location.deletingLastPathComponent()) }
+        var outbox = try Outbox.read(from: location)
+        let project = ProjectChoice(id: "prj_173204b6-3dc1-481d-b131-0026ef251242", name: "Survey")
+        let capture = try Capture(text: "Check valve 🧰\nPressure steady.  ", account: owner, destination: .project(project))
+        outbox.captures.append(capture)
+        outbox.replaceProjects([project], for: owner)
+        try outbox.write(to: location)
+
+        outbox = try Outbox.read(from: location)
+        var queued = try XCTUnwrap(outbox.captures(for: owner, pendingOnly: true).first)
+        XCTAssertEqual(queued.capturedAt, capture.capturedAt)
+        XCTAssertEqual(queued.requestBody, capture.requestBody)
+        XCTAssertEqual(queued.text, capture.text)
+        XCTAssertEqual(outbox.projects(for: owner), [project])
+        XCTAssertTrue(outbox.projects(for: other).isEmpty)
+        XCTAssertTrue(outbox.captures(for: other, pendingOnly: true).isEmpty)
+        XCTAssertNotNil(capture.id.range(of: #"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"#,
+                                         options: .regularExpression))
+
+        XCTAssertThrowsError(try queued.confirm(receipt(for: queued, id: UUID().uuidString.lowercased())))
+        XCTAssertThrowsError(try queued.confirm(receipt(for: queued, audience: Destination.onlyMe.audience)))
+        XCTAssertTrue(queued.isPending)
+        try queued.confirm(receipt(for: queued))
+        XCTAssertFalse(queued.isPending)
+        outbox.captures[0] = queued
+        try outbox.write(to: location)
+        let reopened = try Outbox.read(from: location)
+        XCTAssertTrue(reopened.captures(for: owner, pendingOnly: true).isEmpty)
+        XCTAssertEqual(reopened.captures(for: owner).first?.requestBody, capture.requestBody)
+    }
+
+    func testOnlyMeIsEncodedExplicitly() throws {
+        let capture = try Capture(text: "Private", account: owner, destination: .onlyMe)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: capture.requestBody) as? [String: Any])
+        XCTAssertEqual(payload["schema_version"] as? Int, 3)
+        XCTAssertEqual(payload["association_project_ids"] as? [String], [])
+        XCTAssertEqual(payload["audience"] as? [String: String], ["kind": "only_me"])
+        XCTAssertEqual(payload["request_id"] as? String, capture.id)
+    }
+
+    func testUploadTitleCountsWholeCharactersIncludingEllipsis() throws {
+        let token = String(repeating: "👩🏽‍🔧", count: 79)
+        XCTAssertEqual(try uploadTitle(token + "!"), token + "!")
+        XCTAssertEqual(try uploadTitle(token + " A"), token + "…")
+        XCTAssertEqual(try uploadTitle(token + "AB"), "Field note…")
+    }
+
+    func testUploadTitleOmitsPartialAmountsAndWords() throws {
+        let prefix = String(repeating: "a", count: 77)
+        XCTAssertEqual(try uploadTitle(prefix + " $275 credit"), prefix + "…")
+        XCTAssertEqual(try uploadTitle(prefix + " repair"), prefix + "…")
+    }
+
+    func testUploadTitleUsesOnlyFirstLineAndPreservesBody() throws {
+        XCTAssertEqual(try uploadTitle("  \nCheck\tvalve  \r\nPressure steady.  "), "Check valve")
+    }
+
+    private func uploadTitle(_ text: String) throws -> String {
+        let capture = try Capture(text: text, account: owner, destination: .onlyMe)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: capture.requestBody) as? [String: Any])
+        XCTAssertEqual(payload["text"] as? String, text)
+        return try XCTUnwrap(payload["title"] as? String)
+    }
+
+    func testTimestampAcceptsAuthorityMilliseconds() {
+        for milliseconds in 0...999 {
+            let date = "2026-12-19T12:34:56.\(String(format: "%03d", milliseconds))Z"
+            XCTAssertNotNil(Authority.timestamp(date), date)
+        }
+        XCTAssertNil(Authority.timestamp("2026-12-19T12:34:56Z"))
+        XCTAssertNil(Authority.timestamp("2026-02-30T12:34:56.000Z"))
+    }
+
+    func testRejectsEmptyAndOversizedCaptures() {
+        for content in ["\n ", "some\u{00}text", String(repeating: "a", count: 1024 * 1024)] {
+            XCTAssertThrowsError(try Capture(text: content, account: owner, destination: .onlyMe))
+        }
+    }
+
+    private func receipt(for capture: Capture, id: String? = nil, audience: UploadAudience? = nil) -> UploadReceipt {
+        UploadReceipt(schema_version: 3, kind: "echo-person-update-receipt-v3", state: "received",
+                      request_id: id ?? capture.id, context_id: "ctx_" + String(repeating: "a", count: 64),
+                      received_at: "2026-12-19T12:34:56.789Z", association_project_ids: capture.destination.projectIDs,
+                      audience: audience ?? capture.destination.audience)
+    }
+}

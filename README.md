@@ -28,6 +28,10 @@ Person session state is stored below
 `~/.local/share/echo-brain/person/` with a `0700` directory and `0600` files.
 Tokens are never printed by successful commands.
 
+The [Echo Field iPhone pilot](product/echo-field/README.md) captures notes for
+**Only me** or a project on staging. Build it in Xcode. The desktop and CLI
+update feed does not distribute it.
+
 ### Organization server
 
 `@echo-brain/organization-authority` is the deployable service. It composes:
