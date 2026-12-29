@@ -91,7 +91,8 @@ struct CaptureBar: View {
                 store.talk(.cancelled)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(face?.title ?? talkTitle)
+            .accessibilityLabel(hold == nil ? face?.title ?? talkTitle : "Recording. Double tap to send.")
+            .accessibilityHint("Double tap to start. Double tap again to send.")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { store.talk(hold == nil ? .pressed(Date()) : .released(Date())) }
             .accessibilityIdentifier("talk")
