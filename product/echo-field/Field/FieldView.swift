@@ -19,7 +19,7 @@ struct FieldView: View {
         .preferredColorScheme(.dark)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { store.cancelSignIn() }
-            if phase != .active { store.cancelHold() }
+            if phase == .active { Task { await store.recheckSpeechProblem() } } else { store.cancelHold() }
         }
         .task { await store.refreshProjects() }
     }
@@ -74,6 +74,7 @@ struct FieldView: View {
                 .padding(.top, 16)
                 .padding(.bottom, 6)
         }
+        .task { await store.prepareSpeech() }
         .sensoryFeedback(.impact, trigger: isLive) { _, isLive in isLive }
         .sensoryFeedback(trigger: store.talk.phase) { _, now in
             switch now {

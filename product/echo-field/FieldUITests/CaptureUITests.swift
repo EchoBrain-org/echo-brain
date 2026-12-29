@@ -196,7 +196,7 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(attempts, [])
     }
 
-    private func launchSignedIn(spokenText: String? = nil) -> XCUIApplication {
+    private func launchSignedIn(spokenText: String = "") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["ECHO_FIELD_AUTHORITY_URL"] = origin.absoluteString
         app.launchEnvironment["ECHO_FIELD_SPOKEN_TEXT"] = spokenText

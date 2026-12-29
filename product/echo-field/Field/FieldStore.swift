@@ -17,6 +17,8 @@ final class FieldStore: ObservableObject {
     private var ready = false
     private var sendWhenReady = false
     private let speech = makeSpeechSource()
+    private var askedForSpeech = false
+    private var speechProblem: SpeechProblem?
     private var listening: Task<Void, Never>?
     private var settling: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
@@ -83,18 +85,32 @@ final class FieldStore: ObservableObject {
         catch { notice = "Couldn’t save your choice to this iPhone. Try again." }
     }
 
+    func prepareSpeech() async {
+        guard !askedForSpeech else { return }
+        askedForSpeech = true
+        speechProblem = await speech.prepare()
+    }
+
+    func recheckSpeechProblem() async {
+        guard speechProblem != nil else { return }
+        speechProblem = await speech.prepare()
+    }
+
     func talk(_ event: TalkEvent) {
         if case .pressed = event, !canTalk { return }
         var next = talk
         let effects = next.handle(event)
         if next != talk {
             talk = next
+            if case .hint(.unavailable) = talk.phase {
+                notice = "Allow Microphone and Speech Recognition for Echo Field in Settings, or type the note."
+            }
             scheduleExpiry()
         }
         for effect in effects {
             switch effect {
             case .startListening:
-                listening = Task { await listen() }
+                if let speechProblem { talk(.failed(speechProblem)) } else { listening = Task { await listen() } }
             case .finishListening:
                 speech.finish()
                 settling = schedule(.settled, after: .seconds(1))
@@ -137,7 +153,6 @@ final class FieldStore: ObservableObject {
             guard !Task.isCancelled, case .holding(let hold) = talk.phase, hold.heard.isEmpty else { return }
             throw SpeechProblem.failed
         } catch let problem as SpeechProblem {
-            notice = "Allow Microphone and Speech Recognition for Echo Field in Settings, or type the note."
             talk(.failed(problem))
         } catch {}
     }

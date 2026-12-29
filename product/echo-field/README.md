@@ -4,7 +4,7 @@ Echo Field is a SwiftUI iPhone app for capturing a note in Echo Brain staging in
 
 Choose where your notes go once, either a project or **Only me**. The app remembers the choice for your account. Current members of a project can see its notes.
 
-To capture a note, hold **Hold to talk**, speak, and let go. To cancel, slide your finger up, away from the bar, before you let go. The iPhone turns the speech into text itself, so the audio never leaves the phone. iOS asks for microphone and speech recognition access the first time. To write a note instead, tap **Type**.
+To capture a note, hold **Hold to talk**, speak, and let go. To cancel, slide your finger up, away from the bar, before you let go. The iPhone turns the speech into text itself, so the audio never leaves the phone. iOS asks for microphone and speech recognition access when you first reach the home screen. To write a note instead, tap **Type**.
 
 The app writes each note to the iPhone before it tries to send the note. A note that has not been sent reads **Saved on this phone** and stays with the account that saved it. If delivery is unconfirmed, use **Retry** to check the original note. If a destination is unavailable, check your project access. If prompted, sign in again with the same account. After an Only me note is sent, open it under **Only me** on ECHO desktop and choose **Update document** for a private edit.
 

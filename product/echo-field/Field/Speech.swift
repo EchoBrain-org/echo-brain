@@ -3,6 +3,7 @@ import Speech
 
 @MainActor
 protocol SpeechSource: AnyObject {
+    func prepare() async -> SpeechProblem?
     func start() async throws -> AsyncStream<String>
     func finish()
     func stop()
@@ -20,23 +21,34 @@ final class DeviceSpeech: SpeechSource {
     private let audio = DispatchQueue(label: "org.echobrain.field.speech", qos: .userInteractive)
     private var recording: Recording?
 
-    func start() async throws -> AsyncStream<String> {
-        guard let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition else {
-            throw SpeechProblem.unsupported
+    func prepare() async -> SpeechProblem? {
+        guard Self.recognizer() != nil else { return .unsupported }
+        _ = await AVAudioApplication.requestRecordPermission()
+        await withCheckedContinuation { answered in
+            SFSpeechRecognizer.requestAuthorization { _ in answered.resume() }
         }
-        guard await AVAudioApplication.requestRecordPermission() else { throw SpeechProblem.microphoneDenied }
-        let speech = await withCheckedContinuation { reply in
-            SFSpeechRecognizer.requestAuthorization { reply.resume(returning: $0) }
-        }
-        guard speech == .authorized else { throw SpeechProblem.speechDenied }
-        try Task.checkCancellation()
+        return Self.refusal()
+    }
 
+    func start() async throws -> AsyncStream<String> {
+        guard let recognizer = Self.recognizer() else { throw SpeechProblem.unsupported }
+        if let refusal = Self.refusal() { throw refusal }
         let recording = Recording(recognizer: recognizer)
         self.recording = recording
         try await withCheckedThrowingContinuation { reply in
             audio.async { reply.resume(with: Result { try recording.begin() }.mapError { _ in SpeechProblem.failed }) }
         }
         return recording.transcripts
+    }
+
+    private static func recognizer() -> SFSpeechRecognizer? {
+        SFSpeechRecognizer().flatMap { $0.supportsOnDeviceRecognition ? $0 : nil }
+    }
+
+    private static func refusal() -> SpeechProblem? {
+        if AVAudioApplication.shared.recordPermission != .granted { return .microphoneDenied }
+        if SFSpeechRecognizer.authorizationStatus() != .authorized { return .speechDenied }
+        return nil
     }
 
     func finish() {
@@ -126,6 +138,8 @@ final class ScriptedSpeech: SpeechSource {
     private var updates: AsyncStream<String>.Continuation?
 
     init(text: String) { self.text = text }
+
+    func prepare() async -> SpeechProblem? { nil }
 
     func start() async throws -> AsyncStream<String> {
         let (transcripts, updates) = AsyncStream<String>.makeStream()
