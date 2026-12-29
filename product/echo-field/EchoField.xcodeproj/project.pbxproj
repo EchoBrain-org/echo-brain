@@ -83,6 +83,26 @@
 			isa = PBXBuildFile;
 			fileRef = 6170A98EA9CE483B754491CD;
 		};
+		A858FC542F27852A2C58644E = {
+			isa = PBXFileReference;
+			path = "Field/Look.swift";
+			sourceTree = SOURCE_ROOT;
+			lastKnownFileType = "sourcecode.swift";
+		};
+		94A0B1BD47B77F521657FC89 = {
+			isa = PBXBuildFile;
+			fileRef = A858FC542F27852A2C58644E;
+		};
+		8BD94AC46A961B1ADE7CD5B4 = {
+			isa = PBXFileReference;
+			path = "Field/CaptureBar.swift";
+			sourceTree = SOURCE_ROOT;
+			lastKnownFileType = "sourcecode.swift";
+		};
+		B8F4560EFB3257531853C09C = {
+			isa = PBXBuildFile;
+			fileRef = 8BD94AC46A961B1ADE7CD5B4;
+		};
 		F069635F4AF6593FAD3DA224 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -95,6 +115,8 @@
 				5A41A4A19ACD57B086A438B6,
 				B1ED83DD70B7B123E8E15315,
 				CD08C22175850B1F97EC919D,
+				94A0B1BD47B77F521657FC89,
+				B8F4560EFB3257531853C09C,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -135,6 +157,8 @@
 				68551505AEF652A6B0DE89DF,
 				C47061FE90C1C39E3C3C097E,
 				6170A98EA9CE483B754491CD,
+				A858FC542F27852A2C58644E,
+				8BD94AC46A961B1ADE7CD5B4,
 				C5FDFE733D835D13AC6970B0,
 			);
 		};
