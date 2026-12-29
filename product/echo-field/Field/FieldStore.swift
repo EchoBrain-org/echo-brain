@@ -122,11 +122,6 @@ final class FieldStore: ObservableObject {
         }
     }
 
-    func cancelHold() {
-        talk(.moved(away: true))
-        talk(.released(Date()))
-    }
-
     private func scheduleExpiry() {
         expiry?.cancel()
         switch talk.phase {
@@ -247,7 +242,7 @@ final class FieldStore: ObservableObject {
             return
         }
         work = .signOut
-        cancelHold()
+        talk(.cancelled)
         self.session = nil
         needsSignIn = false
         draft = ""

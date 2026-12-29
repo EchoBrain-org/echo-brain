@@ -19,7 +19,7 @@ struct FieldView: View {
         .preferredColorScheme(.dark)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { store.cancelSignIn() }
-            if phase == .active { Task { await store.recheckSpeechProblem() } } else { store.cancelHold() }
+            if phase == .active { Task { await store.recheckSpeechProblem() } } else { store.talk(.cancelled) }
         }
         .task { await store.refreshProjects() }
     }

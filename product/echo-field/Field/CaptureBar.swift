@@ -89,7 +89,7 @@ struct CaptureBar: View {
             .onChange(of: touching) { _, touching in
                 guard !touching, pressing else { return }
                 pressing = false
-                store.cancelHold()
+                store.talk(.cancelled)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(face?.title ?? talkTitle)

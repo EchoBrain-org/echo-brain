@@ -76,7 +76,9 @@ struct TalkSession: Equatable {
             if time.timeIntervalSince(hold.began) < Self.minimumHold { return stop(showing: .keepHolding) }
             phase = .finishing(hold)
             return [.finishListening]
-        case (.finishing(let hold), .settled):
+        case (.holding, .cancelled):
+            return stop(showing: .cancelled)
+        case (.finishing(let hold), .settled), (.finishing(let hold), .cancelled):
             return send(hold, orShow: .nothingHeard)
         case (.holding(let hold), .ended):
             return send(hold, orShow: .unavailable(.failed))
