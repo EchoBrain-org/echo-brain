@@ -117,7 +117,12 @@ final class FieldStore: ObservableObject {
                 settling?.cancel()
                 speech.stop()
             case .send(let text):
-                if let id = keep(text) { talk(.saved(captureID: id)) } else { draft = text }
+                if let id = keep(text) {
+                    talk(.saved(captureID: id))
+                } else {
+                    draft = text
+                    if destination == nil { notice = "Choose where this note goes, then send." }
+                }
             }
         }
     }
