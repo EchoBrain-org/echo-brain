@@ -118,7 +118,7 @@ struct CaptureBar: View {
         Button { opened = true } label: { cell(Face(title: "Type", icon: "keyboard")) }
             .buttonStyle(CellButtonStyle())
             .overlay(alignment: .leading) { divider.opacity(face == nil ? 1 : 0) }
-            .disabled(!store.canTalk || hold != nil)
+            .disabled(!store.canTalk || face != nil)
             .accessibilityIdentifier("type")
     }
 
