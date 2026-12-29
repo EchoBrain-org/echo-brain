@@ -72,6 +72,21 @@ final class TalkTests: XCTestCase {
         XCTAssertEqual(reporting.phase, .holding(Hold(began: start)))
     }
 
+    func testWordsBeforeAPauseStayInTheTranscript() {
+        var restarting = Transcript()
+        XCTAssertEqual(restarting.take("The floor", endsUtterance: false), "The floor")
+        XCTAssertEqual(restarting.take("The floor is wet.", endsUtterance: true), "The floor is wet.")
+        XCTAssertEqual(restarting.take("The", endsUtterance: false), "The floor is wet. The")
+        XCTAssertEqual(restarting.take("The cones are out near the door.", endsUtterance: true),
+                       "The floor is wet. The cones are out near the door.")
+        XCTAssertEqual(restarting.take("Call Maria about the forklift schedule.", endsUtterance: false),
+                       "The floor is wet. The cones are out near the door. Call Maria about the forklift schedule.")
+
+        var continuing = Transcript()
+        XCTAssertEqual(continuing.take("The floor is wet.", endsUtterance: true), "The floor is wet.")
+        XCTAssertEqual(continuing.take("The floor is wet. The cones", endsUtterance: false), "The floor is wet. The cones")
+    }
+
     private func holding(heard text: String) -> TalkSession {
         var talk = TalkSession()
         _ = talk.handle(.pressed(start))
