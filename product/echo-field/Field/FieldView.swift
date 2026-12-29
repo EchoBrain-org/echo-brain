@@ -107,7 +107,10 @@ struct FieldView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Notes go to").smallCaps()
                         HStack(spacing: 8) {
-                            Text(store.destination?.name ?? "Choose project").font(.title3.weight(.semibold)).lineLimit(1)
+                            Text(store.destination?.name ?? "Choose project")
+                                .font(.title3.weight(.semibold))
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
                             Image(systemName: "chevron.down").font(.caption).foregroundStyle(.muted)
                         }
                     }
