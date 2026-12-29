@@ -55,10 +55,12 @@ struct CaptureBar: View {
     private var face: Face? {
         if fieldIsOpen { return nil }
         switch store.talk.phase {
-        case .idle, .finishing, .hint:
+        case .idle, .hint:
             return nil
         case .holding(let hold):
             return hold.away ? Face(title: "Release to cancel", icon: "xmark") : Face(title: "Release to send", icon: "mic")
+        case .finishing:
+            return Face(title: CaptureStatus.sending.rawValue, runs: true)
         case .sent(let captureID):
             guard let capture = store.captures.first(where: { $0.id == captureID }) else { return nil }
             let status = store.status(of: capture)

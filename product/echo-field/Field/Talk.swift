@@ -4,6 +4,8 @@ struct Hold: Equatable {
     let began: Date
     var heard = ""
     var away = false
+
+    var heardWords: Bool { !heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 enum SpeechProblem: Error, Equatable { case microphoneDenied, speechDenied, unsupported, failed }
@@ -43,14 +45,21 @@ struct TalkSession: Equatable {
         case (.holding(var hold), .heard(let text)):
             hold.heard = text
             phase = .holding(hold)
+        case (.finishing(var hold), .heard(let text)):
+            hold.heard = text
+            phase = .finishing(hold)
         case (.holding(var hold), .moved(let away)):
             hold.away = away
             phase = .holding(hold)
         case (.holding(let hold), .released(let time)):
-            return release(hold, at: time)
+            if hold.away { return stop(showing: .cancelled) }
+            if time.timeIntervalSince(hold.began) < Self.minimumHold { return stop(showing: .keepHolding) }
+            phase = .finishing(hold)
+            return [.finishListening]
+        case (.finishing(let hold), .settled):
+            return send(hold, orShow: .nothingHeard)
         case (.holding, .failed(let problem)):
-            phase = .hint(.unavailable(problem))
-            return [.stopListening]
+            return stop(showing: .unavailable(problem))
         case (.idle, .saved(let captureID)):
             phase = .sent(captureID: captureID)
         case (.hint, .expired), (.sent, .expired):
@@ -61,17 +70,14 @@ struct TalkSession: Equatable {
         return []
     }
 
-    private mutating func release(_ hold: Hold, at time: Date) -> [TalkEffect] {
-        if hold.away {
-            phase = .hint(.cancelled)
-        } else if time.timeIntervalSince(hold.began) < Self.minimumHold {
-            phase = .hint(.keepHolding)
-        } else if hold.heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            phase = .hint(.nothingHeard)
-        } else {
-            phase = .idle
-            return [.stopListening, .send(hold.heard)]
-        }
+    private mutating func send(_ hold: Hold, orShow hint: TalkHint) -> [TalkEffect] {
+        guard hold.heardWords else { return stop(showing: hint) }
+        phase = .idle
+        return [.stopListening, .send(hold.heard)]
+    }
+
+    private mutating func stop(showing hint: TalkHint) -> [TalkEffect] {
+        phase = .hint(hint)
         return [.stopListening]
     }
 }

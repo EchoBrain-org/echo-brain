@@ -18,6 +18,7 @@ final class FieldStore: ObservableObject {
     private var sendWhenReady = false
     private let speech = makeSpeechSource()
     private var listening: Task<Void, Never>?
+    private var settling: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
     private let location: URL
     private let authority: Authority
@@ -95,9 +96,11 @@ final class FieldStore: ObservableObject {
             case .startListening:
                 listening = Task { await listen() }
             case .finishListening:
-                break
+                speech.finish()
+                settling = schedule(.settled, after: .seconds(1))
             case .stopListening:
                 listening?.cancel()
+                settling?.cancel()
                 speech.stop()
             case .send(let text):
                 if let id = keep(text) { talk(.saved(captureID: id)) } else { draft = text }
@@ -114,17 +117,21 @@ final class FieldStore: ObservableObject {
         expiry?.cancel()
         switch talk.phase {
         case .idle, .holding, .finishing: break
-        case .hint, .sent:
-            expiry = Task {
-                guard (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
-                talk(.expired)
-            }
+        case .hint, .sent: expiry = schedule(.expired, after: .seconds(1.5))
+        }
+    }
+
+    private func schedule(_ event: TalkEvent, after delay: Duration) -> Task<Void, Never> {
+        Task {
+            try? await Task.sleep(for: delay)
+            if !Task.isCancelled { talk(event) }
         }
     }
 
     private func listen() async {
         do {
             for await words in try await speech.start() where !Task.isCancelled { talk(.heard(words)) }
+            if !Task.isCancelled { talk(.settled) }
             guard !Task.isCancelled, case .holding(let hold) = talk.phase, hold.heard.isEmpty else { return }
             throw SpeechProblem.failed
         } catch let problem as SpeechProblem {

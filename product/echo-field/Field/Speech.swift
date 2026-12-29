@@ -4,6 +4,7 @@ import Speech
 @MainActor
 protocol SpeechSource: AnyObject {
     func start() async throws -> AsyncStream<String>
+    func finish()
     func stop()
 }
 
@@ -36,6 +37,11 @@ final class DeviceSpeech: SpeechSource {
             audio.async { reply.resume(with: Result { try recording.begin() }.mapError { _ in SpeechProblem.failed }) }
         }
         return recording.transcripts
+    }
+
+    func finish() {
+        guard let recording else { return }
+        audio.async { recording.finish() }
     }
 
     func stop() {
@@ -100,9 +106,13 @@ private final class Recording: @unchecked Sendable {
         if error != nil || result?.isFinal == true { updates.finish() }
     }
 
-    func end() {
+    func finish() {
         engine.stop()
         request.endAudio()
+    }
+
+    func end() {
+        finish()
         task?.cancel()
         updates.finish()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -113,11 +123,13 @@ private final class Recording: @unchecked Sendable {
 final class ScriptedSpeech: SpeechSource {
     private let text: String
     private var speaking: Task<Void, Never>?
+    private var updates: AsyncStream<String>.Continuation?
 
     init(text: String) { self.text = text }
 
     func start() async throws -> AsyncStream<String> {
         let (transcripts, updates) = AsyncStream<String>.makeStream()
+        self.updates = updates
         speaking = Task { [text] in
             var spoken = 0
             var pause = Duration.milliseconds(200)
@@ -131,6 +143,15 @@ final class ScriptedSpeech: SpeechSource {
         return transcripts
     }
 
-    func stop() { speaking?.cancel() }
+    func finish() {
+        speaking?.cancel()
+        updates?.yield(text)
+        updates?.finish()
+    }
+
+    func stop() {
+        speaking?.cancel()
+        updates?.finish()
+    }
 }
 #endif

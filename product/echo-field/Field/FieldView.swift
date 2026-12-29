@@ -60,7 +60,11 @@ struct FieldView: View {
         VStack(spacing: 0) {
             header(session)
             Hairline()
-            if case .holding(let hold) = store.talk.phase { HoldPanel(hold: hold) } else { list }
+            switch store.talk.phase {
+            case .holding(let hold): HoldPanel(hold: hold, isRecording: true)
+            case .finishing(let hold) where hold.heardWords: HoldPanel(hold: hold, isRecording: false)
+            default: list
+            }
             notice
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
@@ -316,27 +320,13 @@ private extension View {
 
 private struct HoldPanel: View {
     let hold: Hold
+    let isRecording: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Spacer(minLength: 0)
-            TimelineView(.periodic(from: hold.began, by: 0.5)) { moment in
-                let halves = Int((moment.date.timeIntervalSince(hold.began) * 2).rounded())
-                HStack(spacing: 8) {
-                    Color.recording
-                        .frame(width: 8, height: 8)
-                        .scaleEffect(reduceMotion || halves.isMultiple(of: 2) ? 1 : 1.5)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: halves)
-                        .accessibilityHidden(true)
-                    Text(Duration.seconds(halves / 2).formatted(.time(pattern: .minuteSecond)))
-                        .font(.subheadline)
-                        .monospacedDigit()
-                        .foregroundStyle(.soft)
-                    Spacer()
-                    Text("Slide away to cancel").font(.footnote).foregroundStyle(.muted)
-                }
-            }
+            if isRecording { recordingRow }
             if !hold.heard.isEmpty {
                 ViewThatFits(in: .vertical) {
                     transcript
@@ -347,6 +337,25 @@ private struct HoldPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.top, 20)
+    }
+
+    private var recordingRow: some View {
+        TimelineView(.periodic(from: hold.began, by: 0.5)) { moment in
+            let halves = Int((moment.date.timeIntervalSince(hold.began) * 2).rounded())
+            HStack(spacing: 8) {
+                Color.recording
+                    .frame(width: 8, height: 8)
+                    .scaleEffect(reduceMotion || halves.isMultiple(of: 2) ? 1 : 1.5)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: halves)
+                    .accessibilityHidden(true)
+                Text(Duration.seconds(halves / 2).formatted(.time(pattern: .minuteSecond)))
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(.soft)
+                Spacer()
+                Text("Slide away to cancel").font(.footnote).foregroundStyle(.muted)
+            }
+        }
     }
 
     private var transcript: some View {
