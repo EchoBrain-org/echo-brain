@@ -58,7 +58,8 @@ struct CaptureBar: View {
         case .idle, .hint:
             return nil
         case .holding(let hold):
-            return hold.away ? Face(title: "Release to cancel", icon: "xmark") : Face(title: "Release to send", icon: "mic")
+            if hold.away { return Face(title: "Release to cancel", icon: "xmark") }
+            return Face(title: hold.live ? "Release to send" : "Starting", icon: "mic")
         case .finishing:
             return Face(title: CaptureStatus.sending.rawValue, runs: true)
         case .sent(let captureID):

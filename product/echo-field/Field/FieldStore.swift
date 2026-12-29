@@ -130,7 +130,9 @@ final class FieldStore: ObservableObject {
 
     private func listen() async {
         do {
-            for await words in try await speech.start() where !Task.isCancelled { talk(.heard(words)) }
+            let transcripts = try await speech.start()
+            if !Task.isCancelled { talk(.listening) }
+            for await words in transcripts where !Task.isCancelled { talk(.heard(words)) }
             if !Task.isCancelled { talk(.settled) }
             guard !Task.isCancelled, case .holding(let hold) = talk.phase, hold.heard.isEmpty else { return }
             throw SpeechProblem.failed

@@ -61,7 +61,7 @@ struct FieldView: View {
             header(session)
             Hairline()
             switch store.talk.phase {
-            case .holding(let hold): HoldPanel(hold: hold, isRecording: true)
+            case .holding(let hold) where hold.live: HoldPanel(hold: hold, isRecording: true)
             case .finishing(let hold) where hold.heardWords: HoldPanel(hold: hold, isRecording: false)
             default: list
             }
@@ -74,11 +74,10 @@ struct FieldView: View {
                 .padding(.top, 16)
                 .padding(.bottom, 6)
         }
-        .sensoryFeedback(trigger: store.talk.phase) { before, now in
-            switch (before, now) {
-            case (.holding, .holding): nil
-            case (_, .holding): .impact
-            case (_, .hint(.keepHolding)), (_, .hint(.cancelled)): .warning
+        .sensoryFeedback(.impact, trigger: isLive) { _, isLive in isLive }
+        .sensoryFeedback(trigger: store.talk.phase) { _, now in
+            switch now {
+            case .hint(.keepHolding), .hint(.cancelled): .warning
             default: nil
             }
         }
@@ -151,6 +150,11 @@ struct FieldView: View {
 
     private var isHolding: Bool {
         if case .holding = store.talk.phase { return true }
+        return false
+    }
+
+    private var isLive: Bool {
+        if case .holding(let hold) = store.talk.phase { return hold.live }
         return false
     }
 
@@ -321,6 +325,7 @@ private extension View {
 private struct HoldPanel: View {
     let hold: Hold
     let isRecording: Bool
+    @State private var appeared = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -340,8 +345,8 @@ private struct HoldPanel: View {
     }
 
     private var recordingRow: some View {
-        TimelineView(.periodic(from: hold.began, by: 0.5)) { moment in
-            let halves = Int((moment.date.timeIntervalSince(hold.began) * 2).rounded())
+        TimelineView(.periodic(from: appeared, by: 0.5)) { moment in
+            let halves = Int((moment.date.timeIntervalSince(appeared) * 2).rounded())
             HStack(spacing: 8) {
                 Color.recording
                     .frame(width: 8, height: 8)

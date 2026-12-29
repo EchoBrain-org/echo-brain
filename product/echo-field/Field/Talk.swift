@@ -44,6 +44,9 @@ struct TalkSession: Equatable {
         case (.idle, .pressed(let time)), (.hint, .pressed(let time)), (.sent, .pressed(let time)):
             phase = .holding(Hold(began: time))
             return [.startListening]
+        case (.holding(var hold), .listening):
+            hold.live = true
+            phase = .holding(hold)
         case (.holding(var hold), .heard(let text)):
             hold.heard = text
             phase = .holding(hold)
