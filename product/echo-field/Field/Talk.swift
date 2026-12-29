@@ -2,6 +2,7 @@ import Foundation
 
 struct Hold: Equatable {
     let began: Date
+    var live = false
     var heard = ""
     var away = false
 
@@ -22,6 +23,7 @@ enum TalkPhase: Equatable {
 
 enum TalkEvent {
     case pressed(Date)
+    case listening
     case heard(String)
     case moved(away: Bool)
     case released(Date)

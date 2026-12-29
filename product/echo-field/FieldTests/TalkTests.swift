@@ -18,6 +18,14 @@ final class TalkTests: XCTestCase {
         XCTAssertEqual(talk.phase, .idle)
     }
 
+    func testHoldIsLiveOnlyOnceTheMicrophoneListens() {
+        var talk = TalkSession()
+        _ = talk.handle(.pressed(start))
+        XCTAssertEqual(talk.phase, .holding(Hold(began: start, live: false)))
+        XCTAssertEqual(talk.handle(.listening), [])
+        XCTAssertEqual(talk.phase, .holding(Hold(began: start, live: true)))
+    }
+
     func testShortHoldSendsNothing() {
         var talk = holding(heard: words)
         XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(0.29))), [.stopListening])
