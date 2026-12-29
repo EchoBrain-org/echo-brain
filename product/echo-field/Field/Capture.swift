@@ -128,6 +128,10 @@ struct Capture: Codable, Identifiable {
     }
 }
 
+enum CaptureStatus: String {
+    case sent = "Sent", sending = "Sending", saved = "Saved on this phone"
+}
+
 struct UploadReceipt: Codable {
     let schema_version: Int
     let kind: String

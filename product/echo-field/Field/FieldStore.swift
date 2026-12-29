@@ -6,7 +6,7 @@ final class FieldStore: ObservableObject {
     private enum Work { case login, projects, sending, signOut }
 
     @Published var draft = ""
-    @Published var destination: Destination?
+    @Published private(set) var talk = TalkSession()
     @Published private(set) var session: PersonSession?
     @Published private(set) var notice: String?
     @Published private(set) var browserURL: URL?
@@ -16,6 +16,9 @@ final class FieldStore: ObservableObject {
     private var login: BrowserLogin?
     private var ready = false
     private var sendWhenReady = false
+    private let speech = makeSpeechSource()
+    private var listening: Task<Void, Never>?
+    private var expiry: Task<Void, Never>?
     private let location: URL
     private let authority: Authority
     private let keychain: SessionKeychain
@@ -50,34 +53,103 @@ final class FieldStore: ObservableObject {
         return outbox.projects(for: account)
     }
 
+    var destination: Destination? {
+        guard let account else { return nil }
+        return outbox.destination(for: account)
+    }
+
     var pendingCount: Int { captures.filter(\.isPending).count }
-    var isSending: Bool { work == .sending }
+    var isSending: Bool { work == .sending || (sendWhenReady && !needsSignIn) }
     var isSigningIn: Bool { work == .login }
     var isLoadingProjects: Bool { work == .projects }
     var canSignIn: Bool { ready && work == nil }
     var canSignOut: Bool { work == nil }
     var canRetry: Bool { !needsSignIn && work == nil && pendingCount > 0 }
     var canRefreshProjects: Bool { ready && session != nil && !needsSignIn && work == nil }
-    var canSave: Bool {
-        ready && account != nil && destination != nil && work != .login
-            && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    var canTalk: Bool { ready && account != nil && destination != nil && work != .login }
+    var canSave: Bool { canTalk && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    func status(of capture: Capture) -> CaptureStatus {
+        if !capture.isPending { return .sent }
+        return isSending ? .sending : .saved
+    }
+
+    func choose(_ destination: Destination) {
+        guard let account else { return }
+        var updated = outbox
+        updated.remember(destination, for: account)
+        do { try save(updated) }
+        catch { notice = "Couldn’t save your choice to this iPhone. Try again." }
+    }
+
+    func talk(_ event: TalkEvent) {
+        if case .pressed = event, !canTalk { return }
+        var next = talk
+        let effects = next.handle(event)
+        if next != talk {
+            talk = next
+            scheduleExpiry()
+        }
+        for effect in effects {
+            switch effect {
+            case .startListening:
+                listening = Task { await listen() }
+            case .stopListening:
+                listening?.cancel()
+                speech.stop()
+            case .send(let text):
+                if let id = keep(text) { talk(.saved(captureID: id)) } else { draft = text }
+            }
+        }
+    }
+
+    func cancelHold() {
+        talk(.moved(away: true))
+        talk(.released(Date()))
+    }
+
+    private func scheduleExpiry() {
+        expiry?.cancel()
+        switch talk.phase {
+        case .idle, .holding: break
+        case .hint, .sent:
+            expiry = Task {
+                guard (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
+                talk(.expired)
+            }
+        }
+    }
+
+    private func listen() async {
+        do {
+            for await words in try await speech.start() where !Task.isCancelled { talk(.heard(words)) }
+            guard !Task.isCancelled, case .holding(let hold) = talk.phase, hold.heard.isEmpty else { return }
+            throw SpeechProblem.failed
+        } catch let problem as SpeechProblem {
+            notice = "Allow Microphone and Speech Recognition for Echo Field in Settings, or type the note."
+            talk(.failed(problem))
+        } catch {}
     }
 
     func save() -> Bool {
-        guard canSave, let account, let destination else { return false }
+        guard canSave, keep(draft) != nil else { return false }
+        draft = ""
+        return true
+    }
+
+    private func keep(_ text: String) -> Capture.ID? {
+        guard canTalk, let account, let destination else { return nil }
         do {
-            let capture = try Capture(text: draft, account: account, destination: destination)
+            let capture = try Capture(text: text, account: account, destination: destination)
             var updated = outbox
             updated.captures.insert(capture, at: 0)
             try save(updated)
-            draft = ""
-            self.destination = nil
             notice = needsSignIn ? "Saved on this iPhone. Sign in again to deliver." : nil
             if !needsSignIn {
                 sendWhenReady = true
                 Task { await deliverSavedCaptures() }
             }
-            return true
+            return capture.id
         } catch FieldError.invalidText {
             notice = "Remove unsupported control characters from the note."
         } catch FieldError.noteTooLarge {
@@ -85,7 +157,7 @@ final class FieldStore: ObservableObject {
         } catch {
             notice = "Couldn’t save to this iPhone. Your text is still here."
         }
-        return false
+        return nil
     }
 
     func signIn() async {
@@ -118,7 +190,6 @@ final class FieldStore: ObservableObject {
                     try keychain.write(newSession)
                     if account != newSession.account(at: authority) {
                         draft = ""
-                        destination = nil
                         sendWhenReady = false
                     }
                     session = newSession
@@ -150,9 +221,9 @@ final class FieldStore: ObservableObject {
             return
         }
         work = .signOut
+        cancelHold()
         self.session = nil
         needsSignIn = false
-        destination = nil
         draft = ""
         notice = nil
         sendWhenReady = false
@@ -169,9 +240,6 @@ final class FieldStore: ObservableObject {
             var updated = outbox
             updated.replaceProjects(choices, for: account)
             try save(updated)
-            if case .project(let choice) = destination {
-                destination = choices.first { $0.id == choice.id }.map(Destination.project)
-            }
         } catch FieldError.unauthorized {
             notice = "Sign in again to refresh your projects."
         } catch {

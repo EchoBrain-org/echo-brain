@@ -266,7 +266,7 @@ struct FieldView: View {
     }
 
     private func choose(_ destination: Destination) {
-        store.destination = destination
+        store.choose(destination)
         showDestinations = false
     }
 
