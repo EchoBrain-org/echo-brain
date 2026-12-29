@@ -73,6 +73,16 @@
 			isa = PBXBuildFile;
 			fileRef = C47061FE90C1C39E3C3C097E;
 		};
+		6170A98EA9CE483B754491CD = {
+			isa = PBXFileReference;
+			path = "Field/Speech.swift";
+			sourceTree = SOURCE_ROOT;
+			lastKnownFileType = "sourcecode.swift";
+		};
+		CD08C22175850B1F97EC919D = {
+			isa = PBXBuildFile;
+			fileRef = 6170A98EA9CE483B754491CD;
+		};
 		F069635F4AF6593FAD3DA224 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -84,6 +94,7 @@
 				005355C26E58578BA07310D2,
 				5A41A4A19ACD57B086A438B6,
 				B1ED83DD70B7B123E8E15315,
+				CD08C22175850B1F97EC919D,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -123,6 +134,7 @@
 				44464A8BE83D588B8DD6FF2F,
 				68551505AEF652A6B0DE89DF,
 				C47061FE90C1C39E3C3C097E,
+				6170A98EA9CE483B754491CD,
 				C5FDFE733D835D13AC6970B0,
 			);
 		};
@@ -139,6 +151,8 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ECHO_FIELD_BUNDLE_ID)";
 				INFOPLIST_KEY_CFBundleDisplayName = "Field Staging";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Echo Field listens while you hold the talk button, to turn your words into a note.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Echo Field turns what you say into text on this iPhone.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
@@ -153,6 +167,8 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ECHO_FIELD_BUNDLE_ID)";
 				INFOPLIST_KEY_CFBundleDisplayName = "Field Staging";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Echo Field listens while you hold the talk button, to turn your words into a note.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Echo Field turns what you say into text on this iPhone.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;

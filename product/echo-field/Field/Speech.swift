@@ -1,0 +1,127 @@
+import AVFoundation
+import Speech
+
+@MainActor
+protocol SpeechSource: AnyObject {
+    func start() async throws -> AsyncStream<String>
+    func stop()
+}
+
+@MainActor
+func makeSpeechSource() -> SpeechSource {
+    #if DEBUG && targetEnvironment(simulator)
+    if let text = ProcessInfo.processInfo.environment["ECHO_FIELD_SPOKEN_TEXT"] { return ScriptedSpeech(text: text) }
+    #endif
+    return DeviceSpeech()
+}
+
+final class DeviceSpeech: SpeechSource {
+    private let audio = DispatchQueue(label: "org.echobrain.field.speech", qos: .userInteractive)
+    private var recording: Recording?
+
+    func start() async throws -> AsyncStream<String> {
+        guard let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition else {
+            throw SpeechProblem.unsupported
+        }
+        guard await AVAudioApplication.requestRecordPermission() else { throw SpeechProblem.microphoneDenied }
+        let speech = await withCheckedContinuation { reply in
+            SFSpeechRecognizer.requestAuthorization { reply.resume(returning: $0) }
+        }
+        guard speech == .authorized else { throw SpeechProblem.speechDenied }
+        try Task.checkCancellation()
+
+        let recording = Recording(recognizer: recognizer)
+        self.recording = recording
+        try await withCheckedThrowingContinuation { reply in
+            audio.async { reply.resume(with: Result { try recording.begin() }.mapError { _ in SpeechProblem.failed }) }
+        }
+        return recording.transcripts
+    }
+
+    func stop() {
+        guard let recording else { return }
+        self.recording = nil
+        audio.async { recording.end() }
+    }
+}
+
+struct Transcript {
+    mutating func take(_ text: String, endsUtterance: Bool) -> String {
+        text
+    }
+}
+
+private final class Recording: @unchecked Sendable {
+    let transcripts: AsyncStream<String>
+    private let updates: AsyncStream<String>.Continuation
+    private let recognizer: SFSpeechRecognizer
+    private let request = SFSpeechAudioBufferRecognitionRequest()
+    private let engine = AVAudioEngine()
+    private var task: SFSpeechRecognitionTask?
+    private var transcript = Transcript()
+
+    init(recognizer: SFSpeechRecognizer) {
+        self.recognizer = recognizer
+        (transcripts, updates) = AsyncStream.makeStream()
+        request.requiresOnDeviceRecognition = true
+        request.shouldReportPartialResults = true
+    }
+
+    func begin() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+        try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+        try session.setActive(true)
+        let format = engine.inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw SpeechProblem.failed }
+        engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [request] buffer, _ in
+            request.append(buffer)
+        }
+        try engine.start()
+        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            self?.heard(result, error)
+        }
+    }
+
+    private func heard(_ result: SFSpeechRecognitionResult?, _ error: Error?) {
+        if let result {
+            updates.yield(transcript.take(result.bestTranscription.formattedString,
+                                          endsUtterance: result.speechRecognitionMetadata != nil))
+        }
+        if error != nil || result?.isFinal == true { updates.finish() }
+    }
+
+    func end() {
+        engine.stop()
+        request.endAudio()
+        task?.cancel()
+        updates.finish()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+#if DEBUG && targetEnvironment(simulator)
+final class ScriptedSpeech: SpeechSource {
+    private let text: String
+    private var speaking: Task<Void, Never>?
+
+    init(text: String) { self.text = text }
+
+    func start() async throws -> AsyncStream<String> {
+        let (transcripts, updates) = AsyncStream<String>.makeStream()
+        speaking = Task { [text] in
+            var spoken = 0
+            var pause = Duration.milliseconds(200)
+            let words = text.split(separator: " ", omittingEmptySubsequences: false)
+            while spoken < words.count, (try? await Task.sleep(for: pause)) != nil {
+                spoken += 1
+                pause = .milliseconds(150)
+                updates.yield(words[..<spoken].joined(separator: " "))
+            }
+        }
+        return transcripts
+    }
+
+    func stop() { speaking?.cancel() }
+}
+#endif
