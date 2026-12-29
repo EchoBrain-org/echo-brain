@@ -63,6 +63,16 @@
 			isa = PBXBuildFile;
 			fileRef = 68551505AEF652A6B0DE89DF;
 		};
+		C47061FE90C1C39E3C3C097E = {
+			isa = PBXFileReference;
+			path = "Field/Talk.swift";
+			sourceTree = SOURCE_ROOT;
+			lastKnownFileType = "sourcecode.swift";
+		};
+		B1ED83DD70B7B123E8E15315 = {
+			isa = PBXBuildFile;
+			fileRef = C47061FE90C1C39E3C3C097E;
+		};
 		F069635F4AF6593FAD3DA224 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -73,6 +83,7 @@
 				0960697BB9B35636A910FAE3,
 				005355C26E58578BA07310D2,
 				5A41A4A19ACD57B086A438B6,
+				B1ED83DD70B7B123E8E15315,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -111,6 +122,7 @@
 				E7C1E285603055B4AC68F185,
 				44464A8BE83D588B8DD6FF2F,
 				68551505AEF652A6B0DE89DF,
+				C47061FE90C1C39E3C3C097E,
 				C5FDFE733D835D13AC6970B0,
 			);
 		};
@@ -182,11 +194,22 @@
 			isa = PBXBuildFile;
 			fileRef = B0E9F21D18E65F3282E0C462;
 		};
+		52F776E8A349BC8F961B676F = {
+			isa = PBXFileReference;
+			path = "FieldTests/TalkTests.swift";
+			sourceTree = SOURCE_ROOT;
+			lastKnownFileType = "sourcecode.swift";
+		};
+		1E31C97F66BC692F5D7CF444 = {
+			isa = PBXBuildFile;
+			fileRef = 52F776E8A349BC8F961B676F;
+		};
 		173CAC1D667055EA9E3344E4 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				7D019321EA8C51A0BBCE26E4,
+				1E31C97F66BC692F5D7CF444,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -208,6 +231,7 @@
 			sourceTree = "<group>";
 			children = (
 				B0E9F21D18E65F3282E0C462,
+				52F776E8A349BC8F961B676F,
 			);
 		};
 		381B1B0E2F2D5FF6AEC87079 = {

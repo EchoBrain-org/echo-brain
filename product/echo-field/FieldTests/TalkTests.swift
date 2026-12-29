@@ -1,0 +1,81 @@
+import XCTest
+@testable import EchoField
+
+final class TalkTests: XCTestCase {
+    private let start = Date(timeIntervalSinceReferenceDate: 0)
+    private let words = "Spill by Door 6."
+
+    func testHoldSendsExactlyTheWordsHeard() {
+        var talk = TalkSession()
+        XCTAssertEqual(talk.handle(.pressed(start)), [.startListening])
+        XCTAssertEqual(talk.handle(.heard("Spill")), [])
+        XCTAssertEqual(talk.handle(.heard(" \(words) ")), [])
+        XCTAssertEqual(talk.phase, .holding(Hold(began: start, heard: " \(words) ")))
+        XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(0.3))), [.stopListening, .send(" \(words) ")])
+        XCTAssertEqual(talk.phase, .idle)
+    }
+
+    func testShortHoldSendsNothing() {
+        var talk = holding(heard: words)
+        XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(0.29))), [.stopListening])
+        XCTAssertEqual(talk.phase, .hint(.keepHolding))
+    }
+
+    func testReleaseAwayCancelsUnlessTheFingerCameBack() {
+        var cancelled = holding(heard: words)
+        XCTAssertEqual(cancelled.handle(.moved(away: true)), [])
+        XCTAssertEqual(cancelled.handle(.released(start.addingTimeInterval(0.1))), [.stopListening])
+        XCTAssertEqual(cancelled.phase, .hint(.cancelled))
+
+        var returned = holding(heard: words)
+        _ = returned.handle(.moved(away: true))
+        _ = returned.handle(.moved(away: false))
+        XCTAssertEqual(returned.handle(.released(start.addingTimeInterval(2))), [.stopListening, .send(words)])
+    }
+
+    func testWhiteSpaceIsNothingHeard() {
+        var talk = holding(heard: " \n\t")
+        XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(2))), [.stopListening])
+        XCTAssertEqual(talk.phase, .hint(.nothingHeard))
+    }
+
+    func testSpeechFailureEndsTheHold() {
+        var talk = holding(heard: words)
+        XCTAssertEqual(talk.handle(.failed(.speechDenied)), [.stopListening])
+        XCTAssertEqual(talk.phase, .hint(.unavailable(.speechDenied)))
+        XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(2))), [])
+        XCTAssertEqual(talk.phase, .hint(.unavailable(.speechDenied)))
+    }
+
+    func testSecondPressDuringAHoldStartsNothing() {
+        var talk = holding(heard: words)
+        XCTAssertEqual(talk.handle(.pressed(start.addingTimeInterval(1))), [])
+        XCTAssertEqual(talk.phase, .holding(Hold(began: start, heard: words)))
+    }
+
+    func testSavedNoteIsReportedUntilItExpires() {
+        var talk = TalkSession()
+        XCTAssertEqual(talk.handle(.saved(captureID: "note")), [])
+        XCTAssertEqual(talk.phase, .sent(captureID: "note"))
+        XCTAssertEqual(talk.handle(.expired), [])
+        XCTAssertEqual(talk.phase, .idle)
+    }
+
+    func testPressDuringAHintOrAReportStartsAHold() {
+        var hinting = holding(heard: "")
+        _ = hinting.handle(.released(start))
+        XCTAssertEqual(hinting.handle(.pressed(start)), [.startListening])
+
+        var reporting = TalkSession()
+        _ = reporting.handle(.saved(captureID: "note"))
+        XCTAssertEqual(reporting.handle(.pressed(start)), [.startListening])
+        XCTAssertEqual(reporting.phase, .holding(Hold(began: start)))
+    }
+
+    private func holding(heard text: String) -> TalkSession {
+        var talk = TalkSession()
+        _ = talk.handle(.pressed(start))
+        _ = talk.handle(.heard(text))
+        return talk
+    }
+}
