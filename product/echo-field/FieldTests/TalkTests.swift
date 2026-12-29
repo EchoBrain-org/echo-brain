@@ -5,13 +5,16 @@ final class TalkTests: XCTestCase {
     private let start = Date(timeIntervalSinceReferenceDate: 0)
     private let words = "Spill by Door 6."
 
-    func testHoldSendsExactlyTheWordsHeard() {
+    func testHoldSendsTheWordsThatArriveAfterTheRelease() {
         var talk = TalkSession()
         XCTAssertEqual(talk.handle(.pressed(start)), [.startListening])
         XCTAssertEqual(talk.handle(.heard("Spill")), [])
+        XCTAssertEqual(talk.handle(.heard("Spill by")), [])
+        XCTAssertEqual(talk.phase, .holding(Hold(began: start, heard: "Spill by")))
+        XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(0.3))), [.finishListening])
+        XCTAssertEqual(talk.phase, .finishing(Hold(began: start, heard: "Spill by")))
         XCTAssertEqual(talk.handle(.heard(" \(words) ")), [])
-        XCTAssertEqual(talk.phase, .holding(Hold(began: start, heard: " \(words) ")))
-        XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(0.3))), [.stopListening, .send(" \(words) ")])
+        XCTAssertEqual(talk.handle(.settled), [.stopListening, .send(" \(words) ")])
         XCTAssertEqual(talk.phase, .idle)
     }
 
@@ -30,12 +33,14 @@ final class TalkTests: XCTestCase {
         var returned = holding(heard: words)
         _ = returned.handle(.moved(away: true))
         _ = returned.handle(.moved(away: false))
-        XCTAssertEqual(returned.handle(.released(start.addingTimeInterval(2))), [.stopListening, .send(words)])
+        XCTAssertEqual(returned.handle(.released(start.addingTimeInterval(2))), [.finishListening])
+        XCTAssertEqual(returned.handle(.settled), [.stopListening, .send(words)])
     }
 
     func testWhiteSpaceIsNothingHeard() {
         var talk = holding(heard: " \n\t")
-        XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(2))), [.stopListening])
+        XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(2))), [.finishListening])
+        XCTAssertEqual(talk.handle(.settled), [.stopListening])
         XCTAssertEqual(talk.phase, .hint(.nothingHeard))
     }
 
@@ -51,6 +56,14 @@ final class TalkTests: XCTestCase {
         var talk = holding(heard: words)
         XCTAssertEqual(talk.handle(.pressed(start.addingTimeInterval(1))), [])
         XCTAssertEqual(talk.phase, .holding(Hold(began: start, heard: words)))
+    }
+
+    func testPressWhileTheWordsSettleStartsNothing() {
+        var talk = holding(heard: words)
+        _ = talk.handle(.released(start.addingTimeInterval(2)))
+        XCTAssertEqual(talk.handle(.pressed(start.addingTimeInterval(2.1))), [])
+        XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(2.2))), [])
+        XCTAssertEqual(talk.handle(.settled), [.stopListening, .send(words)])
     }
 
     func testSavedNoteIsReportedUntilItExpires() {

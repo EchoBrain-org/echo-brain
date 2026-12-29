@@ -13,6 +13,7 @@ enum TalkHint: Equatable { case keepHolding, cancelled, nothingHeard, unavailabl
 enum TalkPhase: Equatable {
     case idle
     case holding(Hold)
+    case finishing(Hold)
     case hint(TalkHint)
     case sent(captureID: String)
 }
@@ -22,12 +23,13 @@ enum TalkEvent {
     case heard(String)
     case moved(away: Bool)
     case released(Date)
+    case settled
     case failed(SpeechProblem)
     case saved(captureID: String)
     case expired
 }
 
-enum TalkEffect: Equatable { case startListening, stopListening, send(String) }
+enum TalkEffect: Equatable { case startListening, finishListening, stopListening, send(String) }
 
 struct TalkSession: Equatable {
     static let minimumHold: TimeInterval = 0.3

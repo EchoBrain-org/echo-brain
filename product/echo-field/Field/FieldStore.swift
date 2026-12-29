@@ -94,6 +94,8 @@ final class FieldStore: ObservableObject {
             switch effect {
             case .startListening:
                 listening = Task { await listen() }
+            case .finishListening:
+                break
             case .stopListening:
                 listening?.cancel()
                 speech.stop()
@@ -111,7 +113,7 @@ final class FieldStore: ObservableObject {
     private func scheduleExpiry() {
         expiry?.cancel()
         switch talk.phase {
-        case .idle, .holding: break
+        case .idle, .holding, .finishing: break
         case .hint, .sent:
             expiry = Task {
                 guard (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }

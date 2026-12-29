@@ -155,6 +155,21 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(payload["audience"] as? [String: String], ["kind": "project", "project_id": project])
     }
 
+    func testWordsStillComingAtTheReleaseAreSent() async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let spoken = "Spill by Door 6. Floor is wet, cones are out."
+        let app = launchSignedIn(spokenText: spoken)
+        chooseProject(app)
+
+        app.buttons["talk"].press(forDuration: 0.6)
+        XCTAssertTrue(app.staticTexts["Sent"].waitForExistence(timeout: 10))
+        let attempts = try await fixture(mode: "deliver", person: "A")
+        XCTAssertEqual(attempts.count, 1)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(attempts[0].utf8)) as? [String: Any])
+        XCTAssertEqual(payload["text"] as? String, spoken)
+    }
+
     func testShortPressAsksToKeepHolding() async throws {
         try await expectNothingSent(after: "Keep holding") { $0.press(forDuration: 0.1) }
     }

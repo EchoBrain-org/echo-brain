@@ -55,7 +55,7 @@ struct CaptureBar: View {
     private var face: Face? {
         if fieldIsOpen { return nil }
         switch store.talk.phase {
-        case .idle, .hint:
+        case .idle, .finishing, .hint:
             return nil
         case .holding(let hold):
             return hold.away ? Face(title: "Release to cancel", icon: "xmark") : Face(title: "Release to send", icon: "mic")
