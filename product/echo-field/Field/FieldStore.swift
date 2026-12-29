@@ -102,9 +102,7 @@ final class FieldStore: ObservableObject {
         let effects = next.handle(event)
         if next != talk {
             talk = next
-            if case .hint(.unavailable) = talk.phase {
-                notice = "Allow Microphone and Speech Recognition for Echo Field in Settings, or type the note."
-            }
+            if case .hint(.unavailable(let problem)) = talk.phase { notice = problem.advice }
             scheduleExpiry()
         }
         for effect in effects {

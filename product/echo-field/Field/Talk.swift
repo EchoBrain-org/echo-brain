@@ -9,7 +9,20 @@ struct Hold: Equatable {
     var heardWords: Bool { !heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
-enum SpeechProblem: Error, Equatable { case microphoneDenied, speechDenied, unsupported, failed }
+enum SpeechProblem: Error, Equatable {
+    case microphoneDenied, speechDenied, unsupported, failed
+
+    var advice: String {
+        switch self {
+        case .microphoneDenied, .speechDenied:
+            "Allow Microphone and Speech Recognition for Echo Field in Settings, or type the note."
+        case .unsupported:
+            "This iPhone can't turn speech into text on the device in its current language. Type the note."
+        case .failed:
+            "Speech didn't start. Try again, or type the note."
+        }
+    }
+}
 
 enum TalkHint: Equatable { case keepHolding, cancelled, nothingHeard, unavailable(SpeechProblem) }
 
