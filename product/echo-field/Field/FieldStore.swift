@@ -131,7 +131,8 @@ final class FieldStore: ObservableObject {
         expiry?.cancel()
         switch talk.phase {
         case .idle, .holding, .finishing: break
-        case .hint, .sent: expiry = schedule(.expired, after: .seconds(1.5))
+        case .hint: expiry = schedule(.expired, after: .seconds(2.5))
+        case .sent: expiry = schedule(.expired, after: .seconds(1.5))
         }
     }
 
