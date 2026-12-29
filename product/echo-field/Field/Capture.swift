@@ -178,6 +178,13 @@ struct Outbox: Codable {
         projectLists.first { $0.account == account }?.choices ?? []
     }
 
+    func destination(for account: CaptureAccount) -> Destination? {
+        nil
+    }
+
+    mutating func remember(_ destination: Destination, for account: CaptureAccount) {
+    }
+
     mutating func replaceProjects(_ choices: [ProjectChoice], for account: CaptureAccount) {
         projectLists.removeAll { $0.account == account }
         projectLists.append(ProjectList(account: account, choices: choices))
