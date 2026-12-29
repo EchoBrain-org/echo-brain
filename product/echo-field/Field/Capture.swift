@@ -147,7 +147,8 @@ struct Outbox: Codable {
 
     struct ProjectList: Codable {
         let account: CaptureAccount
-        let choices: [ProjectChoice]
+        var choices: [ProjectChoice] = []
+        var lastDestination: Destination?
     }
 
     init() {
@@ -179,14 +180,26 @@ struct Outbox: Codable {
     }
 
     func destination(for account: CaptureAccount) -> Destination? {
-        nil
+        projectLists.first { $0.account == account }?.lastDestination
     }
 
     mutating func remember(_ destination: Destination, for account: CaptureAccount) {
+        updateList(for: account) { $0.lastDestination = destination }
     }
 
     mutating func replaceProjects(_ choices: [ProjectChoice], for account: CaptureAccount) {
+        updateList(for: account) { list in
+            list.choices = choices
+            if case .project(let last) = list.lastDestination {
+                list.lastDestination = choices.first { $0.id == last.id }.map(Destination.project)
+            }
+        }
+    }
+
+    private mutating func updateList(for account: CaptureAccount, _ change: (inout ProjectList) -> Void) {
+        var list = projectLists.first { $0.account == account } ?? ProjectList(account: account)
+        change(&list)
         projectLists.removeAll { $0.account == account }
-        projectLists.append(ProjectList(account: account, choices: choices))
+        projectLists.append(list)
     }
 }
