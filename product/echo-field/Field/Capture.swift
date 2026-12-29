@@ -129,7 +129,8 @@ struct Capture: Codable, Identifiable {
 }
 
 func capturesToShow(_ captures: [Capture], on date: Date, in calendar: Calendar) -> [Capture] {
-    captures
+    captures.filter { $0.isPending || calendar.isDate($0.capturedAt, inSameDayAs: date) }
+        .sorted { $0.capturedAt < $1.capturedAt }
 }
 
 enum CaptureStatus: String {

@@ -159,40 +159,36 @@ struct FieldView: View {
         return false
     }
 
-    // A lazy stack only estimates the rows above its end, so the list runs upside down to start at the newest one.
     private var list: some View {
-        let captures = store.captures
+        let captures = capturesToShow(store.captures, on: Date(), in: .current)
         return ScrollView {
-            LazyVStack(spacing: 0, pinnedViews: .sectionFooters) {
-                Section {
-                    if captures.isEmpty {
-                        Text("Hold to talk to capture a note.")
-                            .foregroundStyle(.muted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 14)
-                            .overlay(alignment: .top) { Hairline() }
-                            .upsideDown()
-                    }
-                    ForEach(Array(captures.enumerated()), id: \.element.id) { index, capture in
-                        row(capture, number: captures.count - index)
-                            .overlay(alignment: .top) { Hairline() }
-                            .upsideDown()
-                    }
-                } footer: {
-                    listHeader.upsideDown()
+            VStack(spacing: 0) {
+                listHeader
+                    .visualEffect { header, place in header.offset(y: max(0, -place.frame(in: .scrollView).minY)) }
+                    .zIndex(1)
+                if captures.isEmpty {
+                    Text("Hold to talk to capture a note.")
+                        .foregroundStyle(.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 14)
+                        .overlay(alignment: .top) { Hairline() }
+                }
+                ForEach(Array(captures.enumerated()), id: \.element.id) { index, capture in
+                    row(capture, number: index + 1)
+                        .overlay(alignment: .top) { Hairline() }
                 }
             }
             .padding(.horizontal, 20)
         }
+        .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
-        .upsideDown()
         .contentShape(Rectangle())
         .onTapGesture { typing = false }
     }
 
     private var listHeader: some View {
         HStack {
-            Text("Captures").smallCaps().accessibilityAddTraits(.isHeader)
+            Text("Today").smallCaps().accessibilityAddTraits(.isHeader)
             Spacer()
             Group {
                 if store.needsSignIn {
@@ -317,10 +313,6 @@ struct FieldView: View {
         store.choose(destination)
         showDestinations = false
     }
-}
-
-private extension View {
-    func upsideDown() -> some View { scaleEffect(y: -1) }
 }
 
 private struct HoldPanel: View {
