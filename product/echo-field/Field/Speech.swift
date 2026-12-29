@@ -80,7 +80,7 @@ struct Transcript {
     private var latest = ""
     private var utteranceEnded = false
 
-    // Since iOS 18 the on-device recogniser can start its transcript again after a pause. Before that it carried on.
+    // On-device recognition can start its transcript again after a pause. Reported on iOS 18.
     mutating func take(_ text: String, endsUtterance: Bool) -> String {
         let continues = text.count >= latest.count && text.split(separator: " ").first == latest.split(separator: " ").first
         if utteranceEnded, !continues { settled.append(latest) }
