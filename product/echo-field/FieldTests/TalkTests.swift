@@ -45,6 +45,12 @@ final class TalkTests: XCTestCase {
         XCTAssertEqual(returned.handle(.settled), [.stopListening, .send(words)])
     }
 
+    func testFingerIsAwayBeyondEightyPointsAboveTheBar() {
+        XCTAssertFalse(Hold.isAway(pointsAboveBar: -40))
+        XCTAssertFalse(Hold.isAway(pointsAboveBar: 79))
+        XCTAssertTrue(Hold.isAway(pointsAboveBar: 81))
+    }
+
     func testWhiteSpaceIsNothingHeard() {
         var talk = holding(heard: " \n\t")
         XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(2))), [.finishListening])
