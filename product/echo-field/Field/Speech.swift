@@ -18,8 +18,8 @@ func makeSpeechSource() -> SpeechSource {
 }
 
 final class DeviceSpeech: SpeechSource {
-    private let audio = DispatchQueue(label: "org.echobrain.field.speech", qos: .userInteractive)
     private var recording: Recording?
+    private var closing: Task<Void, Never>?
 
     func prepare() async -> SpeechProblem? {
         guard Self.recognizer() != nil else { return .unsupported }
@@ -35,13 +35,22 @@ final class DeviceSpeech: SpeechSource {
         if let refusal = Self.refusal() { throw refusal }
         let recording = Recording(recognizer: recognizer)
         self.recording = recording
-        try await withCheckedThrowingContinuation { reply in
-            audio.async { reply.resume(with: Result { try recording.begin() }.mapError { _ in SpeechProblem.failed }) }
+        await closing?.value
+        try Task.checkCancellation()
+        try await recording.begin()
+
+        let (transcripts, updates) = AsyncStream<String>.makeStream()
+        Task {
+            var transcript = Transcript()
+            for await result in recording.results {
+                updates.yield(transcript.take(result.text, endsUtterance: result.endsUtterance))
+            }
+            updates.finish()
         }
-        return recording.transcripts
+        return transcripts
     }
 
-    private static func recognizer() -> SFSpeechRecognizer? {
+    private nonisolated static func recognizer() -> SFSpeechRecognizer? {
         SFSpeechRecognizer().flatMap { $0.supportsOnDeviceRecognition ? $0 : nil }
     }
 
@@ -53,13 +62,16 @@ final class DeviceSpeech: SpeechSource {
 
     func finish() {
         guard let recording else { return }
-        audio.async { recording.finish() }
+        Task { await recording.finish() }
     }
 
     func stop() {
         guard let recording else { return }
         self.recording = nil
-        audio.async { recording.end() }
+        closing = Task { [closing] in
+            await closing?.value
+            await recording.end()
+        }
     }
 }
 
@@ -78,23 +90,29 @@ struct Transcript {
     }
 }
 
-private final class Recording: @unchecked Sendable {
-    let transcripts: AsyncStream<String>
-    private let updates: AsyncStream<String>.Continuation
+private actor Recording {
+    struct Result {
+        let text: String
+        let endsUtterance: Bool
+    }
+
+    nonisolated let results: AsyncStream<Result>
+    private let heard: AsyncStream<Result>.Continuation
     private let recognizer: SFSpeechRecognizer
     private let request = SFSpeechAudioBufferRecognitionRequest()
     private let engine = AVAudioEngine()
     private var task: SFSpeechRecognitionTask?
-    private var transcript = Transcript()
+    private var isFinished = false
 
     init(recognizer: SFSpeechRecognizer) {
         self.recognizer = recognizer
-        (transcripts, updates) = AsyncStream.makeStream()
+        (results, heard) = AsyncStream.makeStream()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
     }
 
     func begin() throws {
+        guard !isFinished else { return }
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.record, mode: .measurement, options: .duckOthers)
         try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
@@ -105,28 +123,27 @@ private final class Recording: @unchecked Sendable {
             request.append(buffer)
         }
         try engine.start()
-        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            self?.heard(result, error)
+        task = recognizer.recognitionTask(with: request) { [heard] result, error in
+            if let result {
+                heard.yield(Result(text: result.bestTranscription.formattedString,
+                                   endsUtterance: result.speechRecognitionMetadata != nil))
+            }
+            if error != nil || result?.isFinal == true { heard.finish() }
         }
-    }
-
-    private func heard(_ result: SFSpeechRecognitionResult?, _ error: Error?) {
-        if let result {
-            updates.yield(transcript.take(result.bestTranscription.formattedString,
-                                          endsUtterance: result.speechRecognitionMetadata != nil))
-        }
-        if error != nil || result?.isFinal == true { updates.finish() }
     }
 
     func finish() {
+        guard !isFinished else { return }
+        isFinished = true
         engine.stop()
         request.endAudio()
+        if task == nil { heard.finish() }
     }
 
     func end() {
         finish()
         task?.cancel()
-        updates.finish()
+        heard.finish()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
