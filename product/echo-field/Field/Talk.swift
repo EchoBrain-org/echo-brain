@@ -42,6 +42,8 @@ enum TalkEvent {
     case released(Date)
     case settled
     case failed(SpeechProblem)
+    case ended
+    case cancelled
     case saved(captureID: String)
     case expired
 }

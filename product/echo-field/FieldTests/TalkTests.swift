@@ -60,6 +60,32 @@ final class TalkTests: XCTestCase {
         XCTAssertEqual(talk.phase, .hint(.unavailable(.speechDenied)))
     }
 
+    func testSpeechEndingDuringAHoldSendsTheWordsHeard() {
+        var talk = holding(heard: words)
+        XCTAssertEqual(talk.handle(.ended), [.stopListening, .send(words)])
+        XCTAssertEqual(talk.phase, .idle)
+
+        var silent = holding(heard: " ")
+        XCTAssertEqual(silent.handle(.ended), [.stopListening])
+        XCTAssertEqual(silent.phase, .hint(.unavailable(.failed)))
+    }
+
+    func testCancellingSendsNothingUntilTheHoldIsReleased() {
+        var held = holding(heard: words)
+        XCTAssertEqual(held.handle(.cancelled), [.stopListening])
+        XCTAssertEqual(held.phase, .hint(.cancelled))
+
+        var released = holding(heard: words)
+        _ = released.handle(.released(start.addingTimeInterval(2)))
+        XCTAssertEqual(released.handle(.cancelled), [.stopListening, .send(words)])
+        XCTAssertEqual(released.phase, .idle)
+
+        var silent = holding(heard: "")
+        _ = silent.handle(.released(start.addingTimeInterval(2)))
+        XCTAssertEqual(silent.handle(.cancelled), [.stopListening])
+        XCTAssertEqual(silent.phase, .hint(.nothingHeard))
+    }
+
     func testSecondPressDuringAHoldStartsNothing() {
         var talk = holding(heard: words)
         XCTAssertEqual(talk.handle(.pressed(start.addingTimeInterval(1))), [])
