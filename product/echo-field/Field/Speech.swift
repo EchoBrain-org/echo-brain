@@ -46,8 +46,17 @@ final class DeviceSpeech: SpeechSource {
 }
 
 struct Transcript {
+    private var settled: [String] = []
+    private var latest = ""
+    private var utteranceEnded = false
+
+    // Since iOS 18 the on-device recogniser can start its transcript again after a pause. Before that it carried on.
     mutating func take(_ text: String, endsUtterance: Bool) -> String {
-        text
+        let continues = text.count >= latest.count && text.split(separator: " ").first == latest.split(separator: " ").first
+        if utteranceEnded, !continues { settled.append(latest) }
+        latest = text
+        utteranceEnded = endsUtterance
+        return (settled + [latest]).joined(separator: " ")
     }
 }
 
