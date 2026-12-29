@@ -84,6 +84,26 @@ final class CaptureTests: XCTestCase {
         XCTAssertNil(outbox.destination(for: owner))
     }
 
+    func testListShowsTodayAndWhatIsStillPendingOldestFirst() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let midnight = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 29)))
+        func capture(_ text: String, minutesAfterMidnight minutes: Double, sent: Bool) throws -> Capture {
+            var capture = try Capture(text: text, account: owner, destination: .onlyMe,
+                                      capturedAt: midnight.addingTimeInterval(minutes * 60))
+            if sent { try capture.confirm(receipt(for: capture)) }
+            return capture
+        }
+        let captures = [try capture("Late today", minutesAfterMidnight: 23 * 60, sent: false),
+                        try capture("Early today", minutesAfterMidnight: 1, sent: true),
+                        try capture("Yesterday, pending", minutesAfterMidnight: -1, sent: false),
+                        try capture("Yesterday, sent", minutesAfterMidnight: -2, sent: true),
+                        try capture("Last week, pending", minutesAfterMidnight: -7 * 24 * 60, sent: false)]
+
+        XCTAssertEqual(capturesToShow(captures, on: midnight.addingTimeInterval(12 * 60 * 60), in: calendar).map(\.text),
+                       ["Last week, pending", "Yesterday, pending", "Early today", "Late today"])
+    }
+
     func testOnlyMeIsEncodedExplicitly() throws {
         let capture = try Capture(text: "Private", account: owner, destination: .onlyMe)
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: capture.requestBody) as? [String: Any])
