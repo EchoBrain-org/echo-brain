@@ -34,6 +34,42 @@ struct TalkSession: Equatable {
     private(set) var phase: TalkPhase = .idle
 
     mutating func handle(_ event: TalkEvent) -> [TalkEffect] {
-        []
+        switch (phase, event) {
+        case (.idle, .pressed(let time)), (.hint, .pressed(let time)), (.sent, .pressed(let time)):
+            phase = .holding(Hold(began: time))
+            return [.startListening]
+        case (.holding(var hold), .heard(let text)):
+            hold.heard = text
+            phase = .holding(hold)
+        case (.holding(var hold), .moved(let away)):
+            hold.away = away
+            phase = .holding(hold)
+        case (.holding(let hold), .released(let time)):
+            return release(hold, at: time)
+        case (.holding, .failed(let problem)):
+            phase = .hint(.unavailable(problem))
+            return [.stopListening]
+        case (.idle, .saved(let captureID)):
+            phase = .sent(captureID: captureID)
+        case (.hint, .expired), (.sent, .expired):
+            phase = .idle
+        default:
+            break
+        }
+        return []
+    }
+
+    private mutating func release(_ hold: Hold, at time: Date) -> [TalkEffect] {
+        if hold.away {
+            phase = .hint(.cancelled)
+        } else if time.timeIntervalSince(hold.began) < Self.minimumHold {
+            phase = .hint(.keepHolding)
+        } else if hold.heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            phase = .hint(.nothingHeard)
+        } else {
+            phase = .idle
+            return [.stopListening, .send(hold.heard)]
+        }
+        return [.stopListening]
     }
 }
