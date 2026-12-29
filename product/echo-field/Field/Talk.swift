@@ -6,7 +6,7 @@ struct Hold: Equatable {
     var heard = ""
     var away = false
 
-    static func isAway(pointsAboveBar: Double) -> Bool { false }
+    static func isAway(pointsAboveBar: Double) -> Bool { pointsAboveBar > 80 }
 
     var heardWords: Bool { !heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }

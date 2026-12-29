@@ -9,7 +9,6 @@ struct CaptureBar: View {
     @GestureState private var touching = false
 
     private static let space = "captureBar"
-    private static let cancelDistance = 80.0
 
     private struct Face {
         let title: String
@@ -107,7 +106,7 @@ struct CaptureBar: View {
                     pressing = true
                     store.talk(.pressed(Date()))
                 }
-                store.talk(.moved(away: touch.location.y < -Self.cancelDistance))
+                store.talk(.moved(away: Hold.isAway(pointsAboveBar: -touch.location.y)))
             }
             .onEnded { _ in
                 pressing = false
