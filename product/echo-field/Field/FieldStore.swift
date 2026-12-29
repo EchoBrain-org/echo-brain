@@ -138,20 +138,23 @@ final class FieldStore: ObservableObject {
     private func schedule(_ event: TalkEvent, after delay: Duration) -> Task<Void, Never> {
         Task {
             try? await Task.sleep(for: delay)
-            if !Task.isCancelled { talk(event) }
+            talkUnlessCancelled(event)
         }
     }
 
     private func listen() async {
         do {
             let transcripts = try await speech.start()
-            if !Task.isCancelled { talk(.listening) }
-            for await words in transcripts where !Task.isCancelled { talk(.heard(words)) }
-            guard !Task.isCancelled else { return }
-            if case .holding = talk.phase { talk(.ended) } else { talk(.settled) }
-        } catch let problem as SpeechProblem {
-            talk(.failed(problem))
-        } catch {}
+            talkUnlessCancelled(.listening)
+            for await words in transcripts { talkUnlessCancelled(.heard(words)) }
+            if case .holding = talk.phase { talkUnlessCancelled(.ended) } else { talkUnlessCancelled(.settled) }
+        } catch {
+            talkUnlessCancelled(.failed(error as? SpeechProblem ?? .failed))
+        }
+    }
+
+    private func talkUnlessCancelled(_ event: TalkEvent) {
+        if !Task.isCancelled { talk(event) }
     }
 
     func save() -> Bool {
