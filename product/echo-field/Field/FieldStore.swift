@@ -19,6 +19,7 @@ final class FieldStore: ObservableObject {
     private let speech = makeSpeechSource()
     private var askedForSpeech = false
     private var speechProblem: SpeechProblem?
+    private var spokenFor: Destination?
     private var listening: Task<Void, Never>?
     private var settling: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
@@ -108,6 +109,7 @@ final class FieldStore: ObservableObject {
         for effect in effects {
             switch effect {
             case .startListening:
+                spokenFor = destination
                 if let speechProblem { talk(.failed(speechProblem)) } else { listening = Task { await listen() } }
             case .finishListening:
                 speech.finish()
@@ -117,11 +119,13 @@ final class FieldStore: ObservableObject {
                 settling?.cancel()
                 speech.stop()
             case .send(let text):
-                if let id = keep(text) {
+                if !maySend(spokenFor: spokenFor, to: destination) {
+                    draft = text
+                    notice = "Choose where this note goes, then send."
+                } else if let id = keep(text) {
                     talk(.saved(captureID: id))
                 } else {
                     draft = text
-                    if destination == nil { notice = "Choose where this note goes, then send." }
                 }
             }
         }

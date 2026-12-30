@@ -11,6 +11,10 @@ struct Hold: Equatable {
     var heardWords: Bool { !heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
+func maySend(spokenFor recorded: Destination?, to current: Destination?) -> Bool {
+    recorded != nil && recorded == current
+}
+
 enum SpeechProblem: Error, Equatable {
     case microphoneDenied, speechDenied, unsupported, failed
 

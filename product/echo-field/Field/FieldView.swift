@@ -149,12 +149,14 @@ struct FieldView: View {
         .padding(.leading, 20)
         .padding(.trailing, 14)
         .padding(.vertical, 8)
-        .allowsHitTesting(!isHolding)
+        .allowsHitTesting(!isTalking)
     }
 
-    private var isHolding: Bool {
-        if case .holding = store.talk.phase { return true }
-        return false
+    private var isTalking: Bool {
+        switch store.talk.phase {
+        case .holding, .finishing: true
+        case .idle, .hint, .sent: false
+        }
     }
 
     private var isLive: Bool {
