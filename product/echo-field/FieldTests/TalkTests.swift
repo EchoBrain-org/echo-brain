@@ -119,6 +119,17 @@ final class TalkTests: XCTestCase {
         XCTAssertEqual(silent.phase, .hint(.nothingHeard))
     }
 
+    func testNoteIsSentOnlyToTheDestinationItWasSpokenFor() {
+        let survey = Destination.project(ProjectChoice(id: "survey", name: "Site Survey"))
+        let depot = Destination.project(ProjectChoice(id: "depot", name: "Depot"))
+        XCTAssertTrue(maySend(spokenFor: .onlyMe, to: .onlyMe))
+        XCTAssertTrue(maySend(spokenFor: survey, to: survey))
+        XCTAssertFalse(maySend(spokenFor: .onlyMe, to: survey))
+        XCTAssertFalse(maySend(spokenFor: survey, to: depot))
+        XCTAssertFalse(maySend(spokenFor: survey, to: nil))
+        XCTAssertFalse(maySend(spokenFor: nil, to: nil))
+    }
+
     func testSecondPressDuringAHoldStartsNothing() {
         var talk = holding(heard: words)
         XCTAssertEqual(talk.handle(.pressed(start.addingTimeInterval(1))), [])
