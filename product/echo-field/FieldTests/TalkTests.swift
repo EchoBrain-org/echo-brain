@@ -167,6 +167,19 @@ final class TalkTests: XCTestCase {
         XCTAssertEqual(continuing.take("The floor is wet. The cones", endsUtterance: false), "The floor is wet. The cones")
     }
 
+    func testSentenceAfterAPauseIsKeptWhenItStartsLikeTheOneBefore() {
+        var transcript = Transcript()
+        XCTAssertEqual(transcript.take("Check the door.", endsUtterance: true), "Check the door.")
+        XCTAssertEqual(transcript.take("Check the loading bay as well.", endsUtterance: false),
+                       "Check the door. Check the loading bay as well.")
+    }
+
+    func testSentenceThatGrowsAfterAPauseAppearsOnce() {
+        var transcript = Transcript()
+        XCTAssertEqual(transcript.take("Check the door.", endsUtterance: true), "Check the door.")
+        XCTAssertEqual(transcript.take("Check the door then the bay", endsUtterance: false), "Check the door then the bay")
+    }
+
     private func holding(heard text: String) -> TalkSession {
         var talk = TalkSession()
         _ = talk.handle(.pressed(start))
