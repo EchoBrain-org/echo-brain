@@ -245,9 +245,16 @@ final class CaptureUITests: XCTestCase {
     }
 
     private func signOut(_ app: XCUIApplication) {
+        let signOut = app.buttons["signOut"]
+        let signIn = app.buttons["signIn"]
         app.buttons["account"].tap()
-        tapWhenEnabled(app.buttons["signOut"])
-        XCTAssertTrue(app.buttons["signIn"].waitForExistence(timeout: 10))
+        tapWhenEnabled(signOut)
+        if !signIn.waitForExistence(timeout: 10), app.state != .runningForeground {
+            // iOS can drop a notification banner over the menu. A tap on the banner opens another app.
+            app.activate()
+            tapWhenEnabled(signOut)
+        }
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10))
     }
 
     private func tapWhenEnabled(_ button: XCUIElement) {
