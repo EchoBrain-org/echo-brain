@@ -82,11 +82,14 @@ struct Transcript {
 
     // On-device recognition can start its transcript again after a pause. Reported on iOS 18.
     mutating func take(_ text: String, endsUtterance: Bool) -> String {
-        let continues = text.count >= latest.count && text.split(separator: " ").first == latest.split(separator: " ").first
-        if utteranceEnded, !continues { settled.append(latest) }
+        if utteranceEnded, !Self.words(in: text).starts(with: Self.words(in: latest)) { settled.append(latest) }
         latest = text
         utteranceEnded = endsUtterance
         return (settled + [latest]).joined(separator: " ")
+    }
+
+    private static func words(in text: String) -> [Substring] {
+        text.lowercased().filter { !$0.isPunctuation }.split(whereSeparator: \.isWhitespace)
     }
 }
 
