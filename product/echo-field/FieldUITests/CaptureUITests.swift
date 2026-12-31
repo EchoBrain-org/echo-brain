@@ -53,7 +53,8 @@ final class CaptureUITests: XCTestCase {
         let retry = app.buttons["retryPending"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
         tapWhenEnabled(retry)
-        XCTAssertTrue(app.staticTexts["fieldNotice"].waitForExistence(timeout: 10))
+        let reason = app.staticTexts["captureReason"]
+        XCTAssertTrue(reason.wait(for: \.label, toEqual: "Destination unavailable. Check access and retry.", timeout: 10))
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["Saved on this phone"].waitForExistence(timeout: 10))
@@ -62,8 +63,7 @@ final class CaptureUITests: XCTestCase {
 
         _ = try await fixture(mode: "mismatch", person: "A")
         tapWhenEnabled(retry)
-        let unconfirmed = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "didn’t confirm")).firstMatch
-        XCTAssertTrue(unconfirmed.waitForExistence(timeout: 10))
+        XCTAssertTrue(reason.wait(for: \.label, toEqual: "Delivery unconfirmed. Retry to check.", timeout: 10))
         XCTAssertTrue(status.wait(for: \.label, toEqual: "Saved on this phone", timeout: 10))
         XCTAssertEqual(reasons.allElementsBoundByIndex.map(\.label), ["Delivery unconfirmed. Retry to check."])
 
@@ -139,6 +139,55 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(payload["text"] as? String, "Draft a private revision.")
         XCTAssertEqual(payload["association_project_ids"] as? [String], [])
         XCTAssertEqual(payload["audience"] as? [String: String], ["kind": "only_me"])
+    }
+
+    func testOneTapOnTheStripSendsEveryNoteSavedWithoutAConnection() async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let notes = ["Gate 4 is stuck.", "Lift 2 is out of service."]
+
+        let app = try launchSignedIn()
+        chooseProject(app)
+        let bar = app.buttons["type"]
+        let barWithoutStrip = bar.frame
+        let strip = app.buttons["retryPending"]
+        XCTAssertFalse(strip.exists)
+        _ = try await fixture(mode: "offline", person: "A")
+        send(notes[0], in: app)
+        XCTAssertTrue(strip.wait(for: \.label, toEqual: "1 note saved on this phone, Retry", timeout: 15))
+        send(notes[1], in: app)
+        XCTAssertTrue(strip.wait(for: \.label, toEqual: "2 notes saved on this phone, Retry", timeout: 15))
+
+        XCTAssertTrue(bar.wait(for: \.frame, toEqual: barWithoutStrip, timeout: 5))
+        let talk = app.buttons["talk"]
+        XCTAssertGreaterThanOrEqual(strip.frame.height, 56)
+        XCTAssertEqual(strip.frame.minX, talk.frame.minX, accuracy: 1)
+        XCTAssertEqual(strip.frame.maxX, bar.frame.maxX, accuracy: 1)
+        XCTAssertEqual(strip.frame.maxY, bar.frame.minY, accuracy: 1)
+        XCTAssertFalse(app.staticTexts["fieldNotice"].exists)
+        attachScreenshot("Two notes to retry")
+
+        let beforeRetry = try await fixture(mode: "deliver", person: "A")
+        XCTAssertEqual(try sentTexts(beforeRetry), [notes[0]])
+        tapWhenEnabled(strip)
+        let statuses = app.staticTexts.matching(identifier: "captureStatus")
+        for index in notes.indices {
+            XCTAssertTrue(statuses.element(boundBy: index).wait(for: \.label, toEqual: "Sent", timeout: 10))
+        }
+        XCTAssertEqual(statuses.count, notes.count)
+        XCTAssertTrue(strip.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(bar.frame, barWithoutStrip)
+        attachScreenshot("Every note delivered")
+
+        let attempts = try await fixture(mode: "deliver", person: "A")
+        XCTAssertEqual(try sentTexts(Array(attempts.dropFirst(beforeRetry.count))), notes)
+    }
+
+    private func sentTexts(_ attempts: [String]) throws -> [String] {
+        try Set(attempts).map { attempt in
+            let payload = try JSONSerialization.jsonObject(with: Data(attempt.utf8)) as? [String: Any]
+            return try XCTUnwrap(payload?["text"] as? String)
+        }.sorted()
     }
 
     func testHoldToTalkSendsTheSpokenWords() async throws {
