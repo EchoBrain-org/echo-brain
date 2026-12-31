@@ -139,6 +139,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send(401)
 
 
-if __name__ == "__main__":
+def make_server(port=PORT):
     PEOPLE.update({name: make_person(name) for name in ("A", "B")})
-    HTTPServer((HOST, PORT), Handler).serve_forever()
+    return HTTPServer((HOST, port), Handler)
+
+
+if __name__ == "__main__":
+    make_server().serve_forever()
