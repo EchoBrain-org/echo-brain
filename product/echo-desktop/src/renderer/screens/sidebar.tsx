@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ProjectSummary } from '../../shared/protocol.js';
 import { identity, initial } from '../format.js';
 import { message } from '../messages.js';
@@ -21,6 +21,22 @@ function backToAsk(): void {
 const CAPTURE_HINT = navigator.userAgent.includes('Mac') ? '⌘⇧E' : 'Ctrl+Shift+E';
 const noDrop = (event: DragEvent) => event.stopPropagation();
 
+function NewsDot({ unread, testId }: { unread: boolean; testId: string }) {
+  const wasUnread = useRef(unread);
+  const dot = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const arrived = unread && !wasUnread.current;
+    wasUnread.current = unread;
+    const element = dot.current;
+    if (!arrived || !element || !matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+    const settle = () => element.classList.remove('arrived');
+    element.addEventListener('animationend', settle, { once: true });
+    element.addEventListener('animationcancel', settle, { once: true });
+    element.classList.add('arrived');
+  }, [unread]);
+  return unread ? <span ref={dot} class="news-dot" data-testid={testId} aria-hidden="true" /> : null;
+}
+
 function SidebarProject({ project, current, state }: { project: ProjectSummary; current: boolean; state: State }) {
   const drop = useDropTarget(project);
   const news = !current && state.news.has(project.project_id);
@@ -32,7 +48,7 @@ function SidebarProject({ project, current, state }: { project: ProjectSummary; 
       >
         <span class="dot" style={identity(project.project_id)} aria-hidden="true">{initial(project.name)}</span>
         <span class="label">{project.name}</span>
-        {news && <span class="news-dot" data-testid="project-news" aria-hidden="true" />}
+        <NewsDot unread={news} testId="project-news" />
       </button>
       <ProjectSettingsButton state={state} project={project} />
     </div>
@@ -105,7 +121,7 @@ export function Sidebar({ state }: { state: State }) {
           <button type="button" class={`side-row${onlyMe ? ' current' : ''}`} data-testid="sidebar-only-me" aria-current={onlyMe ? 'page' : undefined}
             aria-label={onlyMeNews ? 'Only me, something new' : undefined} onClick={() => void openOnlyMe()} onDragOver={noDrop} onDrop={noDrop}>
             <Padlock /><span class="label">Only me</span>
-            {onlyMeNews && <span class="news-dot" data-testid="only-me-news" aria-hidden="true" />}
+            <NewsDot unread={onlyMeNews} testId="only-me-news" />
           </button>
         </div>
       )}

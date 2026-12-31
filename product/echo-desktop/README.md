@@ -41,10 +41,12 @@ it. Leaving Ask restores your choice for the other pages.
 ## Dots for new notes
 
 After the first activity check, a new note from your iPhone or another device
-puts a dot beside its destination in the sidebar. Open **Only me** or the
-project to clear the dot. If the destination is open, its list refreshes in
-place. Saving a note on this desktop stays quiet. A note alone doesn't
-increase the Home task count.
+puts a dot beside its destination in the sidebar. A new dot pulses once if
+the sidebar is already open and Reduce Motion is off. Dots stay still when
+you reopen the sidebar or turn off Reduce Motion. Open **Only me** or the
+project to clear the dot. If the destination is open, its list refreshes in place.
+Saving a note on this desktop stays quiet. A note alone doesn’t increase
+the Home task count.
 
 ECHO checks at sign-in, on return to the app, and on wake. Regular refreshes
 share one activity check every two minutes. The first check sets a baseline
