@@ -3,6 +3,7 @@ import SwiftUI
 struct FieldView: View {
     @ObservedObject var store: FieldStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var typing: Bool
     @State private var showDestinations = false
 
@@ -220,9 +221,8 @@ struct FieldView: View {
                 HStack(spacing: 0) {
                     Text("\(time(of: capture)) · \(capture.destination.name)").lineLimit(1)
                     Text(" · ")
-                    Text(store.status(of: capture).rawValue)
+                    statusLabel(store.status(of: capture))
                         .layoutPriority(1)
-                        .accessibilityIdentifier("captureStatus")
                 }
                 .font(.footnote)
                 .foregroundStyle(.muted)
@@ -244,6 +244,23 @@ struct FieldView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 14)
+    }
+
+    private func statusLabel(_ status: CaptureStatus) -> some View {
+        let sent = status == .sent
+        return HStack(spacing: 4) {
+            if sent {
+                Image(systemName: "checkmark")
+                    .fontWeight(.semibold)
+                    .fixedSize()
+                    .transition(.scale(scale: 0.75).combined(with: .opacity))
+                    .accessibilityHidden(true)
+            }
+            Text(status.rawValue)
+                .accessibilityIdentifier("captureStatus")
+        }
+        .foregroundStyle(sent ? Color.delivered : .muted)
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.65), value: sent)
     }
 
     private var destinations: some View {

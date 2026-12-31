@@ -17,14 +17,15 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["destinationVisibility"].label, "Project members can see these notes.")
         attachScreenshot("Project selected")
         send("West access gate is open.", in: app)
-        XCTAssertTrue(app.staticTexts["Saved on this phone"].waitForExistence(timeout: 10))
+        let status = app.staticTexts["captureStatus"]
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Saved on this phone", timeout: 10))
         XCTAssertFalse(app.staticTexts["captureNextStep"].exists)
         XCTAssertTrue(app.buttons["retryPending"].waitForExistence(timeout: 15))
 
         _ = try await fixture(mode: "offline", person: "A")
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Saved on this phone"].waitForExistence(timeout: 10))
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Saved on this phone", timeout: 10))
         XCTAssertTrue(app.staticTexts["West access gate is open."].exists)
         XCTAssertTrue(app.buttons["destination"].label.contains("Site Survey"))
         XCTAssertTrue(app.buttons["talk"].isEnabled)
@@ -63,7 +64,7 @@ final class CaptureUITests: XCTestCase {
         tapWhenEnabled(retry)
         let unconfirmed = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "didn’t confirm")).firstMatch
         XCTAssertTrue(unconfirmed.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Saved on this phone"].waitForExistence(timeout: 10))
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Saved on this phone", timeout: 10))
         XCTAssertEqual(reasons.allElementsBoundByIndex.map(\.label), ["Delivery unconfirmed. Retry to check."])
 
         let pending = try await fixture(mode: "revoked", person: "A")
@@ -76,11 +77,13 @@ final class CaptureUITests: XCTestCase {
         XCTAssertFalse(retry.exists)
         try signIn(app, as: "A")
         tapWhenEnabled(retry)
-        XCTAssertTrue(app.staticTexts["Sent"].waitForExistence(timeout: 10))
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Sent", timeout: 10))
+        XCTAssertTrue(status.isHittable)
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Sent"].waitForExistence(timeout: 10))
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Sent", timeout: 10))
+        XCTAssertTrue(status.isHittable)
         XCTAssertFalse(app.buttons["retryPending"].exists)
         XCTAssertFalse(app.staticTexts["captureReason"].exists)
         XCTAssertFalse(app.staticTexts["captureNextStep"].exists)
@@ -106,13 +109,15 @@ final class CaptureUITests: XCTestCase {
         attachScreenshot("Only me selected")
 
         send("Draft a private revision.", in: app)
-        XCTAssertTrue(app.staticTexts["Saved on this phone"].waitForExistence(timeout: 10))
+        let status = app.staticTexts["captureStatus"]
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Saved on this phone", timeout: 10))
         XCTAssertTrue(app.staticTexts["captureReason"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["captureNextStep"].exists)
 
         _ = try await fixture(mode: "deliver", person: "A")
         tapWhenEnabled(app.buttons["retryPending"])
-        XCTAssertTrue(app.staticTexts["Sent"].waitForExistence(timeout: 10))
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Sent", timeout: 10))
+        XCTAssertTrue(status.isHittable)
         let nextStep = app.staticTexts["captureNextStep"]
         XCTAssertTrue(nextStep.waitForExistence(timeout: 10))
         XCTAssertEqual(nextStep.label,
@@ -124,7 +129,8 @@ final class CaptureUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(nextStep.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Sent"].exists)
+        XCTAssertEqual(status.label, "Sent")
+        XCTAssertTrue(status.isHittable)
 
         let attempts = try await fixture(mode: "deliver", person: "A")
         XCTAssertGreaterThanOrEqual(attempts.count, 2)

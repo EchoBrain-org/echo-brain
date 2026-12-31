@@ -6,7 +6,9 @@ Choose where your notes go once, either a project or **Only me**. The app rememb
 
 To capture a note, hold **Hold to talk**, speak, and let go. To cancel, slide your finger up, away from the bar, before you let go. The iPhone turns the speech into text itself, so the audio never leaves the phone. iOS asks for microphone and speech recognition access when you first reach the home screen. To write a note instead, tap **Type**.
 
-The app writes each note to the iPhone before it tries to send the note. A note that has not been sent reads **Saved on this phone** and stays with the account that saved it. If delivery is unconfirmed, use **Retry** to check the original note. If a destination is unavailable, check your project access. If prompted, sign in again with the same account. After an Only me note is sent, open it under **Only me** on ECHO desktop and choose **Update document** for a private edit.
+The app saves each note on the iPhone first. **Saved on this phone** means delivery is still pending. The note stays with the account that saved it. Use **Retry** to check the original note. If a destination is unavailable, check your project access. If prompted, sign in again with the same account.
+
+A checkmark beside **Sent** means ECHO confirmed delivery to the selected destination. On the next desktop activity check, ECHO marks **Only me** or the project with a dot. If you already have that destination open, the list updates in place. To edit a private document, open the note under **Only me** and choose **Update document**.
 
 ## Build and test
 

@@ -7,6 +7,7 @@ extension ShapeStyle where Self == Color {
     static var muted: Color { Color(hex: 0x8F9196) }
     static var line: Color { .white.opacity(0.14) }
     static var edge: Color { .white.opacity(0.32) }
+    static var delivered: Color { Color(hex: 0x99D6AE) }
     static var recording: Color { Color(hex: 0xE5484D) }
 }
 
