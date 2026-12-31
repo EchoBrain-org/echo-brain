@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { State } from '../../src/renderer/store.js';
 import type { UpdateState } from '../../src/shared/protocol.js';
-import { ACCOUNT, byTestId, elements, project, render, text } from './harness.js';
+import { ACCOUNT, byTestId, elements, plainHooks, project, render, text } from './harness.js';
 
 const { loadProjects, loadArchivedProjects, installUpdate, openNewProject, returnToAsk, openOnlyMe, openHome, openCompose, openOrganization, sheetUp } = vi.hoisted(() => ({
   loadProjects: vi.fn(), loadArchivedProjects: vi.fn(), installUpdate: vi.fn(), openNewProject: vi.fn(), returnToAsk: vi.fn(), openOnlyMe: vi.fn(), openHome: vi.fn(),
@@ -9,7 +9,7 @@ const { loadProjects, loadArchivedProjects, installUpdate, openNewProject, retur
 }));
 vi.mock('../../src/renderer/api.js', () => ({ rpc: vi.fn(), dropFile: vi.fn() }));
 vi.mock('preact/hooks', async original => ({
-  ...await original<typeof import('preact/hooks')>(),
+  ...await plainHooks(original),
   // Keep the archived section expanded for these component-level checks.
   useState: () => [true, vi.fn()],
 }));
