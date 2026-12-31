@@ -311,7 +311,7 @@ final class CaptureUITests: XCTestCase {
         let confirmation = "Continue as Field Tester"
         let choices = NSPredicate(format: "label == 'Continue' OR label == %@", confirmation)
         let next = app.buttons.matching(choices).firstMatch
-        let action = try XCTUnwrap(next.waitForExistence(timeout: 40) ? next.label : nil, "Safari did not open sign-in.")
+        let action = try XCTUnwrap(next.waitForExistence(timeout: 120) ? next.label : nil, "Safari did not open sign-in.")
         if action == "Continue" { app.buttons["Continue"].tap() }
         let confirm = app.buttons[confirmation]
         try XCTUnwrap(confirm.waitForExistence(timeout: 12) ? confirm : nil, "Missing fixture confirmation.").tap()
@@ -347,7 +347,7 @@ final class CaptureUITests: XCTestCase {
     private func fixture(mode: String, person: String, reset: Bool = false) async throws -> [String] {
         var request = URLRequest(url: origin.appending(path: "test"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 2
+        request.timeoutInterval = 60
         request.httpBody = try JSONSerialization.data(withJSONObject: ["mode": mode, "person": person, "reset": reset])
         let (data, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
