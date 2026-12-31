@@ -70,11 +70,19 @@ struct FieldView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
-            CaptureBar(store: store, typing: $typing)
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
-                .padding(.bottom, 6)
+            VStack(spacing: 0) {
+                if showsRetryStrip {
+                    RetryStrip(count: store.retryCount, isSending: store.isSending, canRetry: store.canRetry) {
+                        Task { await store.deliverSavedCaptures() }
+                    }
+                }
+                CaptureBar(store: store, typing: $typing)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 6)
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showsRetryStrip)
         .task { await store.prepareSpeech() }
         .sensoryFeedback(.impact, trigger: isLive) { _, isLive in isLive }
         .sensoryFeedback(trigger: store.talk.phase) { _, now in
@@ -160,6 +168,10 @@ struct FieldView: View {
         }
     }
 
+    private var showsRetryStrip: Bool {
+        store.retryCount > 0 && !store.needsSignIn && !isTalking && !typing
+    }
+
     private var isLive: Bool {
         if case .holding(let hold) = store.talk.phase { return hold.live }
         return false
@@ -196,18 +208,12 @@ struct FieldView: View {
         HStack {
             Text("Today").smallCaps().accessibilityAddTraits(.isHeader)
             Spacer()
-            Group {
-                if store.needsSignIn {
-                    Button("Sign in again") { Task { await store.signIn() } }
-                        .disabled(!store.canSignIn)
-                        .accessibilityIdentifier("signIn")
-                } else if store.pendingCount > 0 {
-                    Button(store.isSending ? "Sending…" : "Retry") { Task { await store.deliverSavedCaptures() } }
-                        .disabled(!store.canRetry)
-                        .accessibilityIdentifier("retryPending")
-                }
+            if store.needsSignIn {
+                Button("Sign in again") { Task { await store.signIn() } }
+                    .font(.subheadline.weight(.semibold))
+                    .disabled(!store.canSignIn)
+                    .accessibilityIdentifier("signIn")
             }
-            .font(.subheadline.weight(.semibold))
         }
         .frame(minHeight: 44)
         .background(.ground)

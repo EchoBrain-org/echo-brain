@@ -63,6 +63,7 @@ final class FieldStore: ObservableObject {
     }
 
     var pendingCount: Int { captures.filter(\.isPending).count }
+    var retryCount: Int { notesToRetry(captures, sendingNewest: sendWhenReady) }
     var isSending: Bool { work == .sending || (sendWhenReady && !needsSignIn) }
     var isSigningIn: Bool { work == .login }
     var isLoadingProjects: Bool { work == .projects }
@@ -299,16 +300,13 @@ final class FieldStore: ObservableObject {
                 notice = "Your captures are still pending. Sign in again to deliver."
                 break
             } catch FieldError.forbidden {
-                notice = "A capture is still pending because its destination is unavailable to this account."
                 guard capture.recordFailure(.destinationUnavailable) else { continue }
             } catch FieldError.unconfirmed, is DecodingError {
-                notice = "Echo Brain didn’t confirm a capture. It’s still pending."
                 guard capture.recordFailure(.unconfirmed) else { continue }
             } catch FieldError.storageUnavailable {
                 notice = "Couldn’t store the delivery confirmation. The capture is still pending."
                 break
             } catch {
-                notice = "A capture is still pending. Check your connection and retry."
                 guard capture.recordFailure(.unconfirmed) else { break }
                 stopAfterSave = true
             }

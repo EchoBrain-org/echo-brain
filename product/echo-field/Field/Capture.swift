@@ -133,6 +133,13 @@ func capturesToShow(_ captures: [Capture], on date: Date, in calendar: Calendar)
         .sorted { $0.capturedAt < $1.capturedAt }
 }
 
+func notesToRetry(_ captures: [Capture], sendingNewest: Bool) -> Int {
+    let pending = captures.filter(\.isPending).count
+    guard sendingNewest, let newest = captures.max(by: { $0.capturedAt < $1.capturedAt }),
+          case .queued(reason: nil) = newest.delivery else { return pending }
+    return pending - 1
+}
+
 enum CaptureStatus: String {
     case sent = "Sent", sending = "Sending", saved = "Saved on this phone"
 }
