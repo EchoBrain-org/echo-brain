@@ -58,9 +58,14 @@ struct CaptureBar: View {
             return nil
         case .holding(let hold):
             if hold.away { return Face(title: "Release to cancel", icon: "xmark") }
-            return Face(title: hold.live ? "Release to send" : "Starting", icon: "mic")
+            switch hold.state {
+            case .starting: return Face(title: "Starting", icon: "mic")
+            case .listening: return Face(title: "Release to send", icon: "mic")
+            case .finished: return Face(title: "Recording stopped. Release to send", icon: "stop.circle")
+            case .interrupted: return Face(title: "Speech interrupted. Release to review", icon: "pencil")
+            }
         case .finishing:
-            return Face(title: CaptureStatus.sending.rawValue, runs: true)
+            return Face(title: "Finishing", runs: true)
         case .sent(let captureID):
             guard let capture = store.captures.first(where: { $0.id == captureID }) else { return nil }
             let status = store.status(of: capture)
@@ -91,12 +96,22 @@ struct CaptureBar: View {
                 store.talk(.cancelled)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(hold == nil ? face?.title ?? talkTitle : "Recording. Double tap to send.")
-            .accessibilityHint("Double tap to start. Double tap again to send.")
+            .accessibilityLabel(voiceOverLabel)
+            .accessibilityHint(hold == nil ? "Double tap to start. Double tap again to send." : "")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { store.talk(hold == nil ? .pressed(Date()) : .released(Date())) }
             .accessibilityIdentifier("talk")
             .disabled(!store.canTalk && hold == nil)
+    }
+
+    private var voiceOverLabel: String {
+        guard let hold else { return face?.title ?? talkTitle }
+        switch hold.state {
+        case .starting: return "Starting."
+        case .listening: return "Recording. Double tap to send."
+        case .finished: return "Recording stopped. Double tap to send."
+        case .interrupted: return "Speech interrupted. Double tap to review."
+        }
     }
 
     private var holdToTalk: some Gesture {
