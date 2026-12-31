@@ -94,6 +94,9 @@ struct FieldView: View {
         .sensoryFeedback(trigger: store.captures.count - store.pendingCount) { before, now in
             now > before ? .success : nil
         }
+        .sensoryFeedback(trigger: store.isSending) { _, isSending in
+            !isSending && store.pendingCount > 0 && !isTalking ? .warning : nil
+        }
     }
 
     @ViewBuilder private var notice: some View {
