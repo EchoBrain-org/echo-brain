@@ -170,36 +170,84 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(payload["text"] as? String, spoken)
     }
 
+    func testRecognitionErrorWhileHoldingLeavesAnUnsentDraft() async throws {
+        try await checkInterruptedNote(scenario: "holding")
+    }
+
+    func testRecognitionErrorWithFinalWordsAfterReleaseLeavesAnUnsentDraft() async throws {
+        try await checkInterruptedNote(scenario: "finishing")
+    }
+
+    func testTimeoutWithoutAFinalResultLeavesAnUnsentDraft() async throws {
+        try await checkInterruptedNote(scenario: "timeout")
+    }
+
+    private func checkInterruptedNote(scenario: String) async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let words = "Move the shipment"
+        let app = try launchSignedIn(spokenText: words, scenario: scenario)
+        chooseProject(app)
+        app.buttons["talk"].press(forDuration: 1.5)
+
+        let editor = app.descendants(matching: .any)["captureText"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        XCTAssertEqual(editor.value as? String, words)
+        XCTAssertTrue(app.staticTexts["fieldNotice"].label.contains("Review"))
+        XCTAssertTrue(app.staticTexts["Hold to talk to capture a note."].exists)
+        let before = try await fixture(mode: "deliver", person: "A")
+        XCTAssertEqual(before, [])
+
+        editor.typeText(" tomorrow.")
+        app.buttons["saveCapture"].tap()
+        XCTAssertTrue(app.staticTexts["Sent"].waitForExistence(timeout: 10))
+        let attempts = try await fixture(mode: "deliver", person: "A")
+        XCTAssertEqual(attempts.count, 1)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(attempts[0].utf8)) as? [String: Any])
+        XCTAssertEqual(payload["text"] as? String, words + " tomorrow.")
+        XCTAssertEqual(payload["audience"] as? [String: String], ["kind": "project", "project_id": project])
+    }
+
     func testShortPressAsksToKeepHolding() async throws {
         try await expectNothingSent(after: "Keep holding") { $0.press(forDuration: 0.1) }
     }
 
     func testSlidingAwayCancels() async throws {
-        try await expectNothingSent(after: "Cancelled") { talk in
+        try await checkSlideAway()
+    }
+
+    func testSlidingAwayAfterAnEarlyFinalStillCancels() async throws {
+        try await checkSlideAway(scenario: "earlyFinal")
+    }
+
+    private func checkSlideAway(scenario: String? = nil) async throws {
+        try await expectNothingSent(after: "Cancelled", scenario: scenario) { talk in
             let start = talk.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             start.press(forDuration: 1.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -300)))
         }
     }
 
-    private func expectNothingSent(after hint: String, _ press: (XCUIElement) -> Void) async throws {
+    private func expectNothingSent(after hint: String, scenario: String? = nil, _ press: (XCUIElement) -> Void) async throws {
         continueAfterFailure = false
         _ = try await fixture(mode: "deliver", person: "A", reset: true)
-        let app = try launchSignedIn(spokenText: "Spill by Door 6.")
+        let app = try launchSignedIn(spokenText: "Spill by Door 6.", scenario: scenario)
         chooseProject(app)
 
         let talk = app.buttons["talk"]
         press(talk)
         XCTAssertEqual(talk.label, hint)
         attachScreenshot(hint)
+        XCTAssertFalse(app.descendants(matching: .any)["captureText"].exists)
         XCTAssertTrue(app.staticTexts["Hold to talk to capture a note."].exists)
         let attempts = try await fixture(mode: "deliver", person: "A")
         XCTAssertEqual(attempts, [])
     }
 
-    private func launchSignedIn(spokenText: String = "") throws -> XCUIApplication {
+    private func launchSignedIn(spokenText: String = "", scenario: String? = nil) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["ECHO_FIELD_AUTHORITY_URL"] = origin.absoluteString
         app.launchEnvironment["ECHO_FIELD_SPOKEN_TEXT"] = spokenText
+        app.launchEnvironment["ECHO_FIELD_SPEECH_SCENARIO"] = scenario
         app.launch()
         if app.buttons["account"].exists { signOut(app) }
         try signIn(app, as: "A")
