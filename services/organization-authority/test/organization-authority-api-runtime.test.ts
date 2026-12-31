@@ -34,7 +34,13 @@ import type {
   OpenedPersonExternalIdentityRuntimeV1,
 } from "@echo-brain/organization-authority-kernel/composition/person-external-identity-runtime";
 import { readPrivateAuthorityPersonSessionPkceKey } from "@echo-brain/organization-authority-kernel/adapters/security/private-file-credentials";
-import { MAXIMUM_ACTIVE_OIDC_LOGIN_ATTEMPTS } from "@echo-brain/organization-authority-kernel/domain/person-session-rules";
+import {
+  MAXIMUM_ACTIVE_OIDC_LOGIN_ATTEMPTS,
+  OIDC_LOGIN_ATTEMPT_LIFETIME_MS,
+  PERSON_ACCESS_CREDENTIAL_LIFETIME_MS,
+  PERSON_LOGIN_GRANT_LIFETIME_MS,
+  PERSON_SESSION_HARD_REAUTHENTICATION_MS,
+} from "@echo-brain/organization-authority-kernel/domain/person-session-rules";
 import { UNUSED_ANSWER_MODEL, port as availablePort, syntheticOidcProvider } from "./fixtures/owner-session.js";
 
 const roots: string[] = [];
@@ -636,8 +642,10 @@ describe("Organization Authority API runtime", () => {
     );
     vi.useFakeTimers({ toFake: ["Date"], now: start });
     try {
+      const grantEnd = PERSON_LOGIN_GRANT_LIFETIME_MS;
+      const attemptEnd = grantEnd + OIDC_LOGIN_ATTEMPT_LIFETIME_MS;
       // The person signs in at the identity provider five minutes before the browser comes back to ECHO.
-      const signedIn = 20 * MINUTE;
+      const signedIn = attemptEnd - 5 * MINUTE;
       const provider = syntheticOidcProvider(OIDC, () => "founder@example.com", {
         issued_at: () => (start + signedIn) / 1_000,
       });
@@ -664,40 +672,41 @@ describe("Organization Authority API runtime", () => {
         code: "unauthorized",
       });
 
-      // Two invitations a millisecond apart: at fifteen minutes only the first has ended.
+      // Two invitations a millisecond apart: at the grant lifetime only the first has ended.
       const ended = invite();
       at(1);
       const live = invite();
       expect([ended.expires_at, live.expires_at]).toEqual([
-        iso(15 * MINUTE),
-        iso(15 * MINUTE + 1),
+        iso(grantEnd),
+        iso(grantEnd + 1),
       ]);
-      at(15 * MINUTE);
+      at(grantEnd);
       expect(() => begin(ended.login_grant)).toThrow(refused);
-      expect(begin(live.login_grant).expires_at).toBe(iso(25 * MINUTE));
+      expect(begin(live.login_grant).expires_at).toBe(iso(attemptEnd));
 
-      // Two attempts a millisecond apart: at ten minutes only the first has ended.
+      // Two attempts a millisecond apart: at the attempt lifetime only the first has ended.
       const [first, second] = [invite(), invite()];
       const endedAttempt = begin(first.login_grant);
-      at(15 * MINUTE + 1);
+      at(grantEnd + 1);
       const liveAttempt = begin(second.login_grant);
-      at(25 * MINUTE);
+      at(attemptEnd);
       await expect(complete(endedAttempt)).rejects.toEqual(refused);
       const session = await complete(liveAttempt);
 
-      const hardEnd = signedIn + 365 * 24 * HOUR;
+      const accessEnd = attemptEnd + PERSON_ACCESS_CREDENTIAL_LIFETIME_MS;
+      const hardEnd = signedIn + PERSON_SESSION_HARD_REAUTHENTICATION_MS;
       expect(session).toMatchObject({
-        access_expires_at: iso(25 * MINUTE + 12 * HOUR),
+        access_expires_at: iso(accessEnd),
         refresh_expires_at: iso(hardEnd),
         hard_reauthentication_at: iso(hardEnd),
       });
       const access = (access_token: string) =>
         sessions.authenticateAccess({ access_token });
-      at(25 * MINUTE + 12 * HOUR - 1);
+      at(accessEnd - 1);
       expect(access(session.access_token)).toMatchObject({
         membership_id: initialized.owner_membership_id,
       });
-      at(25 * MINUTE + 12 * HOUR);
+      at(accessEnd);
       expect(() => access(session.access_token)).toThrow(refused);
 
       // A refresh renews access but never moves the end of the session, and the last access ends with it.
