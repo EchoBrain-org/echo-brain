@@ -70,11 +70,19 @@ struct FieldView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
-            CaptureBar(store: store, typing: $typing)
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
-                .padding(.bottom, 6)
+            VStack(spacing: 0) {
+                if showsStrip {
+                    RetryStrip(count: store.retryCount, isSending: store.isSending, canRetry: store.canRetry) {
+                        Task { await store.deliverSavedCaptures() }
+                    }
+                }
+                CaptureBar(store: store, typing: $typing)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 6)
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showsStrip)
         .task { await store.prepareSpeech() }
         .sensoryFeedback(.impact, trigger: isLive) { _, isLive in isLive }
         .sensoryFeedback(trigger: store.talk.phase) { _, now in
@@ -83,8 +91,9 @@ struct FieldView: View {
             default: nil
             }
         }
-        .sensoryFeedback(trigger: store.captures.count - store.pendingCount) { before, now in
-            now > before ? .success : nil
+        .sensoryFeedback(trigger: Delivery(sent: store.captures.count - store.pendingCount, isSending: store.isSending)) { before, now in
+            if now.sent > before.sent { return .success }
+            return before.isSending && !now.isSending && store.pendingCount > 0 && !isTalking ? .warning : nil
         }
     }
 
@@ -153,11 +162,10 @@ struct FieldView: View {
         .allowsHitTesting(!isTalking)
     }
 
-    private var isTalking: Bool {
-        switch store.talk.phase {
-        case .holding, .finishing: true
-        case .idle, .hint, .sent: false
-        }
+    private var isTalking: Bool { store.talk.phase.isTalking }
+
+    private var showsStrip: Bool {
+        showsRetryStrip(notes: store.retryCount, during: store.talk.phase, isTyping: typing, needsSignIn: store.needsSignIn)
     }
 
     private var isLive: Bool {
@@ -196,18 +204,12 @@ struct FieldView: View {
         HStack {
             Text("Today").smallCaps().accessibilityAddTraits(.isHeader)
             Spacer()
-            Group {
-                if store.needsSignIn {
-                    Button("Sign in again") { Task { await store.signIn() } }
-                        .disabled(!store.canSignIn)
-                        .accessibilityIdentifier("signIn")
-                } else if store.pendingCount > 0 {
-                    Button(store.isSending ? "Sending…" : "Retry") { Task { await store.deliverSavedCaptures() } }
-                        .disabled(!store.canRetry)
-                        .accessibilityIdentifier("retryPending")
-                }
+            if store.needsSignIn {
+                Button("Sign in again") { Task { await store.signIn() } }
+                    .font(.subheadline.weight(.semibold))
+                    .disabled(!store.canSignIn)
+                    .accessibilityIdentifier("signIn")
             }
-            .font(.subheadline.weight(.semibold))
         }
         .frame(minHeight: 44)
         .background(.ground)
@@ -335,6 +337,11 @@ struct FieldView: View {
         store.choose(destination)
         showDestinations = false
     }
+}
+
+private struct Delivery: Equatable {
+    let sent: Int
+    let isSending: Bool
 }
 
 private struct HoldPanel: View {

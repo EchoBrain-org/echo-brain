@@ -208,6 +208,65 @@ struct CaptureBar: View {
     }
 }
 
+struct RetryStrip: View {
+    let count: Int
+    let isSending: Bool
+    let canRetry: Bool
+    let retry: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var justTapped = false
+
+    private var showsSending: Bool { isSending || justTapped }
+
+    private var layout: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+    }
+
+    private var title: String { "\(count) \(count == 1 ? "note" : "notes") saved on this phone" }
+    private var action: String { showsSending ? "Sending…" : "Retry" }
+
+    var body: some View {
+        Button {
+            justTapped = true
+            retry()
+        } label: {
+            layout {
+                HStack(spacing: 10) {
+                    if !typeSize.isAccessibilitySize {
+                        Image(systemName: "iphone").foregroundStyle(.muted).accessibilityHidden(true)
+                    }
+                    Text(title).multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    if !showsSending { Image(systemName: "arrow.clockwise") }
+                    Text(action).fixedSize()
+                }
+                .foregroundStyle(canRetry && !justTapped ? .ink : .muted)
+            }
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .fixedSize(horizontal: false, vertical: true)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CellButtonStyle())
+        .disabled(!canRetry || justTapped)
+        // With no connection a retry fails in milliseconds, too fast to see.
+        .task(id: justTapped) {
+            guard justTapped, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+            justTapped = false
+        }
+        .accessibilityLabel("\(title), \(action)")
+        .accessibilityIdentifier("retryPending")
+        .padding(.bottom, 1)
+        .border(.edge)
+        .padding(.bottom, -1)
+        .clipped()
+    }
+}
+
 private struct CellButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.6 : 1)

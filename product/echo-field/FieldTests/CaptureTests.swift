@@ -104,6 +104,62 @@ final class CaptureTests: XCTestCase {
                        ["Last week, pending", "Yesterday, pending", "Early today", "Late today"])
     }
 
+    func testStripShowsOnlyWithNotesToRetryAndNothingElseGoingOn() {
+        let hold = Hold(began: Date(timeIntervalSinceReferenceDate: 0))
+        func shows(_ notes: Int = 1, _ phase: TalkPhase = .idle, isTyping: Bool = false, needsSignIn: Bool = false) -> Bool {
+            showsRetryStrip(notes: notes, during: phase, isTyping: isTyping, needsSignIn: needsSignIn)
+        }
+        XCTAssertTrue(shows())
+        XCTAssertTrue(shows(1, .hint(.cancelled)))
+        XCTAssertTrue(shows(1, .sent(captureID: "note")))
+        XCTAssertFalse(shows(0))
+        XCTAssertFalse(shows(1, .holding(hold)))
+        XCTAssertFalse(shows(1, .finishing(hold)))
+        XCTAssertFalse(shows(isTyping: true))
+        XCTAssertFalse(shows(needsSignIn: true))
+    }
+
+    func testNotesOnTheirFirstSendAreNotCounted() throws {
+        let first = try note(minute: 1)
+        let second = try note(minute: 2)
+        XCTAssertEqual(notesToRetry([first], firstSends: [first.id]), 0)
+        XCTAssertEqual(notesToRetry([second, first], firstSends: [first.id, second.id]), 0)
+    }
+
+    func testEverySavedNoteIsCountedWhetherOrNotItWasTried() throws {
+        let tried = try note(minute: 1, failed: .unconfirmed)
+        let untried = try note(minute: 2)
+        XCTAssertEqual(notesToRetry([untried, tried], firstSends: []), 2)
+    }
+
+    func testAnotherNoteLeavesTheCountAloneUntilItsSendFails() throws {
+        let tried = try note(minute: 1, failed: .unconfirmed)
+        let untried = try note(minute: 2)
+        let fresh = try note(minute: 3)
+        XCTAssertEqual(notesToRetry([fresh, untried, tried], firstSends: [fresh.id]), 2)
+        XCTAssertEqual(notesToRetry([fresh, untried, tried], firstSends: []), 3)
+    }
+
+    func testRetryCountsDownAsEachNoteIsConfirmed() throws {
+        for firstSends in [[], [try note(minute: 3)]] {
+            var tried = try note(minute: 1, failed: .unconfirmed)
+            var untried = try note(minute: 2)
+            let ids = Set(firstSends.map(\.id))
+            XCTAssertEqual(notesToRetry(firstSends + [untried, tried], firstSends: ids), 2)
+            try tried.confirm(receipt(for: tried))
+            XCTAssertEqual(notesToRetry(firstSends + [untried, tried], firstSends: ids), 1)
+            try untried.confirm(receipt(for: untried))
+            XCTAssertEqual(notesToRetry(firstSends + [untried, tried], firstSends: ids), 0)
+        }
+    }
+
+    private func note(minute: Double, failed reason: Capture.PendingReason? = nil) throws -> Capture {
+        var note = try Capture(text: "Gate is open.", account: owner, destination: .onlyMe,
+                               capturedAt: Date(timeIntervalSinceReferenceDate: minute * 60))
+        if let reason { XCTAssertTrue(note.recordFailure(reason)) }
+        return note
+    }
+
     func testOnlyMeIsEncodedExplicitly() throws {
         let capture = try Capture(text: "Private", account: owner, destination: .onlyMe)
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: capture.requestBody) as? [String: Any])

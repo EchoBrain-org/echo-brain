@@ -133,6 +133,14 @@ func capturesToShow(_ captures: [Capture], on date: Date, in calendar: Calendar)
         .sorted { $0.capturedAt < $1.capturedAt }
 }
 
+func notesToRetry(_ captures: [Capture], firstSends: Set<Capture.ID>) -> Int {
+    captures.filter { $0.isPending && !firstSends.contains($0.id) }.count
+}
+
+func showsRetryStrip(notes: Int, during phase: TalkPhase, isTyping: Bool, needsSignIn: Bool) -> Bool {
+    notes > 0 && !phase.isTalking && !isTyping && !needsSignIn
+}
+
 enum CaptureStatus: String {
     case sent = "Sent", sending = "Sending", saved = "Saved on this phone"
 }

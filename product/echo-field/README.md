@@ -10,7 +10,7 @@ If recognition fails or takes more than a second to finish after release, the wo
 
 The iPhone turns speech into text on the device, so audio never leaves the phone. iOS asks for microphone and speech recognition access when you first reach the home screen. To write a note instead, tap **Type**.
 
-The app saves each note on the iPhone first. **Saved on this phone** means delivery is still pending. The note stays with the account that saved it. Use **Retry** to check the original note. If a destination is unavailable, check your project access. If prompted, sign in again with the same account.
+The app saves each note on the iPhone first. **Saved on this phone** means delivery is still pending. The note stays with the account that saved it. When notes are waiting, a strip above **Hold to talk** shows how many. Tap **Retry** on the strip once to try every saved note again. If a destination is unavailable, check your project access. If prompted, sign in again with the same account.
 
 A checkmark beside **Sent** means ECHO confirmed delivery to the selected destination. On the next desktop activity check, ECHO marks **Only me** or the project with a dot. If you already have that destination open, the list updates in place. To edit a private document, open the note under **Only me** and choose **Update document**.
 

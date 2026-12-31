@@ -13,9 +13,9 @@ final class FieldStore: ObservableObject {
     @Published private(set) var needsSignIn = false
     @Published private var outbox = Outbox()
     @Published private var work: Work?
+    @Published private var firstSends: Set<Capture.ID> = []
     private var login: BrowserLogin?
     private var ready = false
-    private var sendWhenReady = false
     private let speech = makeSpeechSource()
     private var askedForSpeech = false
     private var speechProblem: SpeechProblem?
@@ -63,7 +63,8 @@ final class FieldStore: ObservableObject {
     }
 
     var pendingCount: Int { captures.filter(\.isPending).count }
-    var isSending: Bool { work == .sending || (sendWhenReady && !needsSignIn) }
+    var retryCount: Int { notesToRetry(captures, firstSends: firstSends) }
+    var isSending: Bool { work == .sending || (!firstSends.isEmpty && !needsSignIn) }
     var isSigningIn: Bool { work == .login }
     var isLoadingProjects: Bool { work == .projects }
     var canSignIn: Bool { ready && work == nil }
@@ -191,7 +192,7 @@ final class FieldStore: ObservableObject {
             try save(updated)
             notice = needsSignIn ? "Saved on this iPhone. Sign in again to deliver." : nil
             if !needsSignIn {
-                sendWhenReady = true
+                firstSends.insert(capture.id)
                 Task { await deliverSavedCaptures() }
             }
             return capture.id
@@ -235,7 +236,7 @@ final class FieldStore: ObservableObject {
                     try keychain.write(newSession)
                     if account != newSession.account(at: authority) {
                         draft = ""
-                        sendWhenReady = false
+                        firstSends = []
                     }
                     session = newSession
                     needsSignIn = false
@@ -271,7 +272,7 @@ final class FieldStore: ObservableObject {
         needsSignIn = false
         draft = ""
         notice = nil
-        sendWhenReady = false
+        firstSends = []
         try? await authority.revoke(session)
         work = nil
     }
@@ -291,7 +292,7 @@ final class FieldStore: ObservableObject {
             if showError { notice = "Couldn’t refresh projects. Check your connection and try again." }
         }
         work = nil
-        if sendWhenReady { await deliverSavedCaptures() }
+        if !firstSends.isEmpty { await deliverSavedCaptures() }
     }
 
     func deliverSavedCaptures() async {
@@ -300,7 +301,7 @@ final class FieldStore: ObservableObject {
         notice = nil
         defer {
             work = nil
-            sendWhenReady = false
+            firstSends = []
         }
         var attempted: Set<String> = []
         while var capture = outbox.captures(for: account, pendingOnly: true).last(where: { !attempted.contains($0.id) }) {
@@ -313,16 +314,14 @@ final class FieldStore: ObservableObject {
                 notice = "Your captures are still pending. Sign in again to deliver."
                 break
             } catch FieldError.forbidden {
-                notice = "A capture is still pending because its destination is unavailable to this account."
                 guard capture.recordFailure(.destinationUnavailable) else { continue }
             } catch FieldError.unconfirmed, is DecodingError {
-                notice = "Echo Brain didn’t confirm a capture. It’s still pending."
                 guard capture.recordFailure(.unconfirmed) else { continue }
             } catch FieldError.storageUnavailable {
                 notice = "Couldn’t store the delivery confirmation. The capture is still pending."
                 break
             } catch {
-                notice = "A capture is still pending. Check your connection and retry."
+                notice = "Couldn’t reach Echo Brain. Check your connection."
                 guard capture.recordFailure(.unconfirmed) else { break }
                 stopAfterSave = true
             }
