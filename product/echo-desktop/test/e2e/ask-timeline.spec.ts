@@ -191,6 +191,22 @@ test('notes captured elsewhere light their destination and update an opened feed
   await expect.poll(activityReads).toBeGreaterThan(reads);
   await expect(page.getByTestId('home')).not.toContainText(captures[0]!.title);
   expect(run.calls().filter(call => call.path === '/v1/person/list')).toHaveLength(0);
+  const expectSteadyDots = async () => {
+    await expect(projectNews).toHaveCSS('animation-name', 'none');
+    await expect(privateNews).toHaveCSS('animation-name', 'none');
+    expect(await animationStarts()).toEqual(expected);
+  };
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expectSteadyDots();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expectSteadyDots();
+  const toggle = page.getByTestId('sidebar-toggle');
+  await toggle.click();
+  await expect(onlyMe).toBeHidden();
+  await toggle.click();
+  await expect(projectNews).toBeVisible();
+  await expect(privateNews).toBeVisible();
+  await expectSteadyDots();
   await onlyMe.click();
   await expect(page.getByTestId('only-me-row').filter({ hasText: captures[0]!.title })).toBeVisible();
   await expect(privateNews).toHaveCount(0);
@@ -215,7 +231,7 @@ test('notes captured elsewhere light their destination and update an opened feed
   await emit(app, 'echo-test:wake');
   await expect(projectNews).toBeVisible();
   await expect(privateNews).toBeVisible();
-  await expect(projectNews).toHaveCSS('animation-name', 'none');
-  await expect(privateNews).toHaveCSS('animation-name', 'none');
-  expect(await animationStarts()).toEqual(expected);
+  await expectSteadyDots();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expectSteadyDots();
 });
