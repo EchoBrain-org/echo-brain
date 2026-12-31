@@ -154,9 +154,24 @@ test('notes captured elsewhere light their destination and update an opened feed
   const { page, app } = run;
   const apollo = page.getByTestId('sidebar-project').first();
   const onlyMe = page.getByTestId('sidebar-only-me');
-  await expect.poll(() => run.calls().filter(call => call.path === '/v1/person/project-activity' && call.query.includes('include_own_notes')).length).toBeGreaterThan(0);
+  const home = page.getByTestId('sidebar-home');
+  const projectNews = apollo.getByTestId('project-news');
+  const privateNews = onlyMe.getByTestId('only-me-news');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const activityReads = () => run.calls().filter(call => call.path === '/v1/person/project-activity' && call.query.includes('include_own_notes')).length;
+  await expect.poll(activityReads).toBeGreaterThan(0);
   await expect(page.getByTestId('project-news')).toHaveCount(0);
-  await expect(onlyMe.getByTestId('only-me-news')).toHaveCount(0);
+  await expect(privateNews).toHaveCount(0);
+  await home.focus();
+  const pulses = await page.evaluateHandle(() => {
+    const starts: string[] = [];
+    document.addEventListener('animationstart', event => {
+      if (event.target instanceof HTMLElement && event.target.matches('.news-dot')) starts.push(event.target.dataset.testid!);
+    });
+    return starts;
+  });
+  const animationStarts = () => pulses.evaluate(starts => [...starts].sort());
+  const expected = ['only-me-news', 'project-news'];
   const captures = [
     { title: 'Private capture from the phone', at: new Date().toISOString(), private: true },
     { title: 'Project capture from the phone', at: new Date().toISOString(), private: false },
@@ -164,19 +179,43 @@ test('notes captured elsewhere light their destination and update an opened feed
   const arrived = () => writeFileSync(join(run.home, 'captures-arrived'), JSON.stringify(captures));
   arrived();
   await emit(app, 'echo-test:wake');
-  await expect(apollo.getByTestId('project-news')).toHaveCount(1);
-  await expect(onlyMe.getByTestId('only-me-news')).toHaveCount(1);
+  await expect(projectNews).toBeVisible();
+  await expect(privateNews).toBeVisible();
+  await expect.poll(animationStarts).toEqual(expected);
+  await expect.poll(() => page.locator('.news-dot').evaluateAll(dots => dots.flatMap(dot => dot.getAnimations()).length)).toBe(0);
+  await expect(home).toBeFocused();
+  await expect(home).toHaveAttribute('aria-current', 'page');
+
+  const reads = activityReads();
+  await emit(app, 'echo-test:wake');
+  await expect.poll(activityReads).toBeGreaterThan(reads);
   await expect(page.getByTestId('home')).not.toContainText(captures[0]!.title);
   expect(run.calls().filter(call => call.path === '/v1/person/list')).toHaveLength(0);
   await onlyMe.click();
   await expect(page.getByTestId('only-me-row').filter({ hasText: captures[0]!.title })).toBeVisible();
-  await expect(onlyMe.getByTestId('only-me-news')).toHaveCount(0);
+  await expect(privateNews).toHaveCount(0);
+  await expect(projectNews).toBeVisible();
+  expect(await animationStarts()).toEqual(expected);
   await apollo.click();
   await expect(page.getByTestId('feed-row').filter({ hasText: captures[1]!.title })).toBeVisible();
-  await expect(apollo.getByTestId('project-news')).toHaveCount(0);
+  await expect(projectNews).toHaveCount(0);
   captures.push({ title: 'Another phone capture', at: new Date().toISOString(), private: false });
   arrived();
   await emit(app, 'echo-test:wake');
   await expect(page.getByTestId('feed-row').filter({ hasText: captures[2]!.title })).toBeVisible();
-  await expect(apollo.getByTestId('project-news')).toHaveCount(0);
+  await expect(projectNews).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await home.click();
+  captures.push(
+    { title: 'Another private capture', at: new Date().toISOString(), private: true },
+    { title: 'Another project capture', at: new Date().toISOString(), private: false },
+  );
+  arrived();
+  await emit(app, 'echo-test:wake');
+  await expect(projectNews).toBeVisible();
+  await expect(privateNews).toBeVisible();
+  await expect(projectNews).toHaveCSS('animation-name', 'none');
+  await expect(privateNews).toHaveCSS('animation-name', 'none');
+  expect(await animationStarts()).toEqual(expected);
 });
