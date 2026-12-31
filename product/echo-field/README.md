@@ -4,7 +4,11 @@ Echo Field is a SwiftUI iPhone app for capturing a note in Echo Brain staging in
 
 Choose where your notes go once, either a project or **Only me**. The app remembers the choice for your account. Current members of a project can see its notes.
 
-To capture a note, hold **Hold to talk**, speak, and let go. To cancel, slide your finger up, away from the bar, before you let go. The iPhone turns the speech into text itself, so the audio never leaves the phone. iOS asks for microphone and speech recognition access when you first reach the home screen. To write a note instead, tap **Type**.
+To capture a note, hold **Hold to talk**, speak, and let go. The app sends the note once you release the button and the iPhone returns a final transcript. You can slide up to cancel before you let go, even if recording has already stopped.
+
+If recognition fails or takes more than a second to finish after release, the words you have stay in the text field. Review or edit them and tap **Send**. This draft stays out of the delivery queue and is lost if you quit or sign out.
+
+The iPhone turns speech into text on the device, so audio never leaves the phone. iOS asks for microphone and speech recognition access when you first reach the home screen. To write a note instead, tap **Type**.
 
 The app saves each note on the iPhone first. **Saved on this phone** means delivery is still pending. The note stays with the account that saved it. Use **Retry** to check the original note. If a destination is unavailable, check your project access. If prompted, sign in again with the same account.
 
@@ -34,7 +38,7 @@ xcodebuild test -project EchoField.xcodeproj -scheme EchoField \
   -parallel-testing-enabled NO
 ```
 
-The UI tests cover typed project and Only me notes, including offline relaunch, account isolation, and matching delivery receipts. They also cover a spoken note, a press that is too short, and a slide away to cancel.
+The UI tests cover typed project and Only me notes, including offline relaunch, account isolation, and matching delivery receipts. They also cover a spoken note, a press that is too short, and a slide away to cancel. Scripted recognition errors during a hold, errors after release and a missing final result must each produce zero requests until the user sends the edited draft.
 
 For a manual test, launch the signed Debug simulator build with the fixture origin.
 

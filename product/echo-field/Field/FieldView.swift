@@ -62,7 +62,7 @@ struct FieldView: View {
             header(session)
             Hairline()
             switch store.talk.phase {
-            case .holding(let hold) where hold.live: HoldPanel(hold: hold, isRecording: true)
+            case .holding(let hold) where hold.state != .starting: HoldPanel(hold: hold, isRecording: hold.live)
             case .finishing(let hold) where hold.heardWords: HoldPanel(hold: hold, isRecording: false)
             default: list
             }
