@@ -171,6 +171,9 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["fieldNotice"].label, "Couldn’t reach Echo Brain. Check your connection.")
         attachScreenshot("Two notes to retry")
 
+        XCTAssertTrue(shows("2 notes saved on this phone, Sending…", on: strip) { strip.tap() })
+        XCTAssertTrue(strip.wait(for: \.label, toEqual: "2 notes saved on this phone, Retry", timeout: 5))
+
         let beforeRetry = try await fixture(mode: "deliver", person: "A")
         XCTAssertEqual(try sentTexts(beforeRetry), [notes[0]])
         tapWhenEnabled(strip)
@@ -210,6 +213,16 @@ final class CaptureUITests: XCTestCase {
         talk.press(forDuration: 2.5)
         check.invalidate()
         return stripExists
+    }
+
+    private func shows(_ label: String, on element: XCUIElement, during action: () -> Void) -> Bool {
+        var shown = false
+        let check = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+            MainActor.assumeIsolated { shown = shown || element.label == label }
+        }
+        action()
+        check.invalidate()
+        return shown || element.label == label
     }
 
     private func sentTexts(_ attempts: [String]) throws -> [String] {
