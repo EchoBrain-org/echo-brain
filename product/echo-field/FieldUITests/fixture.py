@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 HOST, PORT = "127.0.0.1", 45710
 PROJECT_ID = "prj_173204b6-3dc1-481d-b131-0026ef251242"
 ORGANIZATION = f"org_{uuid.uuid4()}"
-state_lock = threading.Lock()
+state_lock = threading.Condition()
 PEOPLE = {}
 handoffs = {}
 submissions = []
@@ -107,6 +107,7 @@ class Handler(BaseHTTPRequestHandler):
             if settings.get("reset"):
                 submissions.clear()
                 PEOPLE.update({name: make_person(name) for name in ("A", "B")})
+            state_lock.notify_all()
             self.send(200, submissions)
         elif self.path == "/v2/session/oidc/begin":
             begin = json.loads(body)
@@ -129,6 +130,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, session)
         elif self.path == "/v3/person/updates" and self.authorized():
             submissions.append(body.decode())
+            state_lock.wait_for(lambda: mode != "slow")
             if mode in ("offline", "drop_upload"):
                 self.drop_connection()
                 return

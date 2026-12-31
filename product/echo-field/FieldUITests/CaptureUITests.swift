@@ -185,6 +185,18 @@ final class CaptureUITests: XCTestCase {
 
         let attempts = try await fixture(mode: "deliver", person: "A")
         XCTAssertEqual(try sentTexts(Array(attempts.dropFirst(beforeRetry.count))), notes)
+
+        _ = try await fixture(mode: "slow", person: "A")
+        talk.press(forDuration: 0.6)
+        talk.press(forDuration: 0.6)
+        XCTAssertTrue(statuses.element(boundBy: 3).wait(for: \.label, toEqual: "Sending", timeout: 5))
+        XCTAssertEqual(statuses.element(boundBy: 2).label, "Sending")
+        XCTAssertFalse(strip.exists)
+        _ = try await fixture(mode: "deliver", person: "A")
+        for index in 2...3 {
+            XCTAssertTrue(statuses.element(boundBy: index).wait(for: \.label, toEqual: "Sent", timeout: 10))
+            XCTAssertFalse(strip.exists)
+        }
     }
 
     private func stripExistsDuringAHold(on talk: XCUIElement, in app: XCUIApplication) -> Bool? {
