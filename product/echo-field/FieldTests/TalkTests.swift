@@ -66,14 +66,22 @@ final class TalkTests: XCTestCase {
         XCTAssertEqual(talk.phase, .hint(.unavailable(.speechDenied)))
     }
 
-    func testSpeechEndingDuringAHoldSendsTheWordsHeard() {
+    func testEarlyFinalWaitsForReleaseAndCanStillBeCancelled() {
         var talk = holding(heard: words)
-        XCTAssertEqual(talk.handle(.ended), [.stopListening, .send(words)])
-        XCTAssertEqual(talk.phase, .idle)
+        XCTAssertEqual(talk.handle(.ended), [.stopListening])
+        XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(1))), [.send(words)])
+        XCTAssertEqual(talk.handle(.released(start.addingTimeInterval(2))), [])
 
-        var silent = holding(heard: " ")
-        XCTAssertEqual(silent.handle(.ended), [.stopListening])
-        XCTAssertEqual(silent.phase, .hint(.unavailable(.failed)))
+        var cancel = holding(heard: words)
+        _ = cancel.handle(.ended)
+        _ = cancel.handle(.moved(away: true))
+        XCTAssertEqual(cancel.handle(.released(start.addingTimeInterval(1))), [.stopListening])
+        XCTAssertEqual(cancel.phase, .hint(.cancelled))
+
+        var short = holding(heard: words)
+        _ = short.handle(.ended)
+        XCTAssertEqual(short.handle(.released(start.addingTimeInterval(0.1))), [.stopListening])
+        XCTAssertEqual(short.phase, .hint(.keepHolding))
     }
 
     func testSpeechEndingWhileTheFingerIsAwayCancels() {
@@ -87,8 +95,8 @@ final class TalkTests: XCTestCase {
         var returned = holding(heard: words)
         _ = returned.handle(.moved(away: true))
         _ = returned.handle(.moved(away: false))
-        XCTAssertEqual(returned.handle(.ended), [.stopListening, .send(words)])
-        XCTAssertEqual(returned.phase, .idle)
+        XCTAssertEqual(returned.handle(.ended), [.stopListening])
+        XCTAssertEqual(returned.handle(.released(start.addingTimeInterval(1))), [.send(words)])
     }
 
     func testSpeechFailureAfterTheReleaseSendsTheWordsHeardOrSaysWhy() {
@@ -103,20 +111,21 @@ final class TalkTests: XCTestCase {
         XCTAssertEqual(silent.phase, .hint(.unavailable(.microphoneDenied)))
     }
 
-    func testCancellingSendsNothingUntilTheHoldIsReleased() {
+    func testCancellationNeverSendsEvenWhileWaitingForFinalWords() {
         var held = holding(heard: words)
         XCTAssertEqual(held.handle(.cancelled), [.stopListening])
         XCTAssertEqual(held.phase, .hint(.cancelled))
 
         var released = holding(heard: words)
         _ = released.handle(.released(start.addingTimeInterval(2)))
-        XCTAssertEqual(released.handle(.cancelled), [.stopListening, .send(words)])
-        XCTAssertEqual(released.phase, .idle)
+        XCTAssertEqual(released.handle(.cancelled), [.stopListening])
+        XCTAssertEqual(released.phase, .hint(.cancelled))
+        XCTAssertEqual(released.handle(.settled), [])
 
         var silent = holding(heard: "")
         _ = silent.handle(.released(start.addingTimeInterval(2)))
         XCTAssertEqual(silent.handle(.cancelled), [.stopListening])
-        XCTAssertEqual(silent.phase, .hint(.nothingHeard))
+        XCTAssertEqual(silent.phase, .hint(.cancelled))
     }
 
     func testNoteIsSentOnlyToTheDestinationItWasSpokenFor() {
