@@ -9,34 +9,25 @@ final class CaptureUITests: XCTestCase {
         continueAfterFailure = false
         _ = try await fixture(mode: "drop_upload", person: "A", reset: true)
 
-        let app = XCUIApplication()
-        app.launchEnvironment["ECHO_FIELD_AUTHORITY_URL"] = origin.absoluteString
-        app.launch()
-        if app.buttons["account"].exists { signOut(app) }
-        signIn(app, as: "A")
-
-        let editor = app.textViews["captureText"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 10))
-        editor.tap()
-        editor.typeText("West access gate is open.")
-        XCTAssertFalse(app.buttons["saveCapture"].isEnabled)
-        app.buttons["destination"].tap()
-        let choice = app.buttons["destinationProject-\(project)"]
-        XCTAssertTrue(choice.waitForExistence(timeout: 10))
-        choice.tap()
-        XCTAssertTrue(app.staticTexts["destinationVisibility"].label.contains("current project members"))
-        XCTAssertTrue(app.staticTexts["destinationVisibility"].label.contains("Choose Only me to start a private document update."))
+        let app = launchSignedIn()
+        XCTAssertFalse(app.buttons["talk"].isEnabled)
+        XCTAssertFalse(app.buttons["type"].isEnabled)
+        attachScreenshot("No destination yet")
+        chooseProject(app)
+        XCTAssertEqual(app.staticTexts["destinationVisibility"].label, "Project members can see these notes.")
         attachScreenshot("Project selected")
-        app.buttons["saveCapture"].tap()
-        XCTAssertTrue(app.staticTexts["Pending"].waitForExistence(timeout: 10))
+        send("West access gate is open.", in: app)
+        XCTAssertTrue(app.staticTexts["Saved on this phone"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["captureNextStep"].exists)
         XCTAssertTrue(app.buttons["retryPending"].waitForExistence(timeout: 15))
 
         _ = try await fixture(mode: "offline", person: "A")
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Pending"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Saved on this phone"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["West access gate is open."].exists)
+        XCTAssertTrue(app.buttons["destination"].label.contains("Site Survey"))
+        XCTAssertTrue(app.buttons["talk"].isEnabled)
         let reasons = app.staticTexts.matching(identifier: "captureReason")
         XCTAssertEqual(reasons.allElementsBoundByIndex.map(\.label), ["Delivery unconfirmed. Retry to check."])
         attachScreenshot("Pending after offline relaunch")
@@ -51,6 +42,7 @@ final class CaptureUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["West access gate is open."].exists)
         XCTAssertFalse(app.staticTexts["captureReason"].exists)
         XCTAssertFalse(app.buttons["retryPending"].exists)
+        XCTAssertTrue(app.buttons["destination"].label.contains("Choose project"))
         let underOtherAccount = try await fixture(mode: "offline", person: "B")
         XCTAssertEqual(before, underOtherAccount)
         signOut(app)
@@ -63,7 +55,7 @@ final class CaptureUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["fieldNotice"].waitForExistence(timeout: 10))
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Pending"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Saved on this phone"].waitForExistence(timeout: 10))
         XCTAssertEqual(reasons.allElementsBoundByIndex.map(\.label), ["Destination unavailable. Check access and retry."])
         attachScreenshot("Pending after destination refusal")
 
@@ -71,7 +63,7 @@ final class CaptureUITests: XCTestCase {
         tapWhenEnabled(retry)
         let unconfirmed = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "didn’t confirm")).firstMatch
         XCTAssertTrue(unconfirmed.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Pending"].exists)
+        XCTAssertTrue(app.staticTexts["Saved on this phone"].waitForExistence(timeout: 10))
         XCTAssertEqual(reasons.allElementsBoundByIndex.map(\.label), ["Delivery unconfirmed. Retry to check."])
 
         let pending = try await fixture(mode: "revoked", person: "A")
@@ -84,11 +76,11 @@ final class CaptureUITests: XCTestCase {
         XCTAssertFalse(retry.exists)
         signIn(app, as: "A")
         tapWhenEnabled(retry)
-        XCTAssertTrue(app.staticTexts["Delivered"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Sent"].waitForExistence(timeout: 10))
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Delivered"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Sent"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["retryPending"].exists)
         XCTAssertFalse(app.staticTexts["captureReason"].exists)
         XCTAssertFalse(app.staticTexts["captureNextStep"].exists)
@@ -107,44 +99,32 @@ final class CaptureUITests: XCTestCase {
         continueAfterFailure = false
         _ = try await fixture(mode: "drop_upload", person: "A", reset: true)
 
-        let app = XCUIApplication()
-        app.launchEnvironment["ECHO_FIELD_AUTHORITY_URL"] = origin.absoluteString
-        app.launch()
-        if app.buttons["account"].exists { signOut(app) }
-        signIn(app, as: "A")
-
-        let editor = app.textViews["captureText"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 10))
-        editor.tap()
-        editor.typeText("Draft a private revision.")
+        let app = launchSignedIn()
         app.buttons["destination"].tap()
         app.buttons["destinationOnlyMe"].tap()
-        let visibility = app.staticTexts["destinationVisibility"].label
-        XCTAssertTrue(visibility.contains("Visible only to your account"), visibility)
-        XCTAssertTrue(visibility.contains("private document updates"), visibility)
+        XCTAssertEqual(app.staticTexts["destinationVisibility"].label, "Only you can see these notes.")
         attachScreenshot("Only me selected")
 
-        app.buttons["saveCapture"].tap()
-        XCTAssertTrue(app.staticTexts["Pending"].waitForExistence(timeout: 10))
+        send("Draft a private revision.", in: app)
+        XCTAssertTrue(app.staticTexts["Saved on this phone"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["captureReason"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["captureNextStep"].exists)
 
         _ = try await fixture(mode: "deliver", person: "A")
         tapWhenEnabled(app.buttons["retryPending"])
-        XCTAssertTrue(app.staticTexts["Delivered"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Sent"].waitForExistence(timeout: 10))
         let nextStep = app.staticTexts["captureNextStep"]
         XCTAssertTrue(nextStep.waitForExistence(timeout: 10))
         XCTAssertEqual(nextStep.label,
                        "On ECHO desktop, open this note under Only me and choose Update document for a private edit.")
         XCTAssertFalse(app.buttons["retryPending"].exists)
-        if !nextStep.isHittable { app.swipeUp() }
         XCTAssertTrue(nextStep.isHittable)
         attachScreenshot("Private capture delivered")
 
         app.terminate()
         app.launch()
         XCTAssertTrue(nextStep.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Delivered"].exists)
+        XCTAssertTrue(app.staticTexts["Sent"].exists)
 
         let attempts = try await fixture(mode: "deliver", person: "A")
         XCTAssertGreaterThanOrEqual(attempts.count, 2)
@@ -153,6 +133,96 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(payload["text"] as? String, "Draft a private revision.")
         XCTAssertEqual(payload["association_project_ids"] as? [String], [])
         XCTAssertEqual(payload["audience"] as? [String: String], ["kind": "only_me"])
+    }
+
+    func testHoldToTalkSendsTheSpokenWords() async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let spoken = "Spill by Door 6. Floor is wet, cones are out."
+        let app = launchSignedIn(spokenText: spoken)
+        chooseProject(app)
+
+        app.buttons["talk"].press(forDuration: 2.5)
+        XCTAssertTrue(app.staticTexts["Sent"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[spoken].exists)
+        attachScreenshot("Spoken note sent")
+
+        let attempts = try await fixture(mode: "deliver", person: "A")
+        XCTAssertEqual(attempts.count, 1)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(attempts[0].utf8)) as? [String: Any])
+        XCTAssertEqual(payload["text"] as? String, spoken)
+        XCTAssertEqual(payload["association_project_ids"] as? [String], [project])
+        XCTAssertEqual(payload["audience"] as? [String: String], ["kind": "project", "project_id": project])
+    }
+
+    func testWordsStillComingAtTheReleaseAreSent() async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let spoken = "Spill by Door 6. Floor is wet, cones are out."
+        let app = launchSignedIn(spokenText: spoken)
+        chooseProject(app)
+
+        app.buttons["talk"].press(forDuration: 0.6)
+        XCTAssertTrue(app.staticTexts["Sent"].waitForExistence(timeout: 10))
+        let attempts = try await fixture(mode: "deliver", person: "A")
+        XCTAssertEqual(attempts.count, 1)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(attempts[0].utf8)) as? [String: Any])
+        XCTAssertEqual(payload["text"] as? String, spoken)
+    }
+
+    func testShortPressAsksToKeepHolding() async throws {
+        try await expectNothingSent(after: "Keep holding") { $0.press(forDuration: 0.1) }
+    }
+
+    func testSlidingAwayCancels() async throws {
+        try await expectNothingSent(after: "Cancelled") { talk in
+            let start = talk.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 1.5, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -300)))
+        }
+    }
+
+    private func expectNothingSent(after hint: String, _ press: (XCUIElement) -> Void) async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let app = launchSignedIn(spokenText: "Spill by Door 6.")
+        chooseProject(app)
+
+        let talk = app.buttons["talk"]
+        press(talk)
+        XCTAssertEqual(talk.label, hint)
+        attachScreenshot(hint)
+        XCTAssertTrue(app.staticTexts["Hold to talk to capture a note."].exists)
+        let attempts = try await fixture(mode: "deliver", person: "A")
+        XCTAssertEqual(attempts, [])
+    }
+
+    private func launchSignedIn(spokenText: String = "") -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["ECHO_FIELD_AUTHORITY_URL"] = origin.absoluteString
+        app.launchEnvironment["ECHO_FIELD_SPOKEN_TEXT"] = spokenText
+        app.launch()
+        if app.buttons["account"].exists { signOut(app) }
+        signIn(app, as: "A")
+        return app
+    }
+
+    private func chooseProject(_ app: XCUIApplication) {
+        app.buttons["destination"].tap()
+        let choice = app.buttons["destinationProject-\(project)"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 10))
+        choice.tap()
+        XCTAssertTrue(app.staticTexts["destinationVisibility"].waitForExistence(timeout: 10))
+    }
+
+    private func send(_ text: String, in app: XCUIApplication) {
+        tapWhenEnabled(app.buttons["type"])
+        let editor = app.descendants(matching: .any)["captureText"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["saveCapture"].isEnabled)
+        editor.typeText(text)
+        attachScreenshot("Typing")
+        app.buttons["saveCapture"].tap()
+        XCTAssertTrue(app.buttons["type"].waitForExistence(timeout: 10))
     }
 
     private func attachScreenshot(_ name: String) {
@@ -175,9 +245,16 @@ final class CaptureUITests: XCTestCase {
     }
 
     private func signOut(_ app: XCUIApplication) {
+        let signOut = app.buttons["signOut"]
+        let signIn = app.buttons["signIn"]
         app.buttons["account"].tap()
-        tapWhenEnabled(app.buttons["signOut"])
-        XCTAssertTrue(app.buttons["signIn"].waitForExistence(timeout: 10))
+        tapWhenEnabled(signOut)
+        if !signIn.waitForExistence(timeout: 10), app.state != .runningForeground {
+            // iOS can drop a notification banner over the menu. A tap on the banner opens another app.
+            app.activate()
+            tapWhenEnabled(signOut)
+        }
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10))
     }
 
     private func tapWhenEnabled(_ button: XCUIElement) {

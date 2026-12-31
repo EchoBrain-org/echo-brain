@@ -63,6 +63,46 @@
 			isa = PBXBuildFile;
 			fileRef = 68551505AEF652A6B0DE89DF;
 		};
+		C47061FE90C1C39E3C3C097E = {
+			isa = PBXFileReference;
+			path = "Field/Talk.swift";
+			sourceTree = SOURCE_ROOT;
+			lastKnownFileType = "sourcecode.swift";
+		};
+		B1ED83DD70B7B123E8E15315 = {
+			isa = PBXBuildFile;
+			fileRef = C47061FE90C1C39E3C3C097E;
+		};
+		6170A98EA9CE483B754491CD = {
+			isa = PBXFileReference;
+			path = "Field/Speech.swift";
+			sourceTree = SOURCE_ROOT;
+			lastKnownFileType = "sourcecode.swift";
+		};
+		CD08C22175850B1F97EC919D = {
+			isa = PBXBuildFile;
+			fileRef = 6170A98EA9CE483B754491CD;
+		};
+		A858FC542F27852A2C58644E = {
+			isa = PBXFileReference;
+			path = "Field/Look.swift";
+			sourceTree = SOURCE_ROOT;
+			lastKnownFileType = "sourcecode.swift";
+		};
+		94A0B1BD47B77F521657FC89 = {
+			isa = PBXBuildFile;
+			fileRef = A858FC542F27852A2C58644E;
+		};
+		8BD94AC46A961B1ADE7CD5B4 = {
+			isa = PBXFileReference;
+			path = "Field/CaptureBar.swift";
+			sourceTree = SOURCE_ROOT;
+			lastKnownFileType = "sourcecode.swift";
+		};
+		B8F4560EFB3257531853C09C = {
+			isa = PBXBuildFile;
+			fileRef = 8BD94AC46A961B1ADE7CD5B4;
+		};
 		F069635F4AF6593FAD3DA224 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -73,6 +113,10 @@
 				0960697BB9B35636A910FAE3,
 				005355C26E58578BA07310D2,
 				5A41A4A19ACD57B086A438B6,
+				B1ED83DD70B7B123E8E15315,
+				CD08C22175850B1F97EC919D,
+				94A0B1BD47B77F521657FC89,
+				B8F4560EFB3257531853C09C,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -111,6 +155,10 @@
 				E7C1E285603055B4AC68F185,
 				44464A8BE83D588B8DD6FF2F,
 				68551505AEF652A6B0DE89DF,
+				C47061FE90C1C39E3C3C097E,
+				6170A98EA9CE483B754491CD,
+				A858FC542F27852A2C58644E,
+				8BD94AC46A961B1ADE7CD5B4,
 				C5FDFE733D835D13AC6970B0,
 			);
 		};
@@ -127,6 +175,8 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ECHO_FIELD_BUNDLE_ID)";
 				INFOPLIST_KEY_CFBundleDisplayName = "Field Staging";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Echo Field listens while you hold the talk button, to turn your words into a note.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Echo Field turns what you say into text on this iPhone.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
@@ -141,6 +191,8 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(ECHO_FIELD_BUNDLE_ID)";
 				INFOPLIST_KEY_CFBundleDisplayName = "Field Staging";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Echo Field listens while you hold the talk button, to turn your words into a note.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Echo Field turns what you say into text on this iPhone.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
@@ -182,11 +234,22 @@
 			isa = PBXBuildFile;
 			fileRef = B0E9F21D18E65F3282E0C462;
 		};
+		52F776E8A349BC8F961B676F = {
+			isa = PBXFileReference;
+			path = "FieldTests/TalkTests.swift";
+			sourceTree = SOURCE_ROOT;
+			lastKnownFileType = "sourcecode.swift";
+		};
+		1E31C97F66BC692F5D7CF444 = {
+			isa = PBXBuildFile;
+			fileRef = 52F776E8A349BC8F961B676F;
+		};
 		173CAC1D667055EA9E3344E4 = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				7D019321EA8C51A0BBCE26E4,
+				1E31C97F66BC692F5D7CF444,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -208,6 +271,7 @@
 			sourceTree = "<group>";
 			children = (
 				B0E9F21D18E65F3282E0C462,
+				52F776E8A349BC8F961B676F,
 			);
 		};
 		381B1B0E2F2D5FF6AEC87079 = {

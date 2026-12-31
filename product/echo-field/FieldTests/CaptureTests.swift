@@ -8,8 +8,7 @@ final class CaptureTests: XCTestCase {
                                        principalID: "q", membershipID: "n")
 
     func testSaveReloadAndConfirmOnlyMatchingReceipt() throws {
-        let location = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            .appending(path: "outbox.json")
+        let location = temporaryOutbox()
         defer { try? FileManager.default.removeItem(at: location.deletingLastPathComponent()) }
         var outbox = try Outbox.read(from: location)
         let project = ProjectChoice(id: "prj_173204b6-3dc1-481d-b131-0026ef251242", name: "Survey")
@@ -39,6 +38,70 @@ final class CaptureTests: XCTestCase {
         let reopened = try Outbox.read(from: location)
         XCTAssertTrue(reopened.captures(for: owner, pendingOnly: true).isEmpty)
         XCTAssertEqual(reopened.captures(for: owner).first?.requestBody, capture.requestBody)
+    }
+
+    func testLastDestinationIsRememberedForItsAccountOnly() throws {
+        let location = temporaryOutbox()
+        defer { try? FileManager.default.removeItem(at: location.deletingLastPathComponent()) }
+        let survey = ProjectChoice(id: "prj_173204b6-3dc1-481d-b131-0026ef251242", name: "Survey")
+        var outbox = Outbox()
+        outbox.remember(.onlyMe, for: owner)
+        outbox.replaceProjects([survey], for: owner)
+        outbox.remember(.project(survey), for: owner)
+        try outbox.write(to: location)
+
+        var reopened = try Outbox.read(from: location)
+        XCTAssertEqual(reopened.destination(for: owner), .project(survey))
+        XCTAssertEqual(reopened.projects(for: owner), [survey])
+        XCTAssertNil(reopened.destination(for: other))
+
+        let renamed = ProjectChoice(id: survey.id, name: "Site survey")
+        reopened.replaceProjects([renamed], for: owner)
+        XCTAssertEqual(reopened.destination(for: owner), .project(renamed))
+        reopened.replaceProjects([], for: owner)
+        XCTAssertNil(reopened.destination(for: owner))
+        reopened.remember(.onlyMe, for: owner)
+        reopened.replaceProjects([survey], for: owner)
+        XCTAssertEqual(reopened.destination(for: owner), .onlyMe)
+    }
+
+    func testReadsAnOutboxWrittenBeforeDestinationsWereRemembered() throws {
+        let location = temporaryOutbox()
+        defer { try? FileManager.default.removeItem(at: location.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: location.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let account = #"{"authority":"https://echo.example","organizationID":"o","principalID":"p","membershipID":"m"}"#
+        let project = #"{"id":"prj_173204b6-3dc1-481d-b131-0026ef251242","name":"Survey"}"#
+        try Data("""
+        {"version":1,
+         "captures":[{"id":"4c9d7550-4f15-4a0f-9f51-dc71fd68c05a","capturedAt":820273771.916661,"account":\(account),
+                      "destination":{"project":{"_0":\(project)}},"text":"Old","requestBody":"e30=","delivery":{"queued":{}}}],
+         "projectLists":[{"account":\(account),"choices":[\(project)]}]}
+        """.utf8).write(to: location)
+
+        let outbox = try Outbox.read(from: location)
+        XCTAssertEqual(outbox.captures(for: owner, pendingOnly: true).map(\.text), ["Old"])
+        XCTAssertEqual(outbox.projects(for: owner).map(\.name), ["Survey"])
+        XCTAssertNil(outbox.destination(for: owner))
+    }
+
+    func testListShowsTodayAndWhatIsStillPendingOldestFirst() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let midnight = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 29)))
+        func capture(_ text: String, minutesAfterMidnight minutes: Double, sent: Bool) throws -> Capture {
+            var capture = try Capture(text: text, account: owner, destination: .onlyMe,
+                                      capturedAt: midnight.addingTimeInterval(minutes * 60))
+            if sent { try capture.confirm(receipt(for: capture)) }
+            return capture
+        }
+        let captures = [try capture("Late today", minutesAfterMidnight: 23 * 60, sent: false),
+                        try capture("Early today", minutesAfterMidnight: 1, sent: true),
+                        try capture("Yesterday, pending", minutesAfterMidnight: -1, sent: false),
+                        try capture("Yesterday, sent", minutesAfterMidnight: -2, sent: true),
+                        try capture("Last week, pending", minutesAfterMidnight: -7 * 24 * 60, sent: false)]
+
+        XCTAssertEqual(capturesToShow(captures, on: midnight.addingTimeInterval(12 * 60 * 60), in: calendar).map(\.text),
+                       ["Last week, pending", "Yesterday, pending", "Early today", "Late today"])
     }
 
     func testOnlyMeIsEncodedExplicitly() throws {
@@ -87,6 +150,10 @@ final class CaptureTests: XCTestCase {
         for content in ["\n ", "some\u{00}text", String(repeating: "a", count: 1024 * 1024)] {
             XCTAssertThrowsError(try Capture(text: content, account: owner, destination: .onlyMe))
         }
+    }
+
+    private func temporaryOutbox() -> URL {
+        FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).appending(path: "outbox.json")
     }
 
     private func receipt(for capture: Capture, id: String? = nil, audience: UploadAudience? = nil) -> UploadReceipt {
