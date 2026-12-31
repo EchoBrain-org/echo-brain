@@ -113,11 +113,14 @@ final class FieldStore: ObservableObject {
                 if let speechProblem { talk(.failed(speechProblem)) } else { listening = Task { await listen() } }
             case .finishListening:
                 speech.finish()
-                settling = schedule(.settled, after: .seconds(1))
+                settling = schedule(.failed(.interrupted), after: .seconds(1))
             case .stopListening:
                 listening?.cancel()
                 settling?.cancel()
                 speech.stop()
+            case .draft(let text):
+                draft = text
+                notice = "Speech was interrupted. Review the words before sending."
             case .send(let text):
                 if !maySend(spokenFor: spokenFor, to: destination) {
                     draft = text
@@ -149,10 +152,21 @@ final class FieldStore: ObservableObject {
 
     private func listen() async {
         do {
-            let transcripts = try await speech.start()
+            let results = try await speech.start()
             talkUnlessCancelled(.listening)
-            for await words in transcripts { talkUnlessCancelled(.heard(words)) }
-            if case .holding = talk.phase { talkUnlessCancelled(.ended) } else { talkUnlessCancelled(.settled) }
+            var transcript = Transcript()
+            for await result in results {
+                if let text = result.text {
+                    talkUnlessCancelled(.heard(transcript.take(text, endsUtterance: result.endsUtterance)))
+                }
+                switch result.status {
+                case .partial: continue
+                case .final: talkUnlessCancelled(.final)
+                case .interrupted: talkUnlessCancelled(.failed(.interrupted))
+                }
+                return
+            }
+            talkUnlessCancelled(.failed(.interrupted))
         } catch {
             talkUnlessCancelled(.failed(error as? SpeechProblem ?? .failed))
         }

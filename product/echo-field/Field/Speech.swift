@@ -4,7 +4,7 @@ import Speech
 @MainActor
 protocol SpeechSource: AnyObject {
     func prepare() async -> SpeechProblem?
-    func start() async throws -> AsyncStream<String>
+    func start() async throws -> AsyncStream<SpeechResult>
     func finish()
     func stop()
 }
@@ -12,7 +12,10 @@ protocol SpeechSource: AnyObject {
 @MainActor
 func makeSpeechSource() -> SpeechSource {
     #if DEBUG && targetEnvironment(simulator)
-    if let text = ProcessInfo.processInfo.environment["ECHO_FIELD_SPOKEN_TEXT"] { return ScriptedSpeech(text: text) }
+    let environment = ProcessInfo.processInfo.environment
+    if let text = environment["ECHO_FIELD_SPOKEN_TEXT"] {
+        return ScriptedSpeech(text: text, scenario: environment["ECHO_FIELD_SPEECH_SCENARIO"])
+    }
     #endif
     return DeviceSpeech()
 }
@@ -30,7 +33,7 @@ final class DeviceSpeech: SpeechSource {
         return Self.refusal()
     }
 
-    func start() async throws -> AsyncStream<String> {
+    func start() async throws -> AsyncStream<SpeechResult> {
         guard let recognizer = Self.recognizer() else { throw SpeechProblem.unsupported }
         if let refusal = Self.refusal() { throw refusal }
         let recording = Recording(recognizer: recognizer)
@@ -39,15 +42,7 @@ final class DeviceSpeech: SpeechSource {
         try Task.checkCancellation()
         try await recording.begin()
 
-        let (transcripts, updates) = AsyncStream<String>.makeStream()
-        Task {
-            var transcript = Transcript()
-            for await result in recording.results {
-                updates.yield(transcript.take(result.text, endsUtterance: result.endsUtterance))
-            }
-            updates.finish()
-        }
-        return transcripts
+        return recording.results
     }
 
     private nonisolated static func recognizer() -> SFSpeechRecognizer? {
@@ -75,6 +70,24 @@ final class DeviceSpeech: SpeechSource {
     }
 }
 
+struct SpeechResult: Sendable {
+    enum Status { case partial, final, interrupted }
+
+    let text: String?
+    let endsUtterance: Bool
+    let status: Status
+
+    init(_ text: String?, endsUtterance: Bool = false, isFinal: Bool = false, error: Error? = nil) {
+        self.text = text.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        self.endsUtterance = endsUtterance
+        if error != nil || (isFinal && self.text == nil) {
+            status = .interrupted
+        } else {
+            status = isFinal ? .final : .partial
+        }
+    }
+}
+
 struct Transcript {
     private var settled: [String] = []
     private var latest = ""
@@ -94,13 +107,8 @@ struct Transcript {
 }
 
 private actor Recording {
-    struct Result {
-        let text: String
-        let endsUtterance: Bool
-    }
-
-    nonisolated let results: AsyncStream<Result>
-    private let heard: AsyncStream<Result>.Continuation
+    nonisolated let results: AsyncStream<SpeechResult>
+    private let heard: AsyncStream<SpeechResult>.Continuation
     private let recognizer: SFSpeechRecognizer
     private let request = SFSpeechAudioBufferRecognitionRequest()
     private let engine = AVAudioEngine()
@@ -127,11 +135,11 @@ private actor Recording {
         }
         try engine.start()
         task = recognizer.recognitionTask(with: request) { [heard] result, error in
-            if let result {
-                heard.yield(Result(text: result.bestTranscription.formattedString,
-                                   endsUtterance: result.speechRecognitionMetadata != nil))
-            }
-            if error != nil || result?.isFinal == true { heard.finish() }
+            let update = SpeechResult(result?.bestTranscription.formattedString,
+                                      endsUtterance: result?.speechRecognitionMetadata != nil,
+                                      isFinal: result?.isFinal == true, error: error)
+            heard.yield(update)
+            if update.status != .partial { heard.finish() }
         }
     }
 
@@ -154,24 +162,35 @@ private actor Recording {
 #if DEBUG && targetEnvironment(simulator)
 final class ScriptedSpeech: SpeechSource {
     private let text: String
+    private let scenario: String?
     private var speaking: Task<Void, Never>?
-    private var updates: AsyncStream<String>.Continuation?
+    private var updates: AsyncStream<SpeechResult>.Continuation?
 
-    init(text: String) { self.text = text }
+    init(text: String, scenario: String?) {
+        self.text = text
+        self.scenario = scenario
+    }
 
     func prepare() async -> SpeechProblem? { nil }
 
-    func start() async throws -> AsyncStream<String> {
-        let (transcripts, updates) = AsyncStream<String>.makeStream()
+    func start() async throws -> AsyncStream<SpeechResult> {
+        let (transcripts, updates) = AsyncStream<SpeechResult>.makeStream()
         self.updates = updates
-        speaking = Task { [text] in
-            var spoken = 0
-            var pause = Duration.milliseconds(200)
-            let words = text.split(separator: " ", omittingEmptySubsequences: false)
-            while spoken < words.count, (try? await Task.sleep(for: pause)) != nil {
-                spoken += 1
-                pause = .milliseconds(150)
-                updates.yield(words[..<spoken].joined(separator: " "))
+        if scenario == "earlyFinal" {
+            updates.yield(SpeechResult(text, isFinal: true))
+            updates.finish()
+        } else if scenario == "holding" {
+            updates.yield(SpeechResult(text))
+            updates.yield(SpeechResult(nil, error: SpeechProblem.interrupted))
+            updates.finish()
+        } else {
+            speaking = Task { [text] in
+                let words = text.split(separator: " ", omittingEmptySubsequences: false)
+                for index in words.indices {
+                    do { try await Task.sleep(for: .milliseconds(index == 0 ? 200 : 150)) }
+                    catch { return }
+                    updates.yield(SpeechResult(words[...index].joined(separator: " ")))
+                }
             }
         }
         return transcripts
@@ -179,7 +198,12 @@ final class ScriptedSpeech: SpeechSource {
 
     func finish() {
         speaking?.cancel()
-        updates?.yield(text)
+        if scenario == "timeout" {
+            updates?.yield(SpeechResult(text))
+            return
+        }
+        let error: SpeechProblem? = scenario == "finishing" ? .interrupted : nil
+        updates?.yield(SpeechResult(text, isFinal: true, error: error))
         updates?.finish()
     }
 
