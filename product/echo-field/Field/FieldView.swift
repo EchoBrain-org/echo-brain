@@ -91,11 +91,9 @@ struct FieldView: View {
             default: nil
             }
         }
-        .sensoryFeedback(trigger: store.captures.count - store.pendingCount) { before, now in
-            now > before ? .success : nil
-        }
-        .sensoryFeedback(trigger: store.isSending) { _, isSending in
-            !isSending && store.pendingCount > 0 && !isTalking ? .warning : nil
+        .sensoryFeedback(trigger: Delivery(sent: store.captures.count - store.pendingCount, isSending: store.isSending)) { before, now in
+            if now.sent > before.sent { return .success }
+            return before.isSending && !now.isSending && store.pendingCount > 0 && !isTalking ? .warning : nil
         }
     }
 
@@ -344,6 +342,11 @@ struct FieldView: View {
         store.choose(destination)
         showDestinations = false
     }
+}
+
+private struct Delivery: Equatable {
+    let sent: Int
+    let isSending: Bool
 }
 
 private struct HoldPanel: View {
