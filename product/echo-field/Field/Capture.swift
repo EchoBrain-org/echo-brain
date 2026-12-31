@@ -59,7 +59,7 @@ struct Capture: Codable, Identifiable {
     let requestBody: Data
     private(set) var delivery: Delivery
 
-    init(text: String, account: CaptureAccount, destination: Destination) throws {
+    init(text: String, account: CaptureAccount, destination: Destination, capturedAt: Date = Date()) throws {
         struct Upload: Encodable {
             let schema_version = 3
             let kind = "echo-person-update-submit-v3"
@@ -86,7 +86,7 @@ struct Capture: Codable, Identifiable {
                                              audience: destination.audience))
         guard body.count <= 1024 * 1024 else { throw FieldError.noteTooLarge }
         self.id = id
-        self.capturedAt = Date()
+        self.capturedAt = capturedAt
         self.account = account
         self.destination = destination
         self.text = text
@@ -128,6 +128,15 @@ struct Capture: Codable, Identifiable {
     }
 }
 
+func capturesToShow(_ captures: [Capture], on date: Date, in calendar: Calendar) -> [Capture] {
+    captures.filter { $0.isPending || calendar.isDate($0.capturedAt, inSameDayAs: date) }
+        .sorted { $0.capturedAt < $1.capturedAt }
+}
+
+enum CaptureStatus: String {
+    case sent = "Sent", sending = "Sending", saved = "Saved on this phone"
+}
+
 struct UploadReceipt: Codable {
     let schema_version: Int
     let kind: String
@@ -147,7 +156,8 @@ struct Outbox: Codable {
 
     struct ProjectList: Codable {
         let account: CaptureAccount
-        let choices: [ProjectChoice]
+        var choices: [ProjectChoice] = []
+        var lastDestination: Destination?
     }
 
     init() {
@@ -178,8 +188,27 @@ struct Outbox: Codable {
         projectLists.first { $0.account == account }?.choices ?? []
     }
 
+    func destination(for account: CaptureAccount) -> Destination? {
+        projectLists.first { $0.account == account }?.lastDestination
+    }
+
+    mutating func remember(_ destination: Destination, for account: CaptureAccount) {
+        updateList(for: account) { $0.lastDestination = destination }
+    }
+
     mutating func replaceProjects(_ choices: [ProjectChoice], for account: CaptureAccount) {
+        updateList(for: account) { list in
+            list.choices = choices
+            if case .project(let last) = list.lastDestination {
+                list.lastDestination = choices.first { $0.id == last.id }.map(Destination.project)
+            }
+        }
+    }
+
+    private mutating func updateList(for account: CaptureAccount, _ change: (inout ProjectList) -> Void) {
+        var list = projectLists.first { $0.account == account } ?? ProjectList(account: account)
+        change(&list)
         projectLists.removeAll { $0.account == account }
-        projectLists.append(ProjectList(account: account, choices: choices))
+        projectLists.append(list)
     }
 }

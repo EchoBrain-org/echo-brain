@@ -544,6 +544,22 @@ confirmation that the canary meeting was approved and both permission-aware read
 succeeded; a receipt from the currently accepted release cannot promote a
 different candidate.
 
+#### Compare a captured meeting on staging
+
+The recorder can replay a real desktop meeting's summary or task suggestions on staging. Set `context_id` to the `ctx_…` part of its note reference from `echo-brain person list --only-me`, `client` to the matching Person binary, and `evidence` to a new private operator directory.
+
+```sh
+umask 077
+mkdir -m 700 "$evidence" || exit 1
+for part in summary tasks; do
+  request=$(jq -cn --arg op "replay_$part" --arg id "$context_id" \
+    '{schema_version:2,tool_id:"desktop",operation:$op,context_id:$id}')
+  "$client" person tools meetings --tool desktop --request "$request" > "$evidence/$part.json" || exit 1
+done
+```
+
+Each request runs the corresponding capture prompt once against the retained transcript. The response pairs the originally generated output with the new output. Original tasks are null if the recorder never requested drafts. The comparison creates no meeting, card, assignment or share.
+
 #### Open-ended Ask check
 
 The canary Ask names its subject, so it cannot catch research that is lost on

@@ -1,8 +1,12 @@
 # Echo Field
 
-Echo Field is a SwiftUI iPhone app for capturing text in Echo Brain staging. It requires iOS 17 or later and a Google account already enrolled in staging. Use the iOS keyboard for typing or dictation.
+Echo Field is a SwiftUI iPhone app for capturing a note in Echo Brain staging in a few seconds. It requires iOS 17 or later and a Google account already enrolled in staging.
 
-Choose **Only me** or one of your active projects for each capture. Project captures are visible to current members of that project. **Save capture** writes the note to the iPhone before attempting delivery. Pending captures stay with the account that saved them. Check the message on each pending note. If delivery is unconfirmed, use **Retry pending** to check the original capture. If a destination is unavailable, check your project access. If prompted, sign in again with the same account. After a private capture is delivered, open it under **Only me** on ECHO desktop and choose **Update document** for a private edit.
+Choose where your notes go once, either a project or **Only me**. The app remembers the choice for your account. Current members of a project can see its notes.
+
+To capture a note, hold **Hold to talk**, speak, and let go. To cancel, slide your finger up, away from the bar, before you let go. The iPhone turns the speech into text itself, so the audio never leaves the phone. iOS asks for microphone and speech recognition access when you first reach the home screen. To write a note instead, tap **Type**.
+
+The app writes each note to the iPhone before it tries to send the note. A note that has not been sent reads **Saved on this phone** and stays with the account that saved it. If delivery is unconfirmed, use **Retry** to check the original note. If a destination is unavailable, check your project access. If prompted, sign in again with the same account. After an Only me note is sent, open it under **Only me** on ECHO desktop and choose **Update document** for a private edit.
 
 ## Build and test
 
@@ -28,7 +32,7 @@ xcodebuild test -project EchoField.xcodeproj -scheme EchoField \
   -parallel-testing-enabled NO
 ```
 
-The UI tests cover project and Only me captures, including offline relaunch, account isolation, and matching delivery receipts.
+The UI tests cover typed project and Only me notes, including offline relaunch, account isolation, and matching delivery receipts. They also cover a spoken note, a press that is too short, and a slide away to cancel.
 
 For a manual test, launch the signed Debug simulator build with the fixture origin.
 
@@ -36,6 +40,8 @@ For a manual test, launch the signed Debug simulator build with the fixture orig
 SIMCTL_CHILD_ECHO_FIELD_AUTHORITY_URL=http://127.0.0.1:45710 \
   xcrun simctl launch --terminate-running-process booted org.echobrain.field.staging
 ```
+
+To try **Hold to talk** without a microphone, also set `SIMCTL_CHILD_ECHO_FIELD_SPOKEN_TEXT` to the words the app should hear. Only Debug simulator builds read it.
 
 The remote origin is `https://authority-staging.echobrain.org`. Debug simulator builds also support the numeric loopback override for fixtures.
 

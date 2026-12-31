@@ -5,207 +5,245 @@ struct FieldView: View {
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var typing: Bool
     @State private var showDestinations = false
-    @ScaledMetric(relativeTo: .body) private var editorHeight = 135.0
-
-    private let accent = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(red: 0.48, green: 0.81, blue: 0.73, alpha: 1)
-            : UIColor(red: 0.06, green: 0.39, blue: 0.33, alpha: 1)
-    })
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 25) {
-                heading
-                if store.session == nil { signIn }
-                else {
-                    composer
-                    activity
-                }
-                if let notice = store.notice {
-                    Label(notice, systemImage: "info.circle")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("fieldNotice")
-                }
-            }
-            .padding(24)
-            .frame(maxWidth: 550)
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 18)
+        Group {
+            if let session = store.session { home(session) } else { signIn }
         }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .foregroundStyle(.ink)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.ground.ignoresSafeArea())
         .background(BrowserPresenter(url: store.browserURL, dismiss: store.cancelSignIn))
-        .scrollDismissesKeyboard(.interactively)
-        .tint(accent)
         .sheet(isPresented: $showDestinations) { destinations }
+        .tint(.ink)
+        .preferredColorScheme(.dark)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { store.cancelSignIn() }
+            if phase == .active { Task { await store.recheckSpeechProblem() } } else { store.talk(.cancelled) }
         }
         .task { await store.refreshProjects() }
     }
 
-    private var heading: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: "text.bubble.fill")
-                .symbolRenderingMode(.hierarchical)
-                .font(.title2)
-                .foregroundStyle(accent)
-                .accessibilityHidden(true)
-            Text("Echo Field · Staging")
-                .font(.system(.largeTitle, design: .serif, weight: .semibold))
-                .accessibilityAddTraits(.isHeader)
-            if let session = store.session {
-                Menu {
-                    Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                        Task { await store.signOut() }
-                    }
-                    .disabled(!store.canSignOut)
-                    .accessibilityIdentifier("signOut")
-                } label: {
-                    Label(session.display_name, systemImage: "person.crop.circle")
-                        .font(.subheadline.weight(.medium))
-                }
-                .accessibilityIdentifier("account")
-            }
-        }
-    }
-
     private var signIn: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
+            Spacer()
+            Text("Staging").smallCaps()
+            Text("Echo Field")
+                .font(.largeTitle.weight(.semibold))
+                .padding(.top, 4)
+                .accessibilityAddTraits(.isHeader)
             Text("Capture a note in Echo staging.")
-                .font(.title3)
+                .foregroundStyle(.soft)
+                .padding(.top, 16)
             Text("Use the Google account already enrolled in Echo Brain.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            primaryButton(store.isSigningIn ? "Opening Google…" : "Sign in with Google",
-                          icon: "person.crop.circle.badge.checkmark") {
-                Task { await store.signIn() }
-            }
-            .disabled(!store.canSignIn)
-            .accessibilityIdentifier("signIn")
-        }
-        .padding(18)
-        .background(.background, in: .rect(cornerRadius: 20))
-    }
-
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("New capture")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                ZStack(alignment: .topLeading) {
-                    if store.draft.isEmpty {
-                        Text("Type or dictate a note…")
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 8)
-                            .padding(.leading, 5)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                    TextEditor(text: $store.draft)
-                        .scrollContentBackground(.hidden)
-                        .frame(height: editorHeight)
-                        .focused($typing)
-                        .accessibilityLabel("Capture text")
-                        .accessibilityIdentifier("captureText")
-                }
-            }
-            .padding(17)
-            .background(.background, in: .rect(cornerRadius: 20))
-
-            Button {
-                typing = false
-                showDestinations = true
-            } label: {
-                HStack {
-                    Label(store.destination?.name ?? "Choose destination", systemImage: "arrow.up.right.square")
-                    Spacer(minLength: 12)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption)
-                }
-                .frame(minHeight: 48)
-                .padding(.horizontal, 15)
-                .background(.background, in: .rect(cornerRadius: 13))
+                .font(.footnote)
+                .foregroundStyle(.muted)
+                .padding(.top, 4)
+            notice.padding(.top, 16)
+            Button { Task { await store.signIn() } } label: {
+                Text(store.isSigningIn ? "Opening Google…" : "Sign in with Google")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .border(.edge)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("destination")
+            .disabled(!store.canSignIn)
+            .accessibilityIdentifier("signIn")
+            .padding(.top, 28)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 24)
+    }
 
-            if let destination = store.destination {
-                Text(visibility(of: destination))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("destinationVisibility")
+    private func home(_ session: PersonSession) -> some View {
+        VStack(spacing: 0) {
+            header(session)
+            Hairline()
+            switch store.talk.phase {
+            case .holding(let hold) where hold.live: HoldPanel(hold: hold, isRecording: true)
+            case .finishing(let hold) where hold.heardWords: HoldPanel(hold: hold, isRecording: false)
+            default: list
             }
-            primaryButton("Save capture", icon: "arrow.up.circle.fill") {
-                if store.save() { typing = false }
+            notice
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+            CaptureBar(store: store, typing: $typing)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 6)
+        }
+        .task { await store.prepareSpeech() }
+        .sensoryFeedback(.impact, trigger: isLive) { _, isLive in isLive }
+        .sensoryFeedback(trigger: store.talk.phase) { _, now in
+            switch now {
+            case .hint(.keepHolding), .hint(.cancelled): .warning
+            default: nil
             }
-            .disabled(!store.canSave)
-            .accessibilityIdentifier("saveCapture")
+        }
+        .sensoryFeedback(trigger: store.captures.count - store.pendingCount) { before, now in
+            now > before ? .success : nil
         }
     }
 
-    private var activity: some View {
-        let captures = store.captures
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Captures").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
+    @ViewBuilder private var notice: some View {
+        if let notice = store.notice {
+            Text(notice)
+                .font(.footnote)
+                .foregroundStyle(.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("fieldNotice")
+        }
+    }
+
+    private func header(_ session: PersonSession) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Button {
+                    typing = false
+                    showDestinations = true
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Notes go to").smallCaps()
+                        HStack(spacing: 8) {
+                            Text(store.destination?.name ?? "Choose project")
+                                .font(.title3.weight(.semibold))
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.down").font(.caption).foregroundStyle(.muted)
+                        }
+                    }
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("destination")
+                if let destination = store.destination {
+                    Text(visibility(of: destination))
+                        .font(.footnote)
+                        .foregroundStyle(.muted)
+                        .accessibilityIdentifier("destinationVisibility")
+                }
+            }
+            Spacer(minLength: 0)
+            Menu {
+                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    Task { await store.signOut() }
+                }
+                .disabled(!store.canSignOut)
+                .accessibilityIdentifier("signOut")
+            } label: {
+                Text(initials(of: session.display_name))
+                    .font(.caption.weight(.semibold))
+                    .minimumScaleFactor(0.5)
+                    .frame(width: 36, height: 36)
+                    .border(.edge)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(session.display_name)
+            .accessibilityIdentifier("account")
+        }
+        .padding(.leading, 20)
+        .padding(.trailing, 14)
+        .padding(.vertical, 8)
+        .allowsHitTesting(!isTalking)
+    }
+
+    private var isTalking: Bool {
+        switch store.talk.phase {
+        case .holding, .finishing: true
+        case .idle, .hint, .sent: false
+        }
+    }
+
+    private var isLive: Bool {
+        if case .holding(let hold) = store.talk.phase { return hold.live }
+        return false
+    }
+
+    private var list: some View {
+        let captures = capturesToShow(store.captures, on: Date(), in: .current)
+        return ScrollView {
+            VStack(spacing: 0) {
+                listHeader
+                    .visualEffect { header, place in header.offset(y: max(0, -place.frame(in: .scrollView).minY)) }
+                    .zIndex(1)
+                if captures.isEmpty {
+                    Text("Hold to talk to capture a note.")
+                        .foregroundStyle(.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 14)
+                        .overlay(alignment: .top) { Hairline() }
+                }
+                ForEach(Array(captures.enumerated()), id: \.element.id) { index, capture in
+                    row(capture, number: index + 1)
+                        .overlay(alignment: .top) { Hairline() }
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .defaultScrollAnchor(.bottom)
+        .scrollDismissesKeyboard(.interactively)
+        .contentShape(Rectangle())
+        .onTapGesture { typing = false }
+    }
+
+    private var listHeader: some View {
+        HStack {
+            Text("Today").smallCaps().accessibilityAddTraits(.isHeader)
+            Spacer()
+            Group {
                 if store.needsSignIn {
                     Button("Sign in again") { Task { await store.signIn() } }
                         .disabled(!store.canSignIn)
                         .accessibilityIdentifier("signIn")
                 } else if store.pendingCount > 0 {
-                    Button(store.isSending ? "Delivering…" : "Retry pending") {
-                        Task { await store.deliverSavedCaptures() }
-                    }
-                    .disabled(!store.canRetry)
-                    .accessibilityIdentifier("retryPending")
+                    Button(store.isSending ? "Sending…" : "Retry") { Task { await store.deliverSavedCaptures() } }
+                        .disabled(!store.canRetry)
+                        .accessibilityIdentifier("retryPending")
                 }
             }
+            .font(.subheadline.weight(.semibold))
+        }
+        .frame(minHeight: 44)
+        .background(.ground)
+    }
 
-            if captures.isEmpty {
-                Text("Captures you save will appear here.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(captures) { capture in
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(capture.text)
-                        .lineLimit(3)
-                        .foregroundStyle(.primary)
-                    Text(capture.destination.name)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    HStack(alignment: .firstTextBaseline) {
-                        Label(capture.isPending ? "Pending" : "Delivered",
-                              systemImage: capture.isPending ? "clock" : "checkmark.circle.fill")
-                            .foregroundStyle(capture.isPending ? Color.secondary : accent)
-                            .accessibilityIdentifier("captureStatus")
-                        Spacer()
-                        Text(capture.capturedAt, format: .dateTime.month(.abbreviated).day().hour().minute())
-                            .foregroundStyle(.secondary)
-                    }
-                    .font(.footnote)
-                    if case .queued(let reason?) = capture.delivery {
-                        Text(reason == .destinationUnavailable
-                             ? "Destination unavailable. Check access and retry."
-                             : "Delivery unconfirmed. Retry to check.")
-                            .font(.footnote)
-                            .accessibilityIdentifier("captureReason")
-                    } else if capture.id == captures.first?.id,
-                              case .confirmed = capture.delivery,
-                              case .onlyMe = capture.destination {
-                        Text("On ECHO desktop, open this note under Only me and choose Update document for a private edit.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("captureNextStep")
-                    }
+    private func row(_ capture: Capture, number: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text(String(format: "%02d", number)).font(.footnote).monospacedDigit().foregroundStyle(.muted)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(capture.text).lineLimit(3).foregroundStyle(.soft)
+                HStack(spacing: 0) {
+                    Text("\(time(of: capture)) · \(capture.destination.name)").lineLimit(1)
+                    Text(" · ")
+                    Text(store.status(of: capture).rawValue)
+                        .layoutPriority(1)
+                        .accessibilityIdentifier("captureStatus")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-                .background(.background, in: .rect(cornerRadius: 16))
+                .font(.footnote)
+                .foregroundStyle(.muted)
+                if case .queued(let reason?) = capture.delivery {
+                    Text(reason == .destinationUnavailable
+                         ? "Destination unavailable. Check access and retry."
+                         : "Delivery unconfirmed. Retry to check.")
+                        .font(.footnote)
+                        .accessibilityIdentifier("captureReason")
+                } else if capture.id == store.captures.first?.id,
+                          case .confirmed = capture.delivery,
+                          case .onlyMe = capture.destination {
+                    Text("On ECHO desktop, open this note under Only me and choose Update document for a private edit.")
+                        .font(.footnote)
+                        .foregroundStyle(.muted)
+                        .accessibilityIdentifier("captureNextStep")
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 14)
     }
 
     private var destinations: some View {
@@ -260,24 +298,76 @@ struct FieldView: View {
 
     private func visibility(of destination: Destination) -> String {
         switch destination {
-        case .onlyMe: "Visible only to your account in Echo Brain. Use this destination for private document updates."
-        case .project: "Visible to current project members in Echo Brain. Choose Only me to start a private document update."
+        case .onlyMe: "Only you can see these notes."
+        case .project: "Project members can see these notes."
         }
+    }
+
+    private func time(of capture: Capture) -> String {
+        let time = Date.FormatStyle.dateTime.hour().minute()
+        return capture.capturedAt.formatted(Calendar.current.isDateInToday(capture.capturedAt)
+                                            ? time : time.month(.abbreviated).day())
+    }
+
+    private func initials(of name: String) -> String {
+        let words = name.split(whereSeparator: \.isWhitespace)
+        return [words.first, words.dropFirst().last].compactMap { $0?.first.map(String.init) }.joined().uppercased()
     }
 
     private func choose(_ destination: Destination) {
-        store.destination = destination
+        store.choose(destination)
         showDestinations = false
     }
+}
 
-    private func primaryButton(_ text: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(text, systemImage: icon)
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 36)
+private struct HoldPanel: View {
+    let hold: Hold
+    let isRecording: Bool
+    @State private var appeared = Date()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Spacer(minLength: 0)
+            if isRecording { recordingRow }
+            if !hold.heard.isEmpty {
+                ViewThatFits(in: .vertical) {
+                    transcript
+                    ScrollView { transcript }.defaultScrollAnchor(.bottom)
+                }
+            }
         }
-        .buttonStyle(.borderedProminent)
-        .buttonBorderShape(.roundedRectangle(radius: 13))
-        .controlSize(.large)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+    }
+
+    private var recordingRow: some View {
+        TimelineView(.periodic(from: appeared, by: 0.5)) { moment in
+            let halves = Int((moment.date.timeIntervalSince(appeared) * 2).rounded())
+            HStack(spacing: 8) {
+                Color.recording
+                    .frame(width: 8, height: 8)
+                    .scaleEffect(reduceMotion || halves.isMultiple(of: 2) ? 1 : 1.5)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: halves)
+                    .accessibilityHidden(true)
+                Text(Duration.seconds(halves / 2).formatted(.time(pattern: .minuteSecond)))
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(.soft)
+                Spacer()
+                Text("Slide away to cancel").font(.footnote).foregroundStyle(.muted)
+            }
+        }
+    }
+
+    private var transcript: some View {
+        let settledEnd = hold.heard.lastIndex(of: " ") ?? hold.heard.startIndex
+        var newest = AttributedString(hold.heard[settledEnd...])
+        newest.foregroundColor = .ink.opacity(0.45)
+        return Text(AttributedString(hold.heard[..<settledEnd]) + newest)
+            .font(.title2.weight(.medium))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("talkTranscript")
     }
 }
