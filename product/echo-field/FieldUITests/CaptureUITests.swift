@@ -9,7 +9,7 @@ final class CaptureUITests: XCTestCase {
         continueAfterFailure = false
         _ = try await fixture(mode: "drop_upload", person: "A", reset: true)
 
-        let app = launchSignedIn()
+        let app = try launchSignedIn()
         XCTAssertFalse(app.buttons["talk"].isEnabled)
         XCTAssertFalse(app.buttons["type"].isEnabled)
         attachScreenshot("No destination yet")
@@ -38,7 +38,7 @@ final class CaptureUITests: XCTestCase {
         signOut(app)
         let before = try await fixture(mode: "offline", person: "B")
         XCTAssertFalse(before.isEmpty)
-        signIn(app, as: "B")
+        try signIn(app, as: "B")
         XCTAssertFalse(app.staticTexts["West access gate is open."].exists)
         XCTAssertFalse(app.staticTexts["captureReason"].exists)
         XCTAssertFalse(app.buttons["retryPending"].exists)
@@ -47,7 +47,7 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(before, underOtherAccount)
         signOut(app)
         _ = try await fixture(mode: "forbidden", person: "A")
-        signIn(app, as: "A")
+        try signIn(app, as: "A")
 
         let retry = app.buttons["retryPending"]
         XCTAssertTrue(retry.waitForExistence(timeout: 10))
@@ -74,7 +74,7 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(rejected.count, pending.count + 2)
         XCTAssertEqual(reasons.allElementsBoundByIndex.map(\.label), ["Delivery unconfirmed. Retry to check."])
         XCTAssertFalse(retry.exists)
-        signIn(app, as: "A")
+        try signIn(app, as: "A")
         tapWhenEnabled(retry)
         XCTAssertTrue(app.staticTexts["Sent"].waitForExistence(timeout: 10))
 
@@ -99,7 +99,7 @@ final class CaptureUITests: XCTestCase {
         continueAfterFailure = false
         _ = try await fixture(mode: "drop_upload", person: "A", reset: true)
 
-        let app = launchSignedIn()
+        let app = try launchSignedIn()
         app.buttons["destination"].tap()
         app.buttons["destinationOnlyMe"].tap()
         XCTAssertEqual(app.staticTexts["destinationVisibility"].label, "Only you can see these notes.")
@@ -139,7 +139,7 @@ final class CaptureUITests: XCTestCase {
         continueAfterFailure = false
         _ = try await fixture(mode: "deliver", person: "A", reset: true)
         let spoken = "Spill by Door 6. Floor is wet, cones are out."
-        let app = launchSignedIn(spokenText: spoken)
+        let app = try launchSignedIn(spokenText: spoken)
         chooseProject(app)
 
         app.buttons["talk"].press(forDuration: 2.5)
@@ -159,7 +159,7 @@ final class CaptureUITests: XCTestCase {
         continueAfterFailure = false
         _ = try await fixture(mode: "deliver", person: "A", reset: true)
         let spoken = "Spill by Door 6. Floor is wet, cones are out."
-        let app = launchSignedIn(spokenText: spoken)
+        let app = try launchSignedIn(spokenText: spoken)
         chooseProject(app)
 
         app.buttons["talk"].press(forDuration: 0.6)
@@ -184,7 +184,7 @@ final class CaptureUITests: XCTestCase {
     private func expectNothingSent(after hint: String, _ press: (XCUIElement) -> Void) async throws {
         continueAfterFailure = false
         _ = try await fixture(mode: "deliver", person: "A", reset: true)
-        let app = launchSignedIn(spokenText: "Spill by Door 6.")
+        let app = try launchSignedIn(spokenText: "Spill by Door 6.")
         chooseProject(app)
 
         let talk = app.buttons["talk"]
@@ -196,13 +196,13 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(attempts, [])
     }
 
-    private func launchSignedIn(spokenText: String = "") -> XCUIApplication {
+    private func launchSignedIn(spokenText: String = "") throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["ECHO_FIELD_AUTHORITY_URL"] = origin.absoluteString
         app.launchEnvironment["ECHO_FIELD_SPOKEN_TEXT"] = spokenText
         app.launch()
         if app.buttons["account"].exists { signOut(app) }
-        signIn(app, as: "A")
+        try signIn(app, as: "A")
         return app
     }
 
@@ -232,22 +232,28 @@ final class CaptureUITests: XCTestCase {
         add(attachment)
     }
 
-    private func signIn(_ app: XCUIApplication, as name: String) {
+    private func signIn(_ app: XCUIApplication, as name: String) throws {
         tapWhenEnabled(app.buttons["signIn"])
-        let continueBrowser = app.buttons["Continue"]
-        if continueBrowser.waitForExistence(timeout: 2) { continueBrowser.tap() }
-        let confirm = app.buttons["Continue as Field Tester"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 12))
-        confirm.tap()
+        let confirmation = "Continue as Field Tester"
+        let choices = NSPredicate(format: "label == 'Continue' OR label == %@", confirmation)
+        let next = app.buttons.matching(choices).firstMatch
+        let action = try XCTUnwrap(next.waitForExistence(timeout: 40) ? next.label : nil, "Safari did not open sign-in.")
+        if action == "Continue" { app.buttons["Continue"].tap() }
+        let confirm = app.buttons[confirmation]
+        try XCTUnwrap(confirm.waitForExistence(timeout: 12) ? confirm : nil, "Missing fixture confirmation.").tap()
         let account = app.buttons["account"]
-        XCTAssertTrue(account.waitForExistence(timeout: 12))
-        XCTAssertTrue(account.label.contains("Field Tester \(name)"))
+        let label = try XCTUnwrap(account.waitForExistence(timeout: 12) ? account.label : nil, "Sign-in did not finish.")
+        XCTAssertTrue(label.contains("Field Tester \(name)"))
     }
 
     private func signOut(_ app: XCUIApplication) {
         let signOut = app.buttons["signOut"]
         let signIn = app.buttons["signIn"]
-        app.buttons["account"].tap()
+        let account = app.buttons["account"]
+        account.tap()
+        if !signOut.waitForExistence(timeout: 2), account.isHittable {
+            account.tap()
+        }
         tapWhenEnabled(signOut)
         if !signIn.waitForExistence(timeout: 10), app.state != .runningForeground {
             // iOS can drop a notification banner over the menu. A tap on the banner opens another app.
