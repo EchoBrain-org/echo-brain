@@ -168,7 +168,7 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(strip.frame.minX, talk.frame.minX, accuracy: 1)
         XCTAssertEqual(strip.frame.maxX, bar.frame.maxX, accuracy: 1)
         XCTAssertEqual(strip.frame.maxY, bar.frame.minY, accuracy: 1)
-        XCTAssertFalse(app.staticTexts["fieldNotice"].exists)
+        XCTAssertEqual(app.staticTexts["fieldNotice"].label, "Couldn’t reach Echo Brain. Check your connection.")
         attachScreenshot("Two notes to retry")
 
         let beforeRetry = try await fixture(mode: "deliver", person: "A")
