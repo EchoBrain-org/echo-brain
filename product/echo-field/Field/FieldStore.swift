@@ -307,6 +307,7 @@ final class FieldStore: ObservableObject {
                 notice = "Couldn’t store the delivery confirmation. The capture is still pending."
                 break
             } catch {
+                notice = "Couldn’t reach Echo Brain. Check your connection."
                 guard capture.recordFailure(.unconfirmed) else { break }
                 stopAfterSave = true
             }
