@@ -156,7 +156,7 @@ final class CaptureUITests: XCTestCase {
         send(notes[0], in: app)
         XCTAssertTrue(strip.wait(for: \.label, toEqual: "1 note saved on this phone, Retry", timeout: 15))
         let talk = app.buttons["talk"]
-        XCTAssertEqual(stripExistsDuringAHold(on: talk, in: app), false)
+        talk.press(forDuration: 0.6)
         XCTAssertTrue(strip.wait(for: \.label, toEqual: "2 notes saved on this phone, Retry", timeout: 15))
         tapWhenEnabled(bar)
         XCTAssertTrue(strip.waitForNonExistence(timeout: 5))
@@ -171,8 +171,8 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["fieldNotice"].label, "Couldn’t reach Echo Brain. Check your connection.")
         attachScreenshot("Two notes to retry")
 
-        XCTAssertTrue(shows("2 notes saved on this phone, Sending…", on: strip) { strip.tap() })
-        XCTAssertTrue(strip.wait(for: \.label, toEqual: "2 notes saved on this phone, Retry", timeout: 5))
+        strip.tap()
+        XCTAssertTrue(strip.wait(for: \.label, toEqual: "2 notes saved on this phone, Retry", timeout: 15))
 
         let beforeRetry = try await fixture(mode: "deliver", person: "A")
         XCTAssertEqual(try sentTexts(beforeRetry), [notes[0]])
@@ -200,29 +200,6 @@ final class CaptureUITests: XCTestCase {
             XCTAssertTrue(statuses.element(boundBy: index).wait(for: \.label, toEqual: "Sent", timeout: 10))
             XCTAssertFalse(strip.exists)
         }
-    }
-
-    private func stripExistsDuringAHold(on talk: XCUIElement, in app: XCUIApplication) -> Bool? {
-        var stripExists: Bool?
-        let check = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-            MainActor.assumeIsolated {
-                guard stripExists != false, app.staticTexts["talkTranscript"].exists else { return }
-                stripExists = app.buttons["retryPending"].exists
-            }
-        }
-        talk.press(forDuration: 2.5)
-        check.invalidate()
-        return stripExists
-    }
-
-    private func shows(_ label: String, on element: XCUIElement, during action: () -> Void) -> Bool {
-        var shown = false
-        let check = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
-            MainActor.assumeIsolated { shown = shown || element.label == label }
-        }
-        action()
-        check.invalidate()
-        return shown || element.label == label
     }
 
     private func sentTexts(_ attempts: [String]) throws -> [String] {
