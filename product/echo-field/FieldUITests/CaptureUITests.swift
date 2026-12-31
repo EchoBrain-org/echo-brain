@@ -146,7 +146,7 @@ final class CaptureUITests: XCTestCase {
         _ = try await fixture(mode: "deliver", person: "A", reset: true)
         let notes = ["Gate 4 is stuck.", "Lift 2 is out of service."]
 
-        let app = try launchSignedIn()
+        let app = try launchSignedIn(spokenText: notes[1])
         chooseProject(app)
         let bar = app.buttons["type"]
         let barWithoutStrip = bar.frame
@@ -155,11 +155,15 @@ final class CaptureUITests: XCTestCase {
         _ = try await fixture(mode: "offline", person: "A")
         send(notes[0], in: app)
         XCTAssertTrue(strip.wait(for: \.label, toEqual: "1 note saved on this phone, Retry", timeout: 15))
-        send(notes[1], in: app)
+        let talk = app.buttons["talk"]
+        XCTAssertEqual(stripExistsDuringAHold(on: talk, in: app), false)
         XCTAssertTrue(strip.wait(for: \.label, toEqual: "2 notes saved on this phone, Retry", timeout: 15))
+        tapWhenEnabled(bar)
+        XCTAssertTrue(strip.waitForNonExistence(timeout: 5))
+        app.staticTexts[notes[0]].tap()
+        XCTAssertTrue(strip.waitForExistence(timeout: 5))
 
         XCTAssertTrue(bar.wait(for: \.frame, toEqual: barWithoutStrip, timeout: 5))
-        let talk = app.buttons["talk"]
         XCTAssertGreaterThanOrEqual(strip.frame.height, 56)
         XCTAssertEqual(strip.frame.minX, talk.frame.minX, accuracy: 1)
         XCTAssertEqual(strip.frame.maxX, bar.frame.maxX, accuracy: 1)
@@ -181,6 +185,19 @@ final class CaptureUITests: XCTestCase {
 
         let attempts = try await fixture(mode: "deliver", person: "A")
         XCTAssertEqual(try sentTexts(Array(attempts.dropFirst(beforeRetry.count))), notes)
+    }
+
+    private func stripExistsDuringAHold(on talk: XCUIElement, in app: XCUIApplication) -> Bool? {
+        var stripExists: Bool?
+        let check = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard stripExists != false, app.staticTexts["talkTranscript"].exists else { return }
+                stripExists = app.buttons["retryPending"].exists
+            }
+        }
+        talk.press(forDuration: 2.5)
+        check.invalidate()
+        return stripExists
     }
 
     private func sentTexts(_ attempts: [String]) throws -> [String] {
