@@ -38,6 +38,13 @@ enum TalkPhase: Equatable {
     case finishing(Hold)
     case hint(TalkHint)
     case sent(captureID: String)
+
+    var isTalking: Bool {
+        switch self {
+        case .holding, .finishing: true
+        case .idle, .hint, .sent: false
+        }
+    }
 }
 
 enum TalkEvent {

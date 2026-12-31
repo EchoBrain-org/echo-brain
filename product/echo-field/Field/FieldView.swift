@@ -71,7 +71,7 @@ struct FieldView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
             VStack(spacing: 0) {
-                if showsRetryStrip {
+                if showsStrip {
                     RetryStrip(count: store.retryCount, isSending: store.isSending, canRetry: store.canRetry) {
                         Task { await store.deliverSavedCaptures() }
                     }
@@ -82,7 +82,7 @@ struct FieldView: View {
             .padding(.top, 16)
             .padding(.bottom, 6)
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showsRetryStrip)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: showsStrip)
         .task { await store.prepareSpeech() }
         .sensoryFeedback(.impact, trigger: isLive) { _, isLive in isLive }
         .sensoryFeedback(trigger: store.talk.phase) { _, now in
@@ -162,15 +162,10 @@ struct FieldView: View {
         .allowsHitTesting(!isTalking)
     }
 
-    private var isTalking: Bool {
-        switch store.talk.phase {
-        case .holding, .finishing: true
-        case .idle, .hint, .sent: false
-        }
-    }
+    private var isTalking: Bool { store.talk.phase.isTalking }
 
-    private var showsRetryStrip: Bool {
-        store.retryCount > 0 && !store.needsSignIn && !isTalking && !typing
+    private var showsStrip: Bool {
+        showsRetryStrip(notes: store.retryCount, during: store.talk.phase, isTyping: typing, needsSignIn: store.needsSignIn)
     }
 
     private var isLive: Bool {

@@ -104,6 +104,21 @@ final class CaptureTests: XCTestCase {
                        ["Last week, pending", "Yesterday, pending", "Early today", "Late today"])
     }
 
+    func testStripShowsOnlyWithNotesToRetryAndNothingElseGoingOn() {
+        let hold = Hold(began: Date(timeIntervalSinceReferenceDate: 0))
+        func shows(_ notes: Int = 1, _ phase: TalkPhase = .idle, isTyping: Bool = false, needsSignIn: Bool = false) -> Bool {
+            showsRetryStrip(notes: notes, during: phase, isTyping: isTyping, needsSignIn: needsSignIn)
+        }
+        XCTAssertTrue(shows())
+        XCTAssertTrue(shows(1, .hint(.cancelled)))
+        XCTAssertTrue(shows(1, .sent(captureID: "note")))
+        XCTAssertFalse(shows(0))
+        XCTAssertFalse(shows(1, .holding(hold)))
+        XCTAssertFalse(shows(1, .finishing(hold)))
+        XCTAssertFalse(shows(isTyping: true))
+        XCTAssertFalse(shows(needsSignIn: true))
+    }
+
     func testNotesOnTheirFirstSendAreNotCounted() throws {
         let first = try note(minute: 1)
         let second = try note(minute: 2)
