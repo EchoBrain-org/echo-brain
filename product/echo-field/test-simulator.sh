@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+python3 -B FieldUITests/test_fixture.py
+
 device=$(xcrun simctl create "Echo Field test" com.apple.CoreSimulator.SimDeviceType.iPhone-16)
 cleanup() {
   if [[ -n ${fixture_pid:-} ]]; then

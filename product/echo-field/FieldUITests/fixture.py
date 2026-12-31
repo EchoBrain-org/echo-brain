@@ -4,13 +4,15 @@ import html
 import json
 import secrets
 import socket
+import threading
 import uuid
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 HOST, PORT = "127.0.0.1", 45710
 PROJECT_ID = "prj_173204b6-3dc1-481d-b131-0026ef251242"
 ORGANIZATION = f"org_{uuid.uuid4()}"
+state_lock = threading.Lock()
 PEOPLE = {}
 handoffs = {}
 submissions = []
@@ -63,6 +65,10 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
 
     def do_GET(self):
+        with state_lock:
+            self.get()
+
+    def get(self):
         path = urlsplit(self.path).path
         if path == "/test":
             self.send(200, submissions)
@@ -89,8 +95,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send(404)
 
     def do_POST(self):
-        global mode, person
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        with state_lock:
+            self.post(body)
+
+    def post(self, body):
+        global mode, person
         if self.path == "/test":
             settings = json.loads(body)
             mode, person = settings["mode"], settings["person"]
@@ -141,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(port=PORT):
     PEOPLE.update({name: make_person(name) for name in ("A", "B")})
-    return HTTPServer((HOST, port), Handler)
+    return ThreadingHTTPServer((HOST, port), Handler)
 
 
 if __name__ == "__main__":
