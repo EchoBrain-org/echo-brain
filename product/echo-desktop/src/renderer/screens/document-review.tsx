@@ -42,7 +42,7 @@ function Diff({ draft }: { draft: Draft }) {
   </div>;
 }
 
-export function DocumentReview({ account, contextId, correction }: { account: Expect; contextId: string; correction: ReaderState['correction'] }) {
+export function DocumentReview({ account, contextId, correction, adms }: { account: Expect; contextId: string; correction: ReaderState['correction']; adms: boolean }) {
   const [link, setLink] = useState(() => reviewLink(account, contextId));
   const [view, setView] = useState<DocumentReviewResultV1 | null>(null);
   const [screen, setScreen] = useState<'closed' | 'destination' | 'upload'>('closed');
@@ -151,14 +151,16 @@ export function DocumentReview({ account, contextId, correction }: { account: Ex
     <header class="review-heading"><Page /><h2 id="document-review-title">{title}</h2></header>
     <fieldset class="review-fields" disabled={waiting}>
       {screen === 'destination' ? <>
-        <p class="notice">Choose a folder in the ADMS browser review. Approval changes the original file there. ECHO does not upload it. Check which model receives your note and file contents before drafting.</p>
-        <div class="actions review-actions">
-          <button type="button" class="primary-button small" onClick={() => void openFolder()}>Connected folder</button>
-        </div>
-        {folderStatus === 'opening' && <p class="notice" role="status">Opening connected folder review…</p>}
-        {folderStatus === 'opened' && <p class="notice" role="status">Connected folder review opened in your browser.</p>}
+        {adms && <>
+          <p class="notice">Choose a folder in the ADMS browser review. Approval changes the original file there. ECHO does not upload it. Check which model receives your note and file contents before drafting.</p>
+          <div class="actions review-actions">
+            <button type="button" class="primary-button small" onClick={() => void openFolder()}>Connected folder</button>
+          </div>
+          {folderStatus === 'opening' && <p class="notice" role="status">Opening connected folder review…</p>}
+          {folderStatus === 'opened' && <p class="notice" role="status">Connected folder review opened in your browser.</p>}
+        </>}
         {error && <p class="error" role="alert">{error}</p>}
-        <p class="notice">{link ? 'Your earlier ECHO review stays available when you use a connected folder.' : 'Review a private Markdown copy already uploaded to ECHO.'}</p>
+        <p class="notice">{link && adms ? 'Your earlier ECHO review stays available when you use a connected folder.' : 'Review a private Markdown copy already uploaded to ECHO.'}</p>
         <div class="actions review-actions">
           <button type="button" class="plain-button small" onClick={() => void run(open)}>{link ? 'Reopen document review' : 'ECHO upload'}</button>
           <button type="button" class="link-button" onClick={close}>Close</button>

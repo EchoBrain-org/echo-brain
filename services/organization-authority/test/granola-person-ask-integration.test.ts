@@ -40,7 +40,8 @@ it('catalogs, connects, maps, cites, and disconnects historical Granola evidence
   };
   const { generate } = fromOpened('The interview says the pilot starts after access review.', { tool: 'search', args: { query: 'pilot', source: 'granola_meetings' } });
   const privateFile = (name: string, value: string) => { const path = join(root, name); writeFileSync(path, value, { mode: 0o600 }); return path; };
-  const runtime = await openOrganizationAuthorityService({
+  const start = async (granolaEnabled: boolean) => openOrganizationAuthorityService({
+    integrations: { granola: granolaEnabled },
     state_directory: initialized.state_directory, host: '127.0.0.1', port: await port(), authority_url: AUTHORITY, oidc: OIDC, client_authentication: { method: 'none' }, pkce_key_file: keys.pkce_sealing_key_reference.slice(5),
     nango: { secret_key: 'synthetic-nango-key-0000000000000000', integration_key: 'slack' },
     openrouter_credential_file: privateFile('openrouter.key', 'synthetic-openrouter-key-000000000000'),
@@ -49,18 +50,19 @@ it('catalogs, connects, maps, cites, and disconnects historical Granola evidence
     granola_person_live_seams: { nango: granola.nango, fetch: granolaFetch },
     slack: { nango: {} as never, manifest_provider: {} as never, provider: {} as never },
   });
-  const origin = `http://127.0.0.1:${runtime.address.port}`;
+  let runtime = await start(true);
+  const origin = () => 'http://127.0.0.1:' + runtime.address.port;
   let owner = '';
   const post = async (path: string, body: unknown) => {
-    const response = await fetch(`${origin}${path}`, { method: 'POST', headers: { authorization: `Bearer ${owner}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const response = await fetch(`${origin()}${path}`, { method: 'POST', headers: { authorization: `Bearer ${owner}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return askReply(response);
   };
   const tools = async () => {
-    const response = await fetch(`${origin}/v4/person/tools`, { headers: { authorization: `Bearer ${owner}` } });
+    const response = await fetch(`${origin()}/v4/person/tools`, { headers: { authorization: `Bearer ${owner}` } });
     expect(response.status).toBe(200); return validateOrganizationPersonToolsV4(await response.json()).tools;
   };
   try {
-    owner = await signInHttp(origin, oidc_provider, genesis.login_grant);
+    owner = await signInHttp(origin(), oidc_provider, genesis.login_grant);
     expect(await tools()).toEqual(expect.arrayContaining([expect.objectContaining({ tool_id: 'granola', personal_status: 'unlinked', external_subject_id: null })]));
     const connected = await post('/v1/person/tools/granola/connect', { schema_version: 1 }); expect(connected.status).toBe(201);
     expect(granola.tags()).toMatchObject({ organization_id: initialized.organization_id, echo_membership: initialized.owner_membership_id });
@@ -74,6 +76,18 @@ it('catalogs, connects, maps, cites, and disconnects historical Granola evidence
     expect(await post('/v1/person/tools/granola/project/choices', { schema_version: 1 })).toMatchObject({ status: 200, body: { items: [{ id: FOLDER, name: 'Interviews' }], next_cursor: null } });
     const mapped = await post('/v1/person/tools/granola/project/set', { ...mappingRead, expected_revision: null, containers: [FOLDER] });
     expect(mapped).toMatchObject({ status: 200, body: { mapping: { scope_id: CLOUD, containers: [{ id: FOLDER, key: null }] } } });
+    // The same membership and mapping survive an organization-wide pause.
+    const beforePause = mcpCalls.length;
+    await runtime.close();
+    runtime = await start(false);
+    expect((await tools()).some(tool => tool.tool_id === 'granola')).toBe(false);
+    expect((await post('/v1/person/tools/granola/project/read', mappingRead)).status).toBe(404);
+    expect((await post('/v1/person/meetings', { schema_version: 2, tool_id: 'granola', operation: 'home' })).status).toBe(404);
+    expect(mcpCalls).toHaveLength(beforePause);
+    await runtime.close();
+    runtime = await start(true);
+    expect(await tools()).toContainEqual(expect.objectContaining({ tool_id: 'granola', personal_status: 'linked' }));
+    expect(await post('/v1/person/tools/granola/project/read', mappingRead)).toMatchObject({ status: 200, body: mapped.body });
     const answer = await post('/v7/person/ask', { schema_version: 3, question: 'What did the interview say about the pilot?', project_id });
     expect(answer.status, JSON.stringify({ body: answer.body, tools: mcpCalls.map(call => call.name), generations: generate.mock.calls.length })).toBe(200);
     const checked = validatePersonAnswerResponseV8(answer.body);

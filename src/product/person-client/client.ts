@@ -561,9 +561,17 @@ export class PersonClient {
     }, signal);
   }
 
-  async tools() {
+  integrations() {
+    return this.accountView((client, token) => client.integrations(token));
+  }
+
+  tools() {
+    return this.accountView((client, token) => client.tools(token));
+  }
+
+  private accountView<T extends { organization_id: string; membership_id: string }>(read: (client: PersonAuthorityClient, token: string) => Promise<T>) {
     return this.withSession(async stored => {
-      const result = await this.authority(stored.authority_origin).tools(stored.session.access_token);
+      const result = await read(this.authority(stored.authority_origin), stored.session.access_token);
       const current = this.store.read();
       if (result.organization_id !== stored.session.organization_id || result.membership_id !== stored.session.membership_id ||
           current.authority_origin !== stored.authority_origin || current.session.membership_id !== stored.session.membership_id ||

@@ -744,6 +744,11 @@ function applyStatus(status: AppStatus): void {
   const readTimeline = !!next && (!same || !wasSignedIn);
   const loading = !!next && (readTimeline || state.timeline.loading);
   set({ status, booting: false, startFailed: false, ...(loading === state.timeline.loading ? {} : { timeline: { ...state.timeline, loading } }) });
+  // Keep local status available offline. An older reply cannot turn on a different account's handoff.
+  const account = expect();
+  if (account && status.document_reviews) void admsEnabled(account).then(enabled => {
+    if (enabled && state.status === status) set({ status: { ...status, adms: true } });
+  });
   // Signed out: the sign-in page covers everything until someone signs in. Only me, and what was read in it, goes.
   if (!next) {
     // A sign-out the host lost mid-way did happen: the account goes as it would have.
@@ -1413,17 +1418,19 @@ async function loadProjectReads(project_id: string): Promise<void> {
       set({ projectReads: { ...current, [key]: value } });
     }
   };
-  await Promise.all([
-    rpc('account.tools', { expect: account })
-      .then(result => { if (result.ok) settle('available', projectToolsAvailable(result.value.tools)); }),
-    ...PROJECT_MAPPING_TOOLS.map(tool => rpc('projects.toolRead', { expect: account, project_id, tool_id: tool })
-      .then(result => { if (result.ok) settle(tool, readsOf(result.value)); })),
-  ]);
+  const list = await rpc('account.tools', { expect: account });
+  if (!list.ok || state.projectReads?.seq !== mine || !sameAccount(account)) return;
+  const enabled = projectMappingTools(list.value.tools);
+  settle('available', enabled.length > 0);
+  await Promise.all(PROJECT_MAPPING_TOOLS.map(async tool => {
+    if (!enabled.includes(tool)) return settle(tool, []);
+    const result = await rpc('projects.toolRead', { expect: account, project_id, tool_id: tool });
+    if (result.ok) settle(tool, readsOf(result.value));
+  }));
 }
 
-function projectToolsAvailable(tools: readonly ConnectedTool[]): boolean {
-  const readable: readonly string[] = PROJECT_MAPPING_TOOLS;
-  return tools.some(tool => readable.includes(tool.tool_id) && tool.status !== 'unavailable');
+export function projectMappingTools(tools: readonly ConnectedTool[]): MappingTool[] {
+  return PROJECT_MAPPING_TOOLS.filter(tool => tools.some(item => item.tool_id === tool && item.status !== 'unavailable'));
 }
 
 /** When this account last opened each project on this computer, by project id; null while no one is signed in. */
@@ -2101,15 +2108,15 @@ export function projectToolEntry(settings: ProjectSettingsState, tool: MappingTo
   return settings.tools?.items?.find(item => item.tool_id === tool);
 }
 
-/** You can pick for a tool once it is connected, or when your connection could not be read (the Authority checks on save). */
+/** Choices come from a connected tool in the current organization's list. */
 export function projectToolUsable(settings: ProjectSettingsState, tool: MappingTool): boolean {
-  return !settings.tools?.items || projectToolEntry(settings, tool)?.status === 'linked';
+  return projectToolEntry(settings, tool)?.status === 'linked';
 }
 
 /**
  * Tools, from the title bar, the project's tools line or its ⋯ menu: your
  * connection to each tool a project can read, and what this project reads
- * from it, all read at once.
+ * from it, once the organization confirms which tools are available.
  */
 export function openProjectTools(project: ProjectSummary): void {
   const account = expect();
@@ -2120,7 +2127,6 @@ export function openProjectTools(project: ProjectSummary): void {
     project, menu: false, menuOrigin: state.projectSettings?.menuOrigin ?? 'header', rename: null, confirm: null, write: null, tools, ...mappings,
   } });
   void loadProjectToolList(account, tools.seq);
-  for (const tool of PROJECT_MAPPING_TOOLS) void readProjectMapping(tool, account, project.project_id, mappings[tool].seq);
 }
 
 async function loadProjectToolList(account: Expect, opening: number): Promise<void> {
@@ -2128,9 +2134,17 @@ async function loadProjectToolList(account: Expect, opening: number): Promise<vo
   const settings = toolsAt(account, opening);
   if (!settings) return;
   setProjectTools(settings, result.ok ? { items: result.value.tools, failure: undefined } : { failure: result.failure });
-  if (!result.ok) accountLost(result.failure);
-  // Read or not, the spaces and folders can be read now: without your connections the Authority checks on save.
-  readChoices(account);
+  if (!result.ok) { accountLost(result.failure); return; }
+  const enabled = projectMappingTools(result.value.tools);
+  const reads = state.projectReads;
+  if (reads?.project_id === settings.project.project_id) {
+    const removed = PROJECT_MAPPING_TOOLS.filter(tool => !enabled.includes(tool));
+    set({ projectReads: { ...reads, available: enabled.length > 0, ...Object.fromEntries(removed.map(tool => [tool, []])) } });
+  }
+  for (const tool of enabled) {
+    const setting = settings[tool];
+    if (setting) void readProjectMapping(tool, account, settings.project.project_id, setting.seq);
+  }
 }
 
 async function readProjectMapping(tool: MappingTool, account: Expect, project_id: string, opening: number): Promise<void> {
@@ -2205,6 +2219,7 @@ export function projectToolFailureWords(settings: ProjectSettingsState, tool: Ma
 
 type ToolChange = 'set' | 'remove' | 'invalid' | null;
 export function projectToolChange(settings: ProjectSettingsState, tool: MappingTool): ToolChange {
+  if (!projectMappingTools(settings.tools?.items ?? []).includes(tool)) return null;
   const setting = settings[tool];
   if (setting?.status !== 'ready' || !setting.value) return null;
   const { selected } = setting, current = readsOf(setting.value);
@@ -2266,7 +2281,7 @@ export async function saveProjectTools(): Promise<void> {
   // replies may still fill unknown fields, but cannot replace these known values.
   if (state.projectReads?.project_id === current.project.project_id) set({ projectReads: {
     ...state.projectReads, ...reads,
-    available: current.tools?.items ? projectToolsAvailable(current.tools.items) : state.projectReads.available,
+    available: current.tools?.items ? projectMappingTools(current.tools.items).length > 0 : state.projectReads.available,
   } });
   if (!saved) {
     setProjectTools(toolsAt(account, opening) ?? current, { saving: false });
@@ -2297,7 +2312,7 @@ export function reloadProjectToolList(): void {
 export function reloadProjectTool(tool: MappingTool): void {
   const settings = state.projectSettings;
   const account = expect();
-  if (!settings?.tools || !account || settings.tools.saving) return;
+  if (!settings?.tools || !account || settings.tools.saving || !projectMappingTools(settings.tools.items ?? []).includes(tool)) return;
   const setting = newToolSetting();
   setMapping(settings, tool, setting);
   void readProjectMapping(tool, account, settings.project.project_id, setting.seq);
@@ -3974,7 +3989,7 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   const sentAt = Date.now();
   const meeting = meetingPage();
   const result = await rpc('ask.run', { expect: account, question: text, scope, cancel_id: cancelId,
-    ...(state.status?.document_reviews && authored && how.kind === 'typed' && !again ? { document_review: true } : {}),
+    ...(state.status?.adms && authored && how.kind === 'typed' && !again ? { document_review: true } : {}),
     ...(carries.previous === undefined ? {} : { previous: carries.previous }), ...(carries.threads === undefined ? {} : { threads: carries.threads }),
     ...(subjects === undefined ? {} : { research_subjects: subjects }), ...(meeting === undefined ? {} : { meeting }) });
   if (activeAskCancelId === cancelId) activeAskCancelId = null;
@@ -4667,6 +4682,11 @@ function reviewNoteAccount(contextId: string): Expect | null {
   return account;
 }
 
+async function admsEnabled(account: Expect): Promise<boolean> {
+  const result = await rpc('account.integrations', { expect: account });
+  return result.ok && sameAccount(account) && result.value.enabled.includes('adms');
+}
+
 export async function openFolderReview(contextId: string) {
   const account = reviewNoteAccount(contextId);
   if (!account) return null;
@@ -4686,9 +4706,12 @@ export async function startAskDocumentReview(turn: TimelineTurn) {
   const account = expect();
   const update = turn.answer.document_update;
   const view = state.ask?.seq;
-  const current = () => state.status?.document_reviews && !state.concealed && state.ask && state.ask.seq === view && account && sameAccount(account)
+  const current = () => state.status?.adms && !state.concealed && state.ask && state.ask.seq === view && account && sameAccount(account)
     && turnOf(turn.id)?.answer.document_update?.request_id === update?.request_id;
   if (!account || !update || !turn.authored || turn.again_of || !askText(turn.typed).includes(update.text) || !current()) return null;
+  const enabled = await admsEnabled(account);
+  if (!current()) return null;
+  if (!enabled) return { error: 'ADMS is unavailable. No note was submitted.' };
   const saved = await rpc('notes.submit', { expect: account, request_id: update.request_id, text: update.text,
     audience: { kind: 'only-me' }, project_ids: [] });
   if (!current()) return null;

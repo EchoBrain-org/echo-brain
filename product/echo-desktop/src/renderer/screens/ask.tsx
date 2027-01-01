@@ -601,14 +601,14 @@ function DocumentRequest({ state, turn }: { state: State; turn: TimelineTurn }) 
     <section class="ask-document" aria-label="Document update" data-testid="ask-document">
       <strong>Document update</strong>
       <div class="selectable">{update.text}</div>
-      {state.status?.document_reviews ? <>
+      {state.status?.adms ? <>
         <span>Continue to save this request in Only me and open ADMS. Review the changes there before saving the file.</span>
         <button type="button" class="primary-button small" disabled={busy} onClick={() => void open()}>
           {busy ? 'Opening…' : notice?.opened ? 'Reopen in ADMS' : 'Continue in ADMS'}
         </button>
         {notice?.error && <div role="alert">{notice.error}</div>}
         {notice?.opened && <div role="status">Review opened in your browser.</div>}
-      </> : <span>Document reviews are off on this device.</span>}
+      </> : <span>Connected folder review is unavailable.</span>}
     </section>
   );
 }

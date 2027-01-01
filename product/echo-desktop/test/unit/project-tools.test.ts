@@ -149,6 +149,39 @@ describe('your connections on Tools', () => {
 });
 
 describe('Tools and the project page\'s first reads', () => {
+  it('never reads or presents disabled project mappings, even if an old mapping exists', async () => {
+    jira = 'OLD';
+    override('account.tools', () => ok({ tools: [] }));
+    const store = await openTools();
+    expect(calls('projects.toolRead')).toEqual([]);
+    expect(calls('projects.toolChoices')).toEqual([]);
+    expect(text(await settingsView(store))).not.toContain('OLD');
+    expect(store.getState().projectReads?.available).toBe(false);
+  });
+
+  it('clears old labels when the sheet learns a provider was disabled', async () => {
+    jira = 'OLD';
+    const store = await startStore();
+    await store.openProject(apollo);
+    await flush();
+    expect(store.readsWords(store.getState().projectReads!)).toEqual(['Jira OLD']);
+    override('account.tools', () => ok({ tools: [] }));
+    store.openProjectTools(apollo);
+    await flush();
+    expect(store.readsWords(store.getState().projectReads!)).toEqual([]);
+    expect(store.getState().projectReads?.available).toBe(false);
+  });
+
+  it('only reads the enabled tool on the project page and in settings', async () => {
+    jira = 'OLD';
+    spaces = ['1'];
+    override('account.tools', () => ok({ tools: [{ tool_id: 'confluence', name: 'Confluence', status: 'linked' }] }));
+    const store = await openTools();
+    expect(calls('projects.toolRead')).toMatchObject([{ tool_id: 'confluence' }, { tool_id: 'confluence' }]);
+    expect(store.getState().projectReads).toMatchObject({ available: true, jira: [], confluence: ['1'], granola: [] });
+    expect(text(await settingsView(store))).not.toContain('OLD');
+  });
+
   it('keeps saved settings when the initial project reads finish after Save', async () => {
     jira = 'CURRENT';
     spaces = ['1', '2'];
@@ -157,13 +190,14 @@ describe('Tools and the project page\'s first reads', () => {
     const jiraReply = held.hold('projects.toolRead:jira');
     const confluence = held.hold('projects.toolRead:confluence');
     await store.openProject(apollo);
+    tools(ok({ tools: [{ tool_id: 'jira', status: 'linked' }, { tool_id: 'confluence', status: 'linked' }] }));
+    await flush();
     store.openProjectTools(apollo);
     await flush();
     store.setProjectJira('SAVED');
     await store.saveProjectTools();
     expect(store.getState().projectSettings).toBeNull();
     expect(store.getState().projectReads).toMatchObject({ jira: ['SAVED'], confluence: ['1', '2'] });
-    tools(ok({ tools: [] }));
     jiraReply(ok(reads(['OLD'], true)));
     confluence(ok(reads(['old'])));
     await flush();

@@ -95,6 +95,14 @@ Authority, export it before `npm run authority:local`. On staging, the
 Authority enables reviews for both the connector rehearsal and the four
 synthetic meetings. Keep older databases on their matching release.
 
+The [Authority integration settings](../../services/organization-authority/README.md#select-integrations-for-the-organization)
+control which tools Desktop offers. For example, setting
+`ECHO_INTEGRATIONS='{"adms":false}'` on the Authority keeps ECHO uploads
+available while turning off connected folders and Ask document proposals.
+Desktop checks the signed-in organization's settings again before handing
+off a note. If the Authority cannot confirm ADMS availability, the handoff
+stays closed. Use matching Desktop, Person client and Authority builds.
+
 Start by opening a note in **Only me**, then choose **Update document**.
 The note's audience determines whether you can start a review. A project note stays shared with its
 members. A private note stays eligible even when you file it in a project.

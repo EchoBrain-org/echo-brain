@@ -154,6 +154,7 @@ const RULES: Readonly<
   "ask-check": { accepts: ["request"], requires: ["request"] },
   records: { accepts: ["limit", "query", "record-sha256", "brief"] },
   "tools": {},
+  "integrations": {},
   "employee-invite": {
     accepts: ["name", "email", "out"],
     requires: ["name", "email", "out"],
@@ -203,6 +204,7 @@ Commands:
   document-review  Open, draft, correct, approve or undo a private Markdown update.
   employee    List, invite, reissue, or revoke an employee.
   tools       List tools, or set up, connect and disconnect one.
+  integrations  List integrations enabled for the organization.
   changes     Check what moved in your own view, with no content.
   project-activity  When each of your projects last had something new from someone else, with no content.
 
@@ -223,6 +225,9 @@ Client provenance does not identify the Authority build serving requests. Status
 
 Renews the local session's access with the Authority and prints the account with its new access_expires_at and hard_reauthentication_at. The desktop runs it; other commands refresh on their own when access expires. A refresh past hard_reauthentication_at, or one that fails after leaving this machine, ends the session: sign in again with person login.
 `,
+  integrations: `usage: echo-brain person integrations
+
+List the organization's enabled integrations. Use person tools to check your own connections.`,
   tools: `usage: echo-brain person tools [<setup|connect|disconnect|status|cancel|project|meetings> --tool <tool> [options]]
 
 Without a verb, lists your organization's tools and your link to each; owners also see each tool's organization setup.
@@ -1377,6 +1382,9 @@ export async function runPersonClientCli(
         print(stdout, { ok: true, result: values.brief === true ? citedRecord(records, String(recordSha256)) : records });
         break;
       }
+      case "integrations":
+        print(stdout, { ok: true, result: await client.integrations() });
+        break;
       case "tools":
         print(stdout, { ok: true, result: await client.tools() });
         break;

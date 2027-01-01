@@ -25,6 +25,7 @@ export interface AppStatus {
   readonly account: Account | null;
   readonly client_version: string;
   readonly document_reviews?: true;
+  readonly adms?: true;
   readonly session_ended?: SessionEnded;
 }
 
@@ -567,6 +568,7 @@ export interface HostMethods {
   'documents.abandon': { params: { expect: Expect; request_id: string }; result: null };
   'account.signOut': { params: { expect: Expect }; result: AppStatus };
   'account.tools': { params: { expect: Expect }; result: ConnectedTools };
+  'account.integrations': { params: { expect: Expect }; result: { enabled: readonly string[] } };
   /** Project members read the mapping; only leads can change it. */
   'projects.toolRead': { params: { expect: Expect; project_id: string; tool_id: string }; result: ProjectToolMapping };
   'projects.toolSet': { params: { expect: Expect; project_id: string; tool_id: string; expected_revision: string | null; containers: readonly string[] | null }; result: ProjectToolMapping };
@@ -613,7 +615,7 @@ export const HOST_TIMEOUT_MS: Readonly<Record<HostMethodName, number>> = {
   'app.status': 5_000, 'signin.begin': 660_000, 'signin.invitation': 660_000, 'projects.list': 45_000, 'changes.read': 15_000,
   'list.page': 45_000, 'open.ref': 45_000, 'notes.submit': 45_000, 'documents.upload': 720_000,
   'ask.run': ASK_RUN_SILENCE_MS, 'ask.cancel': 5_000, 'ask.source': 45_000, 'ask.record': 45_000, 'writes.status': 45_000, 'documents.retry': 720_000, 'documents.abandon': 15_000,
-  'account.signOut': 45_000, 'account.tools': 45_000,
+  'account.signOut': 45_000, 'account.tools': 45_000, 'account.integrations': 15_000,
   'documents.review': 330_000, 'documents.save': 720_000, 'projects.read': 45_000, 'projects.members': 45_000,
   'people.directory': 45_000, 'projects.change': 45_000, 'projects.create': 45_000, 'employees.list': 45_000, 'employees.invite': 45_000,
   'employees.reissue': 45_000, 'employees.revoke': 45_000,

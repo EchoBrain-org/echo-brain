@@ -1137,6 +1137,10 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       if (mode === 'refresh-hangs') return new Promise<Response>(() => undefined);
       return json({ ...session, access_token: 'B'.repeat(43), refresh_token: 'S'.repeat(43), access_expires_at: '2026-09-22T10:30:00.000Z' });
     }
+    if (method === 'GET' && path === '/v1/person/integrations') {
+      return json({ schema_version: 1, kind: 'echo-person-integrations', organization_id: session.organization_id, membership_id: session.membership_id,
+        enabled: existsSync(join(home, 'disable-adms')) ? [] : ['adms'] });
+    }
     if (method === 'GET' && path === '/v4/person/tools') {
       const tool = (tool_id: string, display_name: string, personal_status: string, scope: string | null, subject: string | null) => ({
         tool_id, display_name, availability: 'enabled', personal_status, external_scope_id: scope, external_subject_id: subject, organization_setup: null,

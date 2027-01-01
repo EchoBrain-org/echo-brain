@@ -78,6 +78,12 @@ test('Ask offers a private document handoff and retries the same note when ADMS 
     expect(updates()).toEqual([]);
     await page.screenshot({ path: info.outputPath('handoff.png') });
     const open = card.getByRole('button', { name: 'Continue in ADMS' });
+    writeFileSync(join(run.home, 'disable-adms'), 'yes');
+    await open.click();
+    await expect(card.getByRole('alert')).toContainText('ADMS is unavailable');
+    expect(updates()).toEqual([]);
+    expect(probes).toEqual([]);
+    unlinkSync(join(run.home, 'disable-adms'));
     await open.click();
     await expect(card.getByRole('alert')).toContainText('Saved in Only me');
     expect(updates()).toMatchObject([{ text: instruction, audience: { kind: 'only_me' }, association_project_ids: [] }]);
@@ -182,6 +188,20 @@ test('connected folder review opens the original in the browser and keeps upload
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
+});
+
+test('an organization can disable ADMS while keeping private ECHO uploads available', async () => {
+  run = await launch('document-review', { 'phone-note': NOTE, 'disable-adms': 'yes' }, { ECHO_DOCUMENT_REVIEWS: '1' });
+  const { page } = run;
+  await openNote(page);
+  await page.getByRole('button', { name: 'Update document' }).click();
+  const review = page.getByTestId('document-review');
+  await expect(review.getByRole('button', { name: 'ECHO upload' })).toBeVisible();
+  await expect(review).not.toContainText('ADMS');
+  await expect(review.getByRole('button', { name: 'Connected folder' })).toHaveCount(0);
+  await review.getByRole('button', { name: 'ECHO upload' }).click();
+  await expect(review.getByRole('button', { name: 'Prepare draft' })).toBeVisible();
+  expect(run.calls().some(call => call.path === '/v1/person/integrations')).toBe(true);
 });
 
 test('reviews an explicit private target, corrects one line and verifies an interrupted save', async ({}, info) => {

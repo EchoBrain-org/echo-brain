@@ -94,6 +94,17 @@ async function answered() {
   return asked;
 }
 
+it('skips document intent when only private ECHO reviews are enabled', async () => {
+  held.hold('app.status')(ok({ signed_in: true, account: ACCOUNT, document_reviews: true }));
+  held.hold('account.integrations')(ok({ enabled: [] }));
+  const asked = await askingWith(rpc, held, 'Update Inventory.csv and ask Sam to update pricing.');
+  const request = rpc.mock.calls.find(([method]) => method === 'ask.run')![1];
+  expect(request).not.toHaveProperty('document_review');
+  asked.release(ok(answer));
+  await flush();
+  expect(byTestId(asked.thread(), 'ask-follow-up')).toHaveLength(1);
+});
+
 it('keeps both cards visible and stops the document handoff if the account changes while saving the note', async () => {
   const initial = held.hold('app.status');
   initial(ok({ signed_in: true, account: ACCOUNT, document_reviews: true }));

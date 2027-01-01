@@ -14,11 +14,12 @@ import { assertStagingSyntheticMeetingSourceSelectionV1 } from "./staging/stagin
 import { readStagingConnectorRehearsalSelection } from './staging-connector-rehearsal-selection.js';
 import { CLEAN_V1_RELEASE_ID } from './clean-v1-release-id.js';
 import { readPersonalClaudeSelectionV1 } from './personal-claude-selection-v1.js';
+import { readIntegrationPolicy, selectIntegrations } from './integration-selection.js';
 
 const USAGE =
   "usage: echo-organization-authority-serve serve " +
   "--state-dir <absolute-path> --host <127.0.0.1|::1> --port <1-65535> " +
-  "--nango-secret-key-file <absolute-path> --nango-integration <key> [--nango-base-url <https-origin>] " +
+  "[--nango-secret-key-file <absolute-path>] [--nango-integration <key>] [--nango-base-url <https-origin>] " +
   "[--client-secret-file <absolute-path>] [--worker-interval-ms <positive-integer>] " +
   "[--jira-cloud-id <cloud-id> --jira-nango-integration <key>] " +
   "[--confluence-cloud-id <cloud-id> --confluence-nango-integration <key>] " +
@@ -74,7 +75,7 @@ function flags(
     if (
       key === undefined ||
       value === undefined ||
-      value.length === 0 ||
+      (value.length === 0 && key !== "--nango-integration") ||
       !allowed.has(key) ||
       parsed[key] !== undefined
     ) {
@@ -86,8 +87,6 @@ function flags(
     "--state-dir",
     "--host",
     "--port",
-    "--nango-secret-key-file",
-    "--nango-integration",
   ]) {
     if (parsed[required] === undefined) throw new Error(USAGE);
   }
@@ -99,7 +98,7 @@ function required(
   key: string,
 ): string {
   const value = values[key];
-  if (value === undefined) throw new Error(USAGE);
+  if (!value) throw new Error(USAGE);
   return value;
 }
 
@@ -145,6 +144,7 @@ export async function runOrganizationAuthorityServiceCli(
     }
     if (argv[0] !== "serve") throw new Error(USAGE);
     const parsed = flags(argv.slice(1));
+    const integrations = readIntegrationPolicy(process.env.ECHO_INTEGRATIONS);
     const stateDirectory = required(parsed, "--state-dir");
     const manifest = readOrganizationAuthoritySetupManifest(stateDirectory);
     const configured = readPersonOidcConfiguration(
@@ -167,11 +167,6 @@ export async function runOrganizationAuthorityServiceCli(
     if (confluenceRequested && (parsed['--confluence-cloud-id'] === undefined || parsed['--confluence-nango-integration'] === undefined || (parsed['--nango-base-url'] !== undefined && parsed['--nango-base-url'] !== 'https://api.nango.dev'))) {
       throw new Error('Confluence live selection requires its accepted release gate, one configured cloud site and Nango Cloud');
     }
-    const nango = {
-      ...(parsed["--nango-base-url"] === undefined ? {} : { base_url: parsed["--nango-base-url"] }),
-      secret_key: readPrivateAuthorityCredential(`file:${required(parsed, "--nango-secret-key-file")}`),
-      integration_key: required(parsed, "--nango-integration"),
-    };
     const host = required(parsed, "--host");
     if (host !== "127.0.0.1" && host !== "::1") throw new Error(USAGE);
     const environmentSyntheticMeetingsDirectory =
@@ -242,6 +237,14 @@ export async function runOrganizationAuthorityServiceCli(
     // Staging shares only the validated Atlassian site, never Jira's project or grant.
     const confluenceCloudId = parsed['--confluence-cloud-id'] ?? (stagingConfluenceAsk === 'true' ? stagingProfile?.jira.cloud_id : undefined);
     const confluenceIntegration = parsed['--confluence-nango-integration'] ?? (stagingConfluenceAsk === 'true' ? 'confluence' : undefined);
+    const selected = selectIntegrations(integrations, {
+      jira: jiraCloudId !== undefined, confluence: confluenceCloudId !== undefined, adms: process.env.ECHO_DOCUMENT_REVIEWS === '1',
+    });
+    const nango = !selected.requiresNango ? undefined : {
+      ...(parsed["--nango-base-url"] === undefined ? {} : { base_url: parsed["--nango-base-url"] }),
+      secret_key: readPrivateAuthorityCredential(`file:${required(parsed, "--nango-secret-key-file")}`),
+      ...(selected.slack ? { integration_key: required(parsed, "--nango-integration") } : {}),
+    };
     const telemetryEnvironment = manifest.authority_url === STAGING_AUTHORITY_ORIGIN_V1 ? "staging" : "production";
     const telemetryVocabulary = { ...OPENROUTER_TELEMETRY_VOCABULARY_V1, triggers: AGENTIC_TRIGGER_DEFINITIONS_V1.map(definition => definition.name) };
     journeyTelemetry = createJourneyTelemetryTransportFromEnvironmentV1(telemetryEnvironment, process.env, {
@@ -276,14 +279,15 @@ export async function runOrganizationAuthorityServiceCli(
       ...(stagingResearchEval === 'true' ? { staging_research_eval_v1: true as const } : {}),
       ...(stagingClaudeResearch === 'true' ? { staging_claude_research_v1: true as const } : {}),
       ...(stagingClaudeAccount === undefined ? {} : { staging_claude_account: stagingClaudeAccount }),
-      nango,
-      ...(jiraCloudId === undefined ? {} : { jira_person_live: {
+      integrations,
+      ...(nango === undefined ? {} : { nango }),
+      ...(!selected.jira || !nango || jiraCloudId === undefined ? {} : { jira_person_live: {
         enabled: true as const,
         cloud_id: jiraCloudId,
         integration_id: jiraIntegration!,
         nango_authorization: () => nango.secret_key,
       } }),
-      ...(confluenceCloudId === undefined ? {} : { confluence_person_live: {
+      ...(!selected.confluence || !nango || confluenceCloudId === undefined ? {} : { confluence_person_live: {
         enabled: true as const,
         cloud_id: confluenceCloudId,
         integration_id: confluenceIntegration!,

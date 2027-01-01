@@ -2519,6 +2519,7 @@ import json, os, pathlib, sys, tempfile`;
 
   it("passes the local document review switch to the Authority", () => {
     expect(deploymentFile("compose.clean-v1.yaml")).toContain('ECHO_DOCUMENT_REVIEWS: "${ECHO_DOCUMENT_REVIEWS:-}"');
+    expect(deploymentFile("compose.clean-v1.yaml")).toContain('ECHO_INTEGRATIONS: "${ECHO_INTEGRATIONS:-}"');
   });
 
   it.each([

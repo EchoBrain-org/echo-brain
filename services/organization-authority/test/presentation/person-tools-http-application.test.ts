@@ -29,9 +29,22 @@ describe('Person tools status authorization', () => {
     const duplicate = createPersonToolsHttpApplicationV4({ authenticate: () => authorization, tools: async () => [tool('calendar'), tool('calendar')] });
     await expect(duplicate.accept(request)).rejects.toThrow();
   });
+  it('reads organization integrations without contacting personal tools', async () => {
+    const tools = vi.fn(async () => [tool('slack', 'connected')]);
+    const api = createPersonToolsHttpApplicationV4({ authenticate: () => authorization, tools, enabled_integrations: ['slack', 'adms'] });
+    const integrations = { route_id: 'person-integrations-v1', method: 'GET' as const, path: '/v1/person/integrations' };
+    expect(api.routes).toEqual([{ route_id: 'person-tools-v4', method: 'GET', path: '/v4/person/tools' }, integrations]);
+    await expect(api.accept({ ...request, ...integrations, headers: {} })).rejects.toMatchObject({ code: 'unauthorized' });
+    expect(await api.accept({ ...request, ...integrations })).toEqual({
+      status: 200, body: {
+        schema_version: 1, kind: 'echo-person-integrations', organization_id: authorization.organization_id,
+        membership_id: authorization.membership_id, enabled: ['slack', 'adms'],
+      },
+    });
+    expect(tools).not.toHaveBeenCalled();
+  });
   it('carries the organization setup status through untouched', async () => {
     const api = createPersonToolsHttpApplicationV4({ authenticate: () => authorization, tools: async () => [tool('slack', 'connected')] });
-    expect(api.routes).toEqual([{ route_id: 'person-tools-v4', method: 'GET', path: '/v4/person/tools' }]);
     expect(await api.accept(request)).toMatchObject({
       status: 200, body: { schema_version: 4, tools: [tool('slack', 'connected')] },
     });

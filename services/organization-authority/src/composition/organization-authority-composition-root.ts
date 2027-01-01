@@ -1,4 +1,5 @@
 import { openDesktopMeetingProvider } from './desktop-meeting-provider.js';
+import { type IntegrationPolicy, selectIntegrations } from './integration-selection.js';
 import { openGranolaPersonMeetingProviderV1 } from "./granola-person-live-runtime-v1.js";
 import { openPersonMeetingRuntimeV1 } from "./person-meeting-runtime-v1.js";
 import {
@@ -93,14 +94,15 @@ export interface OrganizationAuthorityServiceConfig extends Omit<
   /** Jira remains absent unless this explicit selection is supplied after release approval. */
   readonly jira_person_live?: JiraPersonLiveConfigurationV1;
   readonly confluence_person_live?: ConfluencePersonLiveConfigurationV1;
+  readonly integrations?: IntegrationPolicy;
   /**
    * The organization's Nango account: it holds the Slack app connection and each person's tool
    * connections. The key stays in process memory only.
    */
-  readonly nango: {
+  readonly nango?: {
     readonly base_url?: string;
     readonly secret_key: string;
-    readonly integration_key: string;
+    readonly integration_key?: string;
   };
 }
 
@@ -130,11 +132,12 @@ function composeSlackV1(
   >,
   seams: OrganizationAuthorityServiceDependencies["slack"] = {},
 ) {
+  if (!config.nango?.integration_key) throw new Error('Slack requires a Nango integration');
   const base_url = config.nango.base_url ?? "https://api.nango.dev";
   const callback_url = new URL("/oauth/callback", base_url).href;
   const nango =
     seams.nango ??
-    new HttpNangoConnectionClientV1({ ...config.nango, base_url });
+    new HttpNangoConnectionClientV1({ ...config.nango, integration_key: config.nango.integration_key, base_url });
   const connection_health = new SlackConnectionHealthV1();
   const provider = seams.provider ?? new SlackWebIdentityProviderV1();
   // The secret store is opened on first use, after the runtime has verified its state directory.
@@ -164,11 +167,9 @@ function composeSlackV1(
 }
 
 /**
- * The deployable service selects OpenRouter and Slack identity. Meetings enter
- * only through personal sources: Granola, and the meetings any member hands in;
- * on staging the owner's synthetic personal source also serves the release
- * canary. The shared runtime and personal live connector registry remain
- * provider-neutral.
+ * Select the organization's integrations here before opening provider resources.
+ * Desktop capture and the staging release canary use native meeting sources
+ * independently of the selected external tools.
  */
 export async function openOrganizationAuthorityService(
   config: OrganizationAuthorityServiceConfig,
@@ -184,10 +185,16 @@ export async function openOrganizationAuthorityService(
     nango,
     jira_person_live,
     confluence_person_live,
+    integrations = {},
     staging_claude_account,
     ...sharedConfig
   } = config;
-  const slack = composeSlackV1(
+  const selected = selectIntegrations(integrations, {
+    jira: jira_person_live !== undefined, confluence: confluence_person_live !== undefined,
+    adms: dependencies.api?.document_reviews_v1 ?? process.env.ECHO_DOCUMENT_REVIEWS === '1',
+  });
+  if (selected.granola && !nango) throw new Error('Granola requires a Nango connection');
+  const slack = !selected.slack ? undefined : composeSlackV1(
     { ...sharedConfig, nango },
     dependencies.slack,
   );
@@ -212,6 +219,7 @@ export async function openOrganizationAuthorityService(
   const apiDependencies: Partial<OrganizationAuthorityApiRuntimeDependencies> = {
     ...(process.env.ECHO_DOCUMENT_REVIEWS === '1' ? { document_reviews_v1: true as const } : {}),
     ...dependencies.api,
+    integration_selection: selected,
     person_http_runtime_factory: (sessions, resources) => {
       const existing = dependencies.api?.person_http_runtime_factory?.(
         sessions,
@@ -226,7 +234,7 @@ export async function openOrganizationAuthorityService(
       try {
         if (existing?.processing !== undefined)
           throw new Error("Personal meeting processing is already selected");
-        const openedControl = openOrganizationControlDatabase(
+        const openedControl = !slack ? undefined : openOrganizationControlDatabase(
           join(sharedConfig.state_directory, "integrations.sqlite"),
           { fileMustExist: true },
         );
@@ -237,14 +245,14 @@ export async function openOrganizationAuthorityService(
         });
         // Slack owns its identity reads; the Authority supplies only its own membership rows.
         const targetCurrent = (target: SlackApprovalTargetV1): boolean =>
-          isCurrentSlackDmApprovalTargetV1(
+          openedControl !== undefined && isCurrentSlackDmApprovalTargetV1(
             openedControl,
             resources.coordinates,
             target,
           );
         let meetings:
           ReturnType<typeof openPersonMeetingRuntimeV1> | undefined;
-        const interaction = createPrivateSlackApprovalHttpAdapterV1(
+        const interaction = !openedControl ? undefined : createPrivateSlackApprovalHttpAdapterV1(
           createPrivateSlackApprovalInteractionHandlerV1({
             signing_secret: () => {
               const active = readActiveSlackConnectionV1(
@@ -292,7 +300,7 @@ export async function openOrganizationAuthorityService(
           }),
         );
         // Granola opens first, so its state binding is checked before the shared runtime opens the attempt ledger.
-        const openedGranola = openGranolaPersonMeetingProviderV1({
+        const openedGranola = !selected.granola || !nango ? undefined : openGranolaPersonMeetingProviderV1({
           state_directory: sharedConfig.state_directory,
           sessions,
           resources,
@@ -308,14 +316,14 @@ export async function openOrganizationAuthorityService(
           resources,
           processor: dependencies.person_meeting_processor ?? decisionProcessor,
           projectors: policyProjectors,
-          providers: [openedGranola.provider, desktop.provider, ...(synthetic === undefined ? [] : [synthetic.provider])],
-          provider_applications: [interaction],
+          providers: [...(openedGranola ? [openedGranola.provider] : []), desktop.provider, ...(synthetic === undefined ? [] : [synthetic.provider])],
+          provider_applications: interaction ? [interaction] : [],
           ...(sharedConfig.core_runtime_observation === undefined ? {} : { observation: sharedConfig.core_runtime_observation }),
           approval_core: {
             after_record: enqueueApprovedRecordRunV1(
               new SqliteTriggerRunsV1(resources.database),
             ),
-            presenter: (core) =>
+            presenter: !slack || !openedControl ? undefined : (core) =>
               createSlackApprovalPresenterV1({
                 database: resources.database,
                 core,
@@ -387,7 +395,7 @@ export async function openOrganizationAuthorityService(
               signal,
             });
         return {
-          live_connectors: [...existing?.live_connectors ?? [], openedGranola.live_connector],
+          live_connectors: [...existing?.live_connectors ?? [], ...(openedGranola ? [openedGranola.live_connector] : [])],
           applications: [
             ...(existing?.applications ?? []),
             ...meetings.applications,
@@ -407,10 +415,10 @@ export async function openOrganizationAuthorityService(
               meetings.close();
             } finally {
               try {
-                openedGranola.close();
+                openedGranola?.close();
                 desktop?.close();
                 synthetic?.close();
-                openedControl.close();
+                openedControl?.close();
               } finally {
                 existing?.close();
               }
@@ -429,7 +437,7 @@ export async function openOrganizationAuthorityService(
     live_connectors: [
       ...(dependencies.api?.live_connectors ?? []),
       // Each tool's items and, for the V8 answer, its containers, over one runtime (research tool contract v1).
-      ...(jira_person_live === undefined
+      ...(!selected.jira || jira_person_live === undefined
         ? []
         : jiraPersonLiveConnectorsV1((sessions, authorize_project, project_names) =>
             openJiraPersonLiveRuntimeV1({
@@ -442,7 +450,7 @@ export async function openOrganizationAuthorityService(
                 ? {}
                 : { seams: dependencies.jira_person_live_seams }),
             }))),
-      ...(confluence_person_live === undefined
+      ...(!selected.confluence || confluence_person_live === undefined
         ? []
         : confluencePersonLiveConnectorsV1((sessions, authorize_project, project_names) =>
             openConfluencePersonLiveRuntimeV1({
@@ -458,7 +466,7 @@ export async function openOrganizationAuthorityService(
     ],
     record_approver: dependencies.api?.record_approver ?? projectApprovalDecisionApproverV1,
     external_identity_runtime_bundle:
-      dependencies.api?.external_identity_runtime_bundle ?? slack.external_identity,
+      slack && (dependencies.api?.external_identity_runtime_bundle ?? slack.external_identity),
   };
   return openOrganizationAuthorityRuntime(
     {

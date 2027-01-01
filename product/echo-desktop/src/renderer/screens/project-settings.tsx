@@ -4,7 +4,7 @@ import type { ProjectSummary } from '../../shared/protocol.js';
 import { message, toolMessage } from '../messages.js';
 import {
   askOnScreen, askProjectSetting, beginProjectRename, cancelProjectConnect, cancelProjectSettingsAction, clearProjectTool, closeProjectSettings, confirmProjectSetting,
-  connectProjectTool, dismissProjectSetting, hiddenPicks, keepProjectSetting, moreProjectPicks, openProjectTools, PROJECT_MAPPING_TOOLS, projectRenameValid,
+  connectProjectTool, dismissProjectSetting, hiddenPicks, keepProjectSetting, moreProjectPicks, openProjectTools, projectMappingTools, projectRenameValid,
   projectSettingsBlocked, projectToolChange, projectToolEntry, projectToolFailureWords, projectToolReads, projectToolsSavable, projectToolUsable, reloadProjectTool, reloadProjectToolList,
   retryProjectSetting, saveProjectTools, setProjectJira, setProjectRename, sheetShown, toggleProjectPick, toggleProjectSettings,
   type MappingTool, type ProjectSettingsState, type State,
@@ -264,10 +264,7 @@ function ProjectTools({ state }: { state: State }) {
   useLayoutEffect(() => { box.current?.focus(); }, []);
   const savable = projectToolsSavable(settings);
   const save = () => { if (savable) void saveProjectTools(); };
-  const tools = PROJECT_MAPPING_TOOLS.filter(tool => {
-    const entry = projectToolEntry(settings, tool);
-    return !sheet.items || (entry !== undefined && entry.status !== 'unavailable') || Boolean(settings[tool]?.value?.containers.length);
-  });
+  const tools = projectMappingTools(sheet.items ?? []);
   return (
     <div class="overlay" onClick={cancelProjectSettingsAction}>
       <div class="sheet tools-sheet" role="dialog" aria-labelledby="project-tools-title" data-testid="project-tools-sheet" ref={box} tabIndex={-1}
@@ -289,7 +286,8 @@ function ProjectTools({ state }: { state: State }) {
             </p>
           )}
           {tools.map(tool => <ToolSection key={tool} state={state} tool={tool} onSave={save} />)}
-          {tools.length === 0 && <p class="notice-line tool-none">Your organization hasn’t turned on a tool a project can read.</p>}
+          {!sheet.items && !sheet.failure && <p class="notice-line">Checking available tools…</p>}
+          {sheet.items && tools.length === 0 && <p class="notice-line tool-none">Your organization hasn’t turned on a tool a project can read.</p>}
         </div>
         <div class="tools-sheet-foot">
           <span class="notice-line">{lead ? 'Other tools are set up per person in Tools.' : `A project lead can change what ${settings.project.name} reads.`}</span>

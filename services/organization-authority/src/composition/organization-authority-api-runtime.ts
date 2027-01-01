@@ -1,3 +1,4 @@
+import type { selectIntegrations } from './integration-selection.js';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import { validateOrganizationAuthorityOrigin, validateProjectIdV1 } from '@echo-brain/organization-api';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
@@ -105,6 +106,7 @@ interface PersonHttpRuntimeV1 {
   close(): void;
 }
 export interface OrganizationAuthorityApiRuntimeDependencies {
+  readonly integration_selection?: ReturnType<typeof selectIntegrations>;
   readonly document_reviews_v1?: true;
   readonly person_http_runtime_factory?: (authentication: Pick<PersonIdentitySessionApplication, 'authenticateAccess'>, resources: PersonHttpRuntimeResourcesV1) => PersonHttpRuntimeV1;
   readonly live_connectors?: readonly PersonLiveConnectorDefinitionV1[];
@@ -252,7 +254,10 @@ export async function startOrganizationAuthorityApiRuntime(
     };
     personHttp = dependencies.person_http_runtime_factory?.(sessions, { database, record: recordDatabase, meeting_generation: dependencies.answer_composition_generation,
       coordinates: { authority_id: metadata.authority_id, organization_id: metadata.organization_id, state_lineage_id: lineage.root.state_lineage_id } });
+    const selection = dependencies.integration_selection;
+    const enabledIntegrations = selection?.enabled ?? (dependencies.document_reviews_v1 ? ['adms'] : []);
     for (const definition of [...dependencies.live_connectors ?? [], ...personHttp?.live_connectors ?? []]) {
+      if (selection?.isDisabled(definition.descriptor.tool_id ?? definition.descriptor.source_id)) continue;
       liveConnectors.push({ definition, runtime: definition.open(sessions, authorizeLiveProject, projectNames) });
     }
     const liveSources: readonly PersonLiveConnectorSourceV1[] = liveConnectors.map(({ definition, runtime }) => ({
@@ -312,7 +317,7 @@ export async function startOrganizationAuthorityApiRuntime(
       ...await (personHttp?.tools?.(token) ?? []),
       ...await (externalIdentity?.tools(token) ?? Promise.resolve([])),
       ...(await Promise.all(liveConnectors.map(({ runtime }) => runtime.tools?.(token) ?? []))).flat(),
-    ];
+    ].filter(tool => !selection?.isDisabled(tool.tool_id));
     documentWorker = startPersonDocumentProcessingV1(documents,new SqlitePersonTextSourceInboxV1(database),{
       on_failure: event => console.error(JSON.stringify(event)),
     });
@@ -395,7 +400,7 @@ export async function startOrganizationAuthorityApiRuntime(
       // A request's previous turn must pass the Ask source check before any model reads it.
       person_answer_v7: createPersonLiveAnswerRouteV1({
         ...answerOptions, live_sources: liveSources, follow_ups: followUps, workspace, previous_check: askCheck,
-        document_reviews: dependencies.document_reviews_v1 === true,
+        document_reviews: enabledIntegrations.includes('adms'),
         follow_up_drafts: draftSinks(createAskFollowUpSinksV1({ items, people }), personHttp?.fileMeetingTasks),
         ...(personHttp?.meetingTitle === undefined ? {} : { meeting_title: personHttp.meetingTitle }),
       }),
@@ -424,6 +429,7 @@ export async function startOrganizationAuthorityApiRuntime(
       ),
       person_tools: createPersonToolsHttpApplicationV4({
         authenticate: (access_token) => sessions.authenticateAccess({ access_token }),
+        enabled_integrations: enabledIntegrations,
         tools: personTools,
       }),
       ...(externalIdentity === undefined

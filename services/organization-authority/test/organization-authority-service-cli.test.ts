@@ -146,6 +146,7 @@ afterEach(() => {
     "ECHO_BUILD_NUMBER",
     "ECHO_SOURCE_SHA",
     "ECHO_STAGING_JIRA_ASK_V1",
+    "ECHO_INTEGRATIONS",
     "ECHO_STAGING_CONFLUENCE_ASK_V1",
     "ECHO_STAGING_RESEARCH_EVAL_V1",
     "ECHO_STAGING_CLAUDE_RESEARCH_V1",
@@ -212,6 +213,40 @@ function stagingProfileDirectory(): string {
 }
 
 describe("admitted runtime CLI events", () => {
+  it.each([
+    { flags: [] },
+    { flags: ['--nango-secret-key-file', '/not-provisioned', '--nango-integration', ''] },
+  ])('starts with no integration credentials when all external tools are off ($flags)', async ({ flags }) => {
+    process.env.ECHO_INTEGRATIONS = 'none';
+    const serving = start({ stderr: () => undefined }, '/private/state', flags);
+    try {
+      await vi.waitFor(() => expect(runtimeState.worker_error).toBeDefined());
+      expect(runtimeState.nango).toBeUndefined();
+    } finally { if (runtimeState.worker_error) process.emit('SIGTERM'); await serving; }
+    expect(await serving).toBe(0);
+  });
+
+  it('keeps a disabled Atlassian tool off even when staging selects both', async () => {
+    process.env.ECHO_INTEGRATIONS = '{"jira":false,"slack":false,"granola":false}';
+    process.env.ECHO_STAGING_JIRA_ASK_V1 = 'true';
+    process.env.ECHO_STAGING_CONFLUENCE_ASK_V1 = 'true';
+    const serving = start({ stderr: () => undefined }, stagingProfileDirectory(), ['--nango-secret-key-file', nangoKeyFile()]);
+    try {
+      await vi.waitFor(() => expect(runtimeState.worker_error).toBeDefined());
+      expect(runtimeState.jira_person_live).toBeUndefined();
+      expect(runtimeState.confluence_person_live).toMatchObject({ integration_id: 'confluence' });
+    } finally { if (runtimeState.worker_error) process.emit('SIGTERM'); await serving; }
+    expect(await serving).toBe(0);
+  });
+
+  it.each(['null', '[]', '{"jria":false}', '{"jira":"false"}', '{'])('rejects invalid integration policy %s before startup', async value => {
+    process.env.ECHO_INTEGRATIONS = value;
+    const serving = start({ stderr: () => undefined });
+    if (runtimeState.worker_error) process.emit('SIGTERM');
+    expect(await serving).not.toBe(0);
+    expect(runtimeState.worker_error).toBeUndefined();
+  });
+
   it.each(['SIGINT', 'SIGTERM'] as const)('removes both shutdown listeners after %s', async signal => {
     const before = (['SIGINT', 'SIGTERM'] as const).map(name => process.listeners(name));
     const serving = start({ stderr: () => undefined });
