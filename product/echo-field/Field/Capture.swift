@@ -57,6 +57,7 @@ struct Capture: Codable, Identifiable {
     let destination: Destination
     let text: String
     let requestBody: Data
+    var requestsReview: Bool?
     private(set) var delivery: Delivery
 
     init(text: String, account: CaptureAccount, destination: Destination, capturedAt: Date = Date()) throws {

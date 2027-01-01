@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import {
-  CAPTURE_MODEL_TIMEOUT_MS, type DocumentReviewRequestV1, PERSON_DOCUMENT_TRANSFER_DEADLINE_MS, isCanonicalPersonEmail, isExpectedPersonEmail, validateOrganizationPersonSession, validatePersonDocumentAssociateV1,
+  CAPTURE_MODEL_TIMEOUT_MS, type NativeExchange, type DocumentReviewRequestV1, PERSON_DOCUMENT_TRANSFER_DEADLINE_MS, isCanonicalPersonEmail, isExpectedPersonEmail, validateOrganizationPersonSession, validatePersonDocumentAssociateV1,
   validatePersonDocumentDissociateV1, validatePersonDocumentIdV1, validatePersonDocumentSearchV2, validatePersonListRequestV1, validatePersonOpenRequestV1,
   personQuestionToSend, validatePersonSourceEvidenceReadRequestV1, validatePersonUpdateRequestId, validateProjectIdV1,
   type OrganizationPersonSessionV2, type PersonAnswerPreviousV1, type PersonAnswerResearchSubjectV1, type PersonAnswerResponseV8, type PersonAnswerThreadV1, type PersonAskCheckRequestV1, type PersonAskCheckV1,
@@ -559,6 +559,10 @@ export class PersonClient {
       this.assertCurrentSession(stored);
       return result;
     }, signal);
+  }
+
+  nativeReview(input: NativeExchange) {
+    return this.accountView((client, token) => client.nativeReview(token, input));
   }
 
   integrations() {

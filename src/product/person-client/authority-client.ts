@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { canonicalJson } from "@echo-brain/federation-protocol";
 import {
+  nativeExchange, nativeReply, NATIVE_REVIEW_PATH_V1, type NativeExchange,
   MAX_ORGANIZATION_API_BODY_BYTES, ORGANIZATION_API_AUTHORITY_DESCRIPTOR_PATH, ORGANIZATION_API_PERSON_OIDC_BEGIN_PATH, ORGANIZATION_API_PERSON_SESSION_REFRESH_PATH,
   PERSON_INTEGRATIONS_PATH_V1, validatePersonIntegrationsV1, ORGANIZATION_API_PERSON_SESSION_REVOCATIONS_PATH, ORGANIZATION_API_PERSON_TOOLS_PATH_V4, PERSON_ANSWER_PATH_V7, PERSON_ASK_CHECK_LIMITS_V1, PERSON_ASK_CHECK_PATH_V1,
   PERSON_ASK_CLIENT_NOW_HEADER_V1, PERSON_ASK_PROGRESS_CONTENT_TYPE_V1, PERSON_ASK_PROGRESS_HEARTBEAT_MS_V1, PERSON_ASK_PROGRESS_STREAM_MAX_BYTES_V1, PERSON_ASK_TIME_ZONE_HEADER_V1, PERSON_CHANGES_ROUTE_V1,
@@ -932,6 +933,11 @@ export class PersonAuthorityClient {
           maximum_response_bytes: input.maximum_response_bytes, access_token: accessToken, signal });
       },
     });
+  }
+
+  nativeReview(accessToken: string, body: NativeExchange) {
+    return this.json({ path: NATIVE_REVIEW_PATH_V1, access_token: accessToken, body,
+      validate_request: nativeExchange, validate_response: nativeReply });
   }
 
   integrations(accessToken: string) {

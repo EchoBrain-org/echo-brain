@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { captureOpenExternal } from './native.js';
 import { emit, launch, type Launched } from './launch.js';
 
 let run: Launched;
@@ -55,15 +56,15 @@ test('Ask offers a private document handoff and retries the same note when ADMS 
   const probes: string[] = [];
   const server = createServer((request, response) => {
     probes.push(`${request.method} ${request.url}`);
-    response.writeHead(available ? 200 : 503, { 'ADMS-Review': '1' });
-    response.end();
+    response.writeHead(available ? 200 : 503, { 'ADMS-Native-Review': '1', 'ADMS-Review': '1' });
+    response.end(JSON.stringify({ kind: 'message', title: 'Inventory', detail: 'Choose a tracker' }));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('No fixture port');
     run = await launch('only-me', {}, { ECHO_DOCUMENT_REVIEWS: '1', DRIFT_PORT: String(address.port) });
-    const { page, app } = run;
+    const { page } = run;
     const updates = () => run.calls().filter(call => call.path === '/v3/person/updates').map(call => call.body);
     await expect(page.getByTestId('sidebar-project')).toHaveCount(2);
     const instruction = 'Record 92 rollers in Inventory.csv';
@@ -77,7 +78,7 @@ test('Ask offers a private document handoff and retries the same note when ADMS 
     expect(probes).toEqual([]);
     expect(updates()).toEqual([]);
     await page.screenshot({ path: info.outputPath('handoff.png') });
-    const open = card.getByRole('button', { name: 'Continue in ADMS' });
+    const open = card.getByRole('button', { name: 'Preview changes' });
     writeFileSync(join(run.home, 'disable-adms'), 'yes');
     await open.click();
     await expect(card.getByRole('alert')).toContainText('ADMS is unavailable');
@@ -85,33 +86,42 @@ test('Ask offers a private document handoff and retries the same note when ADMS 
     expect(probes).toEqual([]);
     unlinkSync(join(run.home, 'disable-adms'));
     await open.click();
-    await expect(card.getByRole('alert')).toContainText('Saved in Only me');
+    const native = page.getByTestId('connected-review');
+    await expect(native.getByRole('alert')).toContainText('Review unavailable');
     expect(updates()).toMatchObject([{ text: instruction, audience: { kind: 'only_me' }, association_project_ids: [] }]);
     available = true;
-    await open.click();
-    await expect(card.getByRole('status')).toContainText('Review opened');
-    expect(new Set(updates().map(update => update?.request_id)).size).toBe(1);
-    const url = new URL(await app.evaluate(() => (globalThis as { echoTestFolderReview?: string }).echoTestFolderReview!));
-    expect(url.search).toBe('');
-    const ref = 'note:ctx_' + createHash('sha256').update(String(updates()[0]!.request_id)).digest('hex');
-    expect(new URLSearchParams(url.hash.slice(1)).get('ref')).toBe(ref);
-    expect(url.href).not.toMatch(/Inventory|Pat|order/);
-    expect(probes).toEqual(['GET /review', 'GET /review']);
+    await native.getByRole('button', { name: 'Check review' }).click();
+    await expect(native).toContainText('Choose a tracker');
+    expect(updates()).toHaveLength(1);
+    expect(probes).toEqual(['GET /review', 'GET /review', 'POST /echo/review']);
     expect(run.calls().filter(call => call.path === REVIEW_PATH)).toHaveLength(0);
   } finally {
     server.close();
   }
 });
 
-test('connected folder review opens the original in the browser and keeps uploaded review explicit', async ({}, info) => {
+test('connected review stays native, corrects the draft, verifies the save and keeps uploaded review separate', async ({}, info) => {
   const probes: string[] = [];
-  let responseMode: 'offline' | 'redirect' | 'ready' = 'offline';
-  const server = createServer((request, response) => {
+  const bodies: Record<string, unknown>[] = [];
+  const revision = '79fee546-e2de-4eca-9502-9b2968d76eb0';
+  const updated = 'e4ae0489-30f1-498b-99fd-24d94758a035';
+  let saved = false;
+  const server = createServer(async (request, response) => {
     probes.push(`${request.method} ${request.url}`);
-    if (responseMode === 'offline') response.writeHead(503);
-    else if (responseMode === 'redirect') response.writeHead(302, { Location: '/other' });
-    else response.writeHead(200, { 'ADMS-Review': '1' });
-    response.end();
+    if (request.method === 'GET') {
+      response.writeHead(200, { 'ADMS-Native-Review': '1', 'ADMS-Review': '1' });
+      response.end();
+      return;
+    }
+    let data = '';
+    for await (const chunk of request) data += String(chunk);
+    const body = JSON.parse(data);
+    bodies.push(body);
+    if (body.action === 'approve' && body.id === updated) saved = true;
+    response.end(JSON.stringify(saved ? { kind: 'saved', title: 'Delivery', detail: 'Saved and verified on disk', lines: ['Usable · 3'] }
+      : { kind: 'draft', title: 'Inventory', id: body.action === 'correct' ? updated : revision,
+        detail: 'Record delivery', fields: [{ key: 'counted', label: 'Counted', value: body.values?.counted ?? '2' }],
+        lines: ['Usable · 0 → ' + (body.values?.counted ?? '2')] }));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -121,11 +131,11 @@ test('connected folder review opens the original in the browser and keeps upload
     run = await launch('document-review', { 'phone-note': NOTE }, { ECHO_DOCUMENT_REVIEWS: '1', DRIFT_PORT: port });
     const { page, app } = run;
     const review = page.getByTestId('document-review');
-    const opened = () => app.evaluate(() => (globalThis as { echoTestFolderReview?: string }).echoTestFolderReview ?? null);
+    const opened = await captureOpenExternal(app);
     const calls = () => run.calls().filter(call => call.path === REVIEW_PATH).map(call => call.body);
     await openNote(page);
     await page.getByRole('button', { name: 'Update document' }).click();
-    await expect(review).toContainText('Approval changes the original file there. ECHO does not upload it.');
+    await expect(review).toContainText('Review a change to an original file');
     await expect(review).toContainText('private Markdown copy already uploaded to ECHO');
     const connected = review.getByRole('button', { name: 'Connected folder' });
     const upload = review.getByRole('button', { name: 'ECHO upload' });
@@ -136,34 +146,24 @@ test('connected folder review opens the original in the browser and keeps upload
     await page.screenshot({ path: info.outputPath('00-destination.png') });
 
     await connected.click();
-    await expect(review.getByRole('alert')).toContainText('Connected folder review is unavailable');
-    expect(probes).toEqual(['GET /review']);
-    expect(await opened()).toBeNull();
-    expect(calls()).toHaveLength(0);
-    await expect(upload).toBeEnabled();
-    await page.screenshot({ path: info.outputPath('01-unavailable.png') });
-
-    responseMode = 'redirect';
-    await connected.click();
-    await expect.poll(() => probes.length).toBe(2);
-    await expect(review.getByRole('alert')).toContainText('Connected folder review is unavailable');
-    expect(probes).toEqual(['GET /review', 'GET /review']);
-    expect(await opened()).toBeNull();
-    expect(calls()).toHaveLength(0);
-
-    responseMode = 'ready';
-    await connected.click();
-    await expect(review.getByRole('status')).toContainText('Connected folder review opened in your browser.');
-    const url = new URL((await opened())!);
-    expect(url.origin + url.pathname).toBe(`http://127.0.0.1:${port}/review`);
-    expect(url.search).toBe('');
+    const native = page.getByTestId('connected-review');
+    await expect(native).toContainText('Usable · 0 → 2');
+    expect(await opened()).toEqual([]);
+    expect(probes).toEqual(['GET /review', 'POST /echo/review']);
     const ref = 'note:ctx_' + createHash('sha256').update(NOTE).digest('hex');
-    const fingerprint = createHash('sha256').update('https://authority.example\nmem_22222222-2222-4222-8222-222222222222').digest('hex');
-    expect([...new URLSearchParams(url.hash.slice(1))]).toEqual([['ref', ref], ['account', fingerprint]]);
-    expect(probes).toEqual(['GET /review', 'GET /review', 'GET /review']);
-    expect(calls()).toHaveLength(0);
+    const account = createHash('sha256').update('https://authority.example\nmem_22222222-2222-4222-8222-222222222222').digest('hex');
+    expect(bodies).toEqual([{ action: 'open', ref, account }]);
+    await native.getByRole('button', { name: 'Edit change' }).click();
+    await native.getByLabel('Counted').fill('3');
+    await native.getByRole('button', { name: 'Preview changes' }).click();
+    await expect(native).toContainText('Usable · 0 → 3');
     await page.screenshot({ path: info.outputPath('02-connected-folder.png') });
-
+    await native.getByRole('button', { name: 'Approve & save' }).click();
+    await expect(native).toContainText('Saved and verified on disk');
+    expect(bodies[2]).toEqual({ action: 'approve', id: updated, ref, account });
+    expect(calls()).toHaveLength(0);
+    await native.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'Update document' }).click();
     await upload.click();
     await expect(review.getByRole('combobox', { name: 'Private Markdown file' })).toBeVisible();
     expect(calls().map(call => call?.op)).toEqual(['open']);
@@ -177,10 +177,12 @@ test('connected folder review opens the original in the browser and keeps upload
     const receiptCalls = calls();
     await page.getByRole('button', { name: 'Update document' }).click();
     await connected.click();
-    await expect(review.getByRole('status')).toContainText('opened in your browser');
-    expect(probes).toHaveLength(4);
+    await expect(native).toContainText('Saved and verified on disk');
+    expect(bodies.filter(b => b.action === 'approve')).toHaveLength(1);
+    expect(await opened()).toEqual([]);
+    await native.getByRole('button', { name: 'Done' }).click();
     expect(calls()).toEqual(receiptCalls);
-    await review.getByRole('button', { name: 'Reopen document review' }).click();
+    await page.getByRole('button', { name: 'Reopen document review' }).click();
     await review.getByRole('button', { name: 'Undo' }).click();
     await review.getByRole('button', { name: 'Restore previous version' }).click();
     await expect(review.getByRole('heading')).toHaveText('Restored version 3');
@@ -554,4 +556,67 @@ test('keeps document review off by default', async () => {
   await expect(page.getByText(PROJECT_NOTICE)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Update document' })).toHaveCount(0);
   expect(run.calls().filter(call => call.path === REVIEW_PATH)).toHaveLength(0);
+});
+
+test('Field jobs use the private note boundary and return verified results to the signed-in account', async () => {
+  const revision = '79fee546-e2de-4eca-9502-9b2968d76eb0';
+  const actions: string[] = [];
+  const server = createServer(async (req, res) => {
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'ADMS-Native-Review': '1', 'ADMS-Review': '1' });
+      res.end();
+      return;
+    }
+    let data = '';
+    for await (const chunk of req) data += String(chunk);
+    const command = JSON.parse(data);
+    actions.push(command.action);
+    res.end(JSON.stringify(command.action === 'approve' && command.id === revision
+      ? { kind: 'saved', title: 'Delivery', detail: 'Verified', lines: ['Usable · 3'] }
+      : { kind: 'draft', title: 'Delivery', detail: 'Check count', lines: ['Usable · 0 → 3'], id: revision }));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('No fixture port');
+    const context_id = 'ctx_' + createHash('sha256').update(NOTE).digest('hex');
+    const job = (request_id: string, command: object) => JSON.stringify({ request_id, context_id, command });
+    const first = 'c9f36fa2-cc87-4036-9e3a-ad29af802c0a';
+    const second = 'b434e82a-2955-4317-90e5-5ceb78d18ebd';
+    run = await launch('document-review', { 'phone-note': NOTE, 'field-inbox.json': job(first, { action: 'open' }) },
+      { ECHO_DOCUMENT_REVIEWS: '1', ECHO_FIELD_REVIEWS: '1', DRIFT_PORT: String(address.port) });
+    const replies = () => run.calls().filter(c => c.path === '/v1/person/native-reviews' && c.body?.op === 'complete').map(c => c.body);
+    await expect.poll(replies, { timeout: 13000 }).toMatchObject([{ request_id: first, view: { kind: 'draft', id: revision } }]);
+    expect(actions).toEqual(['open']);
+    writeFileSync(join(run.home, 'field-inbox.json'), job(second, { action: 'approve', id: revision }));
+    await expect.poll(() => replies()[1], { timeout: 13000 }).toMatchObject({ request_id: second, view: { kind: 'saved' } });
+    expect(actions).toEqual(['open', 'approve']);
+  } finally {
+    server.close();
+  }
+});
+
+test('a fresh single-purpose Ask opens the native proposal with no intermediate tap', async () => {
+  const calls: string[] = [];
+  const server = createServer((request, response) => {
+    calls.push(request.method + ' ' + request.url);
+    response.writeHead(200, { 'ADMS-Native-Review': '1', 'ADMS-Review': '1' });
+    response.end(JSON.stringify({ kind: 'draft', title: 'Inventory', detail: 'Record 92 rollers',
+      id: '79fee546-e2de-4eca-9502-9b2968d76eb0', lines: ['Count · 0 → 92'] }));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('No fixture port');
+    run = await launch('only-me', {}, { ECHO_DOCUMENT_REVIEWS: '1', DRIFT_PORT: String(address.port) });
+    const { page } = run;
+    await expect(page.getByTestId('sidebar-project')).toHaveCount(2);
+    await page.getByTestId('ask-field').fill('Record 92 rollers in Inventory.csv');
+    await page.getByTestId('ask-field').press('Enter');
+    const review = page.getByTestId('connected-review');
+    await expect(review).toContainText('Count · 0 → 92');
+    await expect(review.getByRole('button', { name: 'Approve & save' })).toBeVisible();
+    expect(calls).toEqual(['GET /review', 'POST /echo/review']);
+    expect(run.calls().filter(c => c.path === '/v3/person/updates')).toHaveLength(1);
+  } finally { server.close(); }
 });

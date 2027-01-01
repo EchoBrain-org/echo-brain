@@ -1,5 +1,5 @@
 import { personReviewCommandV1, validatePersonReviewRequestV1, type PersonReviewRequestV1 } from '@echo-brain/organization-api';
-import { MAX_ORGANIZATION_API_BODY_BYTES, validateDocumentReviewRequestV1, validatePersonDocumentAssociateV1, validatePersonDocumentDissociateV1 } from '@echo-brain/organization-api';
+import { MAX_ORGANIZATION_API_BODY_BYTES, NATIVE_REVIEW_MAX_BYTES, nativeExchange, validateDocumentReviewRequestV1, validatePersonDocumentAssociateV1, validatePersonDocumentDissociateV1 } from '@echo-brain/organization-api';
 import { DocumentFileError } from './document-file.js';
 import { validatePersonDocumentSearchV2, parseCanonicalAssociationProjectIdsJsonV1, validatePersonUploadAudienceV3 } from '@echo-brain/organization-api';
 import { readUpdateFile } from './update-file.js';
@@ -154,6 +154,7 @@ const RULES: Readonly<
   "ask-check": { accepts: ["request"], requires: ["request"] },
   records: { accepts: ["limit", "query", "record-sha256", "brief"] },
   "tools": {},
+  "native-review": {},
   "integrations": {},
   "employee-invite": {
     accepts: ["name", "email", "out"],
@@ -202,6 +203,7 @@ Commands:
   updates     Save and search original notes with your chosen visibility.
   documents   Upload, search, and download exact document originals.
   document-review  Open, draft, correct, approve or undo a private Markdown update.
+  native-review  Exchange a private connected review with Field.
   employee    List, invite, reissue, or revoke an employee.
   tools       List tools, or set up, connect and disconnect one.
   integrations  List integrations enabled for the organization.
@@ -225,6 +227,9 @@ Client provenance does not identify the Authority build serving requests. Status
 
 Renews the local session's access with the Authority and prints the account with its new access_expires_at and hard_reauthentication_at. The desktop runs it; other commands refresh on their own when access expires. A refresh past hard_reauthentication_at, or one that fails after leaving this machine, ends the session: sign in again with person login.
 `,
+  'native-review': `usage: echo-brain person native-review < request.json
+
+Exchange an account-scoped document review with Echo Field.`,
   integrations: `usage: echo-brain person integrations
 
 List the organization's enabled integrations. Use person tools to check your own connections.`,
@@ -1185,6 +1190,21 @@ export async function runPersonClientCli(
       return 0;
     }
     switch (action) {
+      case 'native-review': {
+        let request: ReturnType<typeof nativeExchange>;
+        try {
+          const input = await (dependencies.read_input?.() ?? readDocumentReviewInput());
+          if (Buffer.byteLength(input, 'utf8') > NATIVE_REVIEW_MAX_BYTES) throw new Error();
+          request = nativeExchange(JSON.parse(input));
+        } catch {
+          print(stderr, { ok: false, action, code: 'invalid_request', error: 'Supply a valid review exchange on standard input.' });
+          return 2;
+        }
+        const result = await client.nativeReview(request);
+        assertPinned(client, pin);
+        print(stdout, { ok: true, result });
+        return 0;
+      }
       case 'document-review': {
         let request: ReturnType<typeof validateDocumentReviewRequestV1>;
         try {

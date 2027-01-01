@@ -80,6 +80,7 @@ separately.
 | [ADR-0060](ADR-0060-private-document-reviews.md) | Review a private document change from a note | proposed |
 | [ADR-0061](ADR-0061-fresh-state-for-authority-v20.md) | Authority V20 accepts only fresh state and drops storage no code reads | proposed |
 | [ADR-0062](ADR-0062-sign-in-again-after-a-year.md) | A person signs in again after a year, not a week | proposed |
+| [ADR-0063](ADR-0063-stable-adms-endpoint.md) | ECHO Desktop uses one local ADMS endpoint across upgrades | accepted |
 
 The numbers ADR-0003, ADR-0004, ADR-0005, ADR-0028 and ADR-0029 stay reserved.
 None of the five is in force. Their text is in git at `39db068`.

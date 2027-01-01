@@ -69,6 +69,7 @@
     "test:ask-blocks-eval": "npm run build:workspaces && node --test tools/evals/ask-blocks/test/*.test.mjs",
     "eval:research-loop": "node tools/evals/research-loop/cli.mjs",
     "test:research-loop-eval": "node --test tools/evals/research-loop/test/*.test.mjs",
+    "verify:documents": "python3 -B tools/verify-documents/run.py",
     "capacity:checkpoint": "npm run build:workspaces && node tools/evals/authority-core/core-checkpoint.mjs",
     "check": "umask 022 && npm run check:architecture-boundaries && npm run check:docs && npm run lint && npm run build && tsc --noEmit -p tsconfig.json && vitest run --config vitest.config.ts",
     "check:focus": "npm run build:workspaces && eslint . --max-warnings 0 --cache --cache-strategy content --cache-location node_modules/.cache/echo-focus.eslintcache && tsc --noEmit -p tsconfig.json --incremental --tsBuildInfoFile node_modules/.cache/echo-focus.tsbuildinfo && vitest run --config vitest.config.ts",

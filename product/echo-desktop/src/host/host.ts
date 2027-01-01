@@ -1,5 +1,5 @@
-import { validateDocumentReviewRequestV1, validateDocumentReviewResultV1 } from '@echo-brain/organization-api';
 import {
+  nativeExchange, nativeReply, validateDocumentReviewRequestV1, validateDocumentReviewResultV1,
   PERSON_UPDATE_REQUEST_MAX_BYTES_V1, validatePersonChangesV1, validatePersonDocumentIdV1, validatePersonItemRefV1, validatePersonMeetingRequestV2,
   validatePersonMeetingResultV2, validatePersonRunsRequestV1, validatePersonRunsResultV1, validatePersonUpdateRequestId, validatePersonUploadContextId, validateProjectIdV1,
   validatePersonReviewRequestV1, validatePersonIntegrationsV1, validatePersonToolChoicesRequestV1, validatePersonToolProjectSetV1,
@@ -400,6 +400,16 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       if (argument === null || ref.kind === 'meeting' || !cursorOk(cursor)) return code('invalid_request');
       const asked = { kind: ref.kind, id: ref.id };
       return forAccount(method, expect, ['open', argument, ...(cursor ? [option('cursor', cursor)] : [])], stdout => openView(lastJson(stdout), asked));
+    }
+    case 'native.exchange': {
+      const { expect, request } = params as Params<'native.exchange'>;
+      const exchange = nativeExchange(request);
+      if (exchange.op !== 'poll' && exchange.op !== 'complete') return code('invalid_request');
+      return forAccount(method, expect, ['native-review'], stdout => {
+        const reply = nativeReply(unwrap(lastJson(stdout)));
+        if (reply.membership_id !== expect.membership_id) throw new ViewError();
+        return reply;
+      }, undefined, undefined, false, undefined, JSON.stringify(exchange));
     }
     case 'documents.review': {
       const { expect, request: raw } = params as Params<'documents.review'>;

@@ -45,6 +45,8 @@ def make_person(name):
 
 
 class Handler(BaseHTTPRequestHandler):
+    context_id = "ctx_" + "a" * 64
+
     def log_message(self, *_):
         pass
 
@@ -128,6 +130,32 @@ class Handler(BaseHTTPRequestHandler):
             if mode == "renew":
                 mode = "deliver"
             self.send(200, session)
+        elif self.path == "/v1/person/native-reviews" and self.authorized():
+            data = json.loads(body)
+            session = PEOPLE[person]
+            action = data["command"]["action"]
+            revision = "8803f321-6293-4216-9e29-75e9bc4b16a0"
+            if data["context_id"] != self.context_id:
+                self.send(400)
+                return
+            if action == "approve" and mode == "lose_approval_response":
+                mode = "already_saved"
+                self.drop_connection()
+                return
+            if action == "open" and mode == "already_saved":
+                view = {"kind": "saved", "title": "Already saved", "detail": "1 receiving line verified on disk.",
+                        "lines": ["Receipt B-02"]}
+            elif action == "open":
+                view = {"kind": "draft", "title": "Receiving tracker", "id": revision,
+                        "detail": "Record delivery", "lines": ["Usable · 0 → 3"]}
+            elif action == "approve" and data["command"]["id"] == revision:
+                view = {"kind": "saved", "title": "Receiving tracker", "detail": "Saved and verified on disk",
+                        "lines": ["Usable · 3", "Needed · 7"]}
+            else:
+                self.send(400)
+                return
+            self.send(200, {"status": "done", "view": view, "membership_id": session["membership_id"],
+                            "organization_id": session["organization_id"]})
         elif self.path == "/v3/person/updates" and self.authorized():
             submissions.append(body.decode())
             state_lock.wait_for(lambda: mode != "slow")
@@ -144,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(202, {
                 "schema_version": 3, "kind": "echo-person-update-receipt-v3", "state": "received",
                 "request_id": capture["request_id"] if mode == "deliver" else str(uuid.uuid4()),
-                "context_id": "ctx_" + "a" * 64, "received_at": expiry(),
+                "context_id": self.context_id, "received_at": expiry(),
                 "association_project_ids": capture["association_project_ids"], "audience": capture["audience"],
             })
         else:

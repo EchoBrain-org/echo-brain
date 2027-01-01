@@ -194,6 +194,16 @@ struct Authority {
         return try JSONDecoder().decode(UploadReceipt.self, from: data)
     }
 
+    func exchange(_ exchange: ReviewExchange, using session: PersonSession) async throws -> ReviewResponse {
+        let body = try JSONEncoder().encode(exchange)
+        let data = try await request("/v1/person/native-reviews", status: 200, body: body, bearer: session.access_token)
+        guard data.count <= 65536 else { throw FieldError.invalidReply }
+        let reply = try JSONDecoder().decode(ReviewResponse.self, from: data)
+        guard reply.organization_id == session.organization_id, reply.membership_id == session.membership_id
+        else { throw FieldError.invalidReply }
+        return reply
+    }
+
     func revoke(_ session: PersonSession) async throws {
         _ = try await request("/v2/session/revocations", status: 204, body: Data("{}".utf8),
                               bearer: session.access_token)

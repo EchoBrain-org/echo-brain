@@ -7,6 +7,34 @@ final class CaptureTests: XCTestCase {
     private let other = CaptureAccount(authority: "https://echo.example", organizationID: "o",
                                        principalID: "q", membershipID: "n")
 
+    func testReviewRequiresEvidenceAndRejectsApprovalIDsOnReceipts() throws {
+        let id = UUID().uuidString
+        func validate(_ kind: DocumentPreview.Kind, _ revision: String?, _ lines: [String]) throws {
+            try DocumentPreview(kind: kind, title: "Delivery", detail: "Review", id: revision,
+                                fields: nil, lines: lines, choices: nil).validate()
+        }
+        try validate(.draft, id, ["Usable · 0 → 3"])
+        try validate(.saved, nil, ["Usable · 3"])
+        XCTAssertThrowsError(try validate(.saved, nil, []))
+        XCTAssertThrowsError(try validate(.draft, id, ["   "]))
+        XCTAssertThrowsError(try validate(.saved, id, ["Usable · 3"]))
+        XCTAssertThrowsError(try validate(.draft, nil, ["Usable · 0 → 3"]))
+        XCTAssertThrowsError(try validate(.form, id, []))
+    }
+
+    func testPrivateUpdateIntentSurvivesRelaunch() throws {
+        let location = temporaryOutbox()
+        defer { try? FileManager.default.removeItem(at: location.deletingLastPathComponent()) }
+        var capture = try Capture(text: "Delivery", account: owner, destination: .onlyMe)
+        capture.requestsReview = true
+        var outbox = Outbox()
+        outbox.captures.append(capture)
+        try outbox.write(to: location)
+        let reopened = try Outbox.read(from: location)
+        XCTAssertEqual(reopened.captures(for: owner).first?.requestsReview, true)
+        XCTAssertTrue(reopened.captures(for: other).isEmpty)
+    }
+
     func testSaveReloadAndConfirmOnlyMatchingReceipt() throws {
         let location = temporaryOutbox()
         defer { try? FileManager.default.removeItem(at: location.deletingLastPathComponent()) }

@@ -1,3 +1,4 @@
+import type { NativeCommand, NativeExchange, NativeReply, NativeView } from '@echo-brain/organization-api';
 import type { DocumentReviewRequestV1, DocumentReviewResultV1 } from '@echo-brain/organization-api';
 import type {
   PersonAnswerBlockV2, PersonAnswerCardEntityV2, PersonAnswerChoiceV1, PersonAnswerCitationV8, PersonAnswerEventV2, PersonAnswerEvidenceCitationV8,
@@ -531,6 +532,7 @@ export interface HostMethods {
   'list.page': { params: { expect: Expect; scope: ListScope; cursor?: string }; result: ListPage };
   /** Never a meeting: the reader reads one with `ask.record`. */
   'open.ref': { params: { expect: Expect; ref: ItemRef; cursor?: string }; result: Opened };
+  'native.exchange': { params: { expect: Expect; request: NativeExchange }; result: NativeReply };
   'documents.review': { params: { expect: Expect; request: DocumentReviewRequestV1 }; result: DocumentReviewResultV1 };
   'documents.save': { params: { expect: Expect; document_id: string; save_handle: string }; result: null };
   'projects.read': { params: { expect: Expect; project_id: string }; result: ProjectSummary };
@@ -581,7 +583,7 @@ export interface HostMethods {
 }
 
 export interface MainMethods {
-  'source.reviewFolder': { params: { expect: Expect; context_id: string }; result: null };
+  'source.reviewFolder': { params: { expect: Expect; context_id: string; command?: NativeCommand }; result: NativeView };
   'source.openExternal': { params: { kind: ExternalAnswerSource['kind']; permalink: string }; result: null };
   'dialog.openDocument': { params: Record<string, never>; result: FileHandle | null };
   'dialog.openDocuments': { params: Record<string, never>; result: ChosenFiles };
@@ -616,7 +618,7 @@ export const HOST_TIMEOUT_MS: Readonly<Record<HostMethodName, number>> = {
   'list.page': 45_000, 'open.ref': 45_000, 'notes.submit': 45_000, 'documents.upload': 720_000,
   'ask.run': ASK_RUN_SILENCE_MS, 'ask.cancel': 5_000, 'ask.source': 45_000, 'ask.record': 45_000, 'writes.status': 45_000, 'documents.retry': 720_000, 'documents.abandon': 15_000,
   'account.signOut': 45_000, 'account.tools': 45_000, 'account.integrations': 15_000,
-  'documents.review': 330_000, 'documents.save': 720_000, 'projects.read': 45_000, 'projects.members': 45_000,
+  'native.exchange': 15_000, 'documents.review': 330_000, 'documents.save': 720_000, 'projects.read': 45_000, 'projects.members': 45_000,
   'people.directory': 45_000, 'projects.change': 45_000, 'projects.create': 45_000, 'employees.list': 45_000, 'employees.invite': 45_000,
   'employees.reissue': 45_000, 'employees.revoke': 45_000,
   'projects.toolRead': 45_000, 'projects.toolSet': 90_000, 'projects.toolChoices': 45_000,

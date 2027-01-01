@@ -3,8 +3,10 @@ import SwiftUI
 
 @MainActor
 final class FieldStore: ObservableObject {
-    private enum Work { case login, projects, sending, signOut }
+    private enum Work { case login, projects, sending, signOut, reviewing }
 
+    @Published var updateMode = false
+    @Published var reviewing: Capture?
     @Published var draft = ""
     @Published private(set) var talk = TalkSession()
     @Published private(set) var session: PersonSession?
@@ -58,6 +60,7 @@ final class FieldStore: ObservableObject {
     }
 
     var destination: Destination? {
+        if updateMode { return .onlyMe }
         guard let account else { return nil }
         return outbox.destination(for: account)
     }
@@ -80,6 +83,7 @@ final class FieldStore: ObservableObject {
     }
 
     func choose(_ destination: Destination) {
+        updateMode = false
         guard let account else { return }
         var updated = outbox
         updated.remember(destination, for: account)
@@ -186,7 +190,8 @@ final class FieldStore: ObservableObject {
     private func keep(_ text: String) -> Capture.ID? {
         guard canTalk, let account, let destination else { return nil }
         do {
-            let capture = try Capture(text: text, account: account, destination: destination)
+            var capture = try Capture(text: text, account: account, destination: destination)
+            capture.requestsReview = updateMode
             var updated = outbox
             updated.captures.insert(capture, at: 0)
             try save(updated)
@@ -269,6 +274,8 @@ final class FieldStore: ObservableObject {
         work = .signOut
         talk(.cancelled)
         self.session = nil
+        updateMode = false
+        reviewing = nil
         needsSignIn = false
         draft = ""
         notice = nil
@@ -333,8 +340,38 @@ final class FieldStore: ObservableObject {
                 notice = "Couldn’t store the delivery status. The capture is still pending."
                 break
             }
+            if capture.requestsReview == true, !capture.isPending, reviewing == nil { reviewing = capture }
             if stopAfterSave { break }
         }
+    }
+
+    func review(_ capture: Capture, action: ReviewAction, requestID: String) async throws -> DocumentPreview {
+        guard capture.account == account, capture.destination == .onlyMe,
+              case .confirmed(let receipt) = capture.delivery else { throw FieldError.forbidden }
+        var exchange = ReviewExchange(op: "submit", request_id: requestID,
+                                      context_id: receipt.context_id, command: action)
+        for _ in 0..<150 {
+            try Task.checkCancellation()
+            guard capture.account == account, !needsSignIn else { throw FieldError.unauthorized }
+            if work == nil {
+                let reply = try await reviewExchange(exchange)
+                guard capture.account == account else { throw FieldError.unauthorized }
+                if reply.status == "done", let view = reply.view {
+                    try view.validate()
+                    return view
+                }
+                guard reply.status == "waiting", reply.view == nil else { throw FieldError.unconfirmed }
+                exchange = ReviewExchange(op: "check", request_id: requestID)
+            }
+            try await Task.sleep(for: .seconds(2))
+        }
+        throw FieldError.unconfirmed
+    }
+
+    private func reviewExchange(_ exchange: ReviewExchange) async throws -> ReviewResponse {
+        work = .reviewing
+        defer { work = nil }
+        return try await withSession { try await authority.exchange(exchange, using: $0) }
     }
 
     private func save(_ updated: Outbox) throws {

@@ -1137,6 +1137,22 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       if (mode === 'refresh-hangs') return new Promise<Response>(() => undefined);
       return json({ ...session, access_token: 'B'.repeat(43), refresh_token: 'S'.repeat(43), access_expires_at: '2026-09-22T10:30:00.000Z' });
     }
+    if (method === 'POST' && path === '/v1/person/native-reviews' && mode === 'document-review') {
+      const base = { organization_id: session.organization_id, membership_id: session.membership_id };
+      const relay = join(home, 'field-port');
+      if (existsSync(relay)) {
+        const port = Number(readFileSync(relay, 'utf8'));
+        return globalThis.fetch(`http://127.0.0.1:${port}/desktop`, { method: 'POST', body: JSON.stringify(body) });
+      }
+      const inbox = join(home, 'field-inbox.json');
+      if (body?.op === 'poll' && existsSync(inbox)) {
+        const job = JSON.parse(readFileSync(inbox, 'utf8'));
+        unlinkSync(inbox);
+        return json({ ...base, status: 'work', job });
+      }
+      if (body?.op === 'complete') writeFileSync(join(home, 'field-result.json'), JSON.stringify(body));
+      return json({ ...base, status: 'idle' });
+    }
     if (method === 'GET' && path === '/v1/person/integrations') {
       return json({ schema_version: 1, kind: 'echo-person-integrations', organization_id: session.organization_id, membership_id: session.membership_id,
         enabled: existsSync(join(home, 'disable-adms')) ? [] : ['adms'] });
@@ -1922,6 +1938,9 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       // `ask-follow-ups` (ADR-0053): the answer drafts one follow-up for the task asked about, saved unsent in Ari's own list
       // with no owner yet and a due date, as the Ask writer's sink saves one.
       const review = mode === 'only-me' && request.document_review && question.startsWith('Record 92 rollers in Inventory.csv');
+      if (review && question === 'Record 92 rollers in Inventory.csv') {
+        return placed({ ...answer, scope, outcome: 'answered', citations: [], parts: [], document_update: question });
+      }
       if (mode === 'ask-follow-ups' || review) {
         const [part] = desktop.answer.parts as Record<string, unknown>[];
         drafted += 1;
