@@ -103,7 +103,7 @@ final class CaptureUITests: XCTestCase {
         _ = try await fixture(mode: "drop_upload", person: "A", reset: true)
 
         let app = try launchSignedIn()
-        app.buttons["destination"].tap()
+        openDestinations(app)
         app.buttons["destinationOnlyMe"].tap()
         XCTAssertEqual(app.staticTexts["destinationVisibility"].label, "Only you can see these notes.")
         attachScreenshot("Only me selected")
@@ -328,8 +328,16 @@ final class CaptureUITests: XCTestCase {
         return app
     }
 
+    private func openDestinations(_ app: XCUIApplication) {
+        let destination = app.buttons["destination"]
+        let onlyMe = app.buttons["destinationOnlyMe"]
+        destination.tap()
+        if !onlyMe.waitForExistence(timeout: 5), destination.isHittable { destination.tap() }
+        XCTAssertTrue(onlyMe.waitForExistence(timeout: 10), "The destination list did not open.")
+    }
+
     private func chooseProject(_ app: XCUIApplication) {
-        app.buttons["destination"].tap()
+        openDestinations(app)
         let choice = app.buttons["destinationProject-\(project)"]
         XCTAssertTrue(choice.waitForExistence(timeout: 10))
         choice.tap()
