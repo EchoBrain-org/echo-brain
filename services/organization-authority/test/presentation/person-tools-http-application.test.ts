@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { canonicalSha256 } from '@echo-brain/federation-protocol';
 import type { OrganizationPersonToolV4, OrganizationToolSetupStatusV4 } from '@echo-brain/organization-api';
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
+import { nativeReviews } from '../../src/presentation/native-reviews.js';
 import { createPersonToolsHttpApplicationV4 } from '../../src/presentation/person-tools-http-application.js';
 
 const authorization: PersonAccessAuthorization = {
@@ -75,11 +76,33 @@ it('relays once across sessions for the same person and rejects cross-account, r
   actor = { ...authorization, session_family_id: 'desktop' };
   expect(await call(poll)).toMatchObject({ body: { status: 'work', job } });
   expect(await call(poll)).toMatchObject({ body: { status: 'idle' } });
-  const view = { kind: 'saved', title: 'Delivery', detail: 'Verified' };
+  const view = { kind: 'saved', title: 'Delivery', detail: 'Verified', lines: ['Usable · 3'] };
   const complete = { op: 'complete', worker, request_id, view };
   await expect(call({ ...complete, worker: request_id })).rejects.toMatchObject({ code: 'not_found' });
   await call(complete);
   actor = authorization;
   expect(await call(check)).toMatchObject({ body: { status: 'done', view } });
   expect(await call(submit)).toMatchObject({ body: { status: 'done', view } });
+});
+
+it('expires a claimed approval without retrying a write or accepting the late reply', () => {
+  let time = 0;
+  const exchange = nativeReviews(() => time);
+  const desktop = { ...authorization, session_family_id: 'mac' };
+  const call = (person: PersonAccessAuthorization, input: object) => exchange(person, Buffer.from(JSON.stringify(input)));
+  const request_id = '32687b23-579e-4315-8abc-6715e2fa0d51';
+  const worker = '3d910814-06c8-46ed-8b6a-d3ac61ba3765';
+  const submit = { op: 'submit', request_id, context_id: 'ctx_' + 'a'.repeat(64), command: { action: 'approve', id: worker } };
+  const poll = { op: 'poll', worker };
+  const check = { op: 'check', request_id };
+  expect(call(authorization, submit).status).toBe('waiting');
+  expect(call(desktop, poll).status).toBe('work');
+  expect(call(authorization, submit).status).toBe('waiting');
+  expect(call(desktop, poll).status).toBe('idle');
+  expect(() => call(desktop, check)).toThrow();
+  time += 5 * 60_000;
+  expect(call(authorization, check).status).toBe('expired');
+  expect(call(desktop, poll).status).toBe('idle');
+  const view = { kind: 'saved', title: 'Delivery', detail: 'Verified', lines: ['Usable · 3'] };
+  expect(() => call(desktop, { op: 'complete', worker, request_id, view })).toThrow();
 });

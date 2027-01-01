@@ -32,6 +32,10 @@ waits for up to five minutes. If the Mac disconnects, use **Check review**
 to look up the result. **Sent** confirms the note. Only a verified save
 confirms the file change.
 
+For an end-to-end check, run [document verification](../../tools/verify-documents/README.md).
+It drives Hold to Talk with a scripted transcript, approves on the simulator
+and checks the saved workbook on the Mac.
+
 ## Build and test
 
 Open `EchoField.xcodeproj` in Xcode and select the `EchoField` scheme and an iPhone simulator. Keep simulator code signing enabled for Keychain access.

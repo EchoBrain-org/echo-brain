@@ -1,5 +1,5 @@
 import { personReviewCommandV1, validatePersonReviewRequestV1, type PersonReviewRequestV1 } from '@echo-brain/organization-api';
-import { MAX_ORGANIZATION_API_BODY_BYTES, nativeExchange, validateDocumentReviewRequestV1, validatePersonDocumentAssociateV1, validatePersonDocumentDissociateV1 } from '@echo-brain/organization-api';
+import { MAX_ORGANIZATION_API_BODY_BYTES, NATIVE_REVIEW_MAX_BYTES, nativeExchange, validateDocumentReviewRequestV1, validatePersonDocumentAssociateV1, validatePersonDocumentDissociateV1 } from '@echo-brain/organization-api';
 import { DocumentFileError } from './document-file.js';
 import { validatePersonDocumentSearchV2, parseCanonicalAssociationProjectIdsJsonV1, validatePersonUploadAudienceV3 } from '@echo-brain/organization-api';
 import { readUpdateFile } from './update-file.js';
@@ -1194,7 +1194,7 @@ export async function runPersonClientCli(
         let request: ReturnType<typeof nativeExchange>;
         try {
           const input = await (dependencies.read_input?.() ?? readDocumentReviewInput());
-          if (Buffer.byteLength(input, 'utf8') > 60000) throw new Error();
+          if (Buffer.byteLength(input, 'utf8') > NATIVE_REVIEW_MAX_BYTES) throw new Error();
           request = nativeExchange(JSON.parse(input));
         } catch {
           print(stderr, { ok: false, action, code: 'invalid_request', error: 'Supply a valid review exchange on standard input.' });

@@ -1,7 +1,6 @@
-import { PERSON_OPEN_TEXT_PAGE_MAX_BYTES_V1 } from '@echo-brain/organization-api';
 import { createHash } from 'node:crypto';
-import { nativeCommand, nativeView, type NativeView } from '@echo-brain/organization-api';
 import { get, request } from 'node:http';
+import { PERSON_OPEN_TEXT_PAGE_MAX_BYTES_V1, nativeCommand, nativeView, type NativeView } from '@echo-brain/organization-api';
 import { MAX_REQUEST_BYTES, sameExpect, type AppStatus, type Expect, type MainMethods, type Opened, type Result } from '../shared/protocol.js';
 
 // A UTF-8 scalar can leave up to three bytes unused in a full page.

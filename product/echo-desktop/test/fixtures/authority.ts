@@ -1139,6 +1139,11 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
     }
     if (method === 'POST' && path === '/v1/person/native-reviews' && mode === 'document-review') {
       const base = { organization_id: session.organization_id, membership_id: session.membership_id };
+      const relay = join(home, 'field-port');
+      if (existsSync(relay)) {
+        const port = Number(readFileSync(relay, 'utf8'));
+        return globalThis.fetch(`http://127.0.0.1:${port}/desktop`, { method: 'POST', body: JSON.stringify(body) });
+      }
       const inbox = join(home, 'field-inbox.json');
       if (body?.op === 'poll' && existsSync(inbox)) {
         const job = JSON.parse(readFileSync(inbox, 'utf8'));

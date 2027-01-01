@@ -101,17 +101,38 @@ final class CaptureUITests: XCTestCase {
     func testUpdateModeReviewsAndApprovesOnPhone() async throws {
         continueAfterFailure = false
         _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let app = try launchSignedIn(spokenText: "Slip B-02, CP01 R-210, listed 4, counted 3, 0 damaged")
+        app.buttons["Update"].tap()
+        app.buttons["talk"].press(forDuration: 2.5)
+        let approve = app.buttons["approveDocument"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 20))
+        XCTAssertTrue(approve.isHittable)
+        XCTAssertTrue(app.staticTexts["Usable · 0 → 3"].exists)
+        attachScreenshot("Proposed delivery")
+        approve.tap()
+        XCTAssertTrue(app.staticTexts["Saved and verified on disk"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Usable · 3"].exists)
+        XCTAssertTrue(app.staticTexts["Needed · 7"].exists)
+        XCTAssertFalse(approve.exists)
+        attachScreenshot("Verified delivery")
+    }
+
+    func testUnconfirmedApprovalChecksTheReceiptInsteadOfSendingAgain() async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
         let app = try launchSignedIn()
         app.buttons["Update"].tap()
         send("Slip B-02, CP01 R-210, listed 4, counted 3, 0 damaged", in: app)
         let approve = app.buttons["approveDocument"]
         XCTAssertTrue(approve.waitForExistence(timeout: 20))
-        if !approve.isHittable { app.swipeUp() }
-        XCTAssertTrue(app.staticTexts["Usable · 0 → 3"].exists)
-        attachScreenshot("Proposed delivery")
+        _ = try await fixture(mode: "lose_approval_response", person: "A")
         approve.tap()
-        XCTAssertTrue(app.staticTexts["Saved and verified on disk"].waitForExistence(timeout: 10))
-        attachScreenshot("Verified delivery")
+        let check = app.buttons["Check review"]
+        XCTAssertTrue(check.waitForExistence(timeout: 15))
+        XCTAssertFalse(approve.exists)
+        check.tap()
+        XCTAssertTrue(app.staticTexts["Receipt B-02"].waitForExistence(timeout: 10))
+        XCTAssertFalse(approve.exists)
     }
 
     func testPrivateCaptureOffersReviewOnlyAfterDelivery() async throws {

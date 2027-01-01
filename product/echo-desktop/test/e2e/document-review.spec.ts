@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { captureOpenExternal } from './native.js';
 import { emit, launch, type Launched } from './launch.js';
 
 let run: Launched;
@@ -117,7 +118,7 @@ test('connected review stays native, corrects the draft, verifies the save and k
     const body = JSON.parse(data);
     bodies.push(body);
     if (body.action === 'approve' && body.id === updated) saved = true;
-    response.end(JSON.stringify(saved ? { kind: 'saved', title: 'Delivery', detail: 'Saved and verified on disk' }
+    response.end(JSON.stringify(saved ? { kind: 'saved', title: 'Delivery', detail: 'Saved and verified on disk', lines: ['Usable · 3'] }
       : { kind: 'draft', title: 'Inventory', id: body.action === 'correct' ? updated : revision,
         detail: 'Record delivery', fields: [{ key: 'counted', label: 'Counted', value: body.values?.counted ?? '2' }],
         lines: ['Usable · 0 → ' + (body.values?.counted ?? '2')] }));
@@ -130,7 +131,7 @@ test('connected review stays native, corrects the draft, verifies the save and k
     run = await launch('document-review', { 'phone-note': NOTE }, { ECHO_DOCUMENT_REVIEWS: '1', DRIFT_PORT: port });
     const { page, app } = run;
     const review = page.getByTestId('document-review');
-    const opened = () => app.evaluate(() => (globalThis as { echoTestFolderReview?: string }).echoTestFolderReview ?? null);
+    const opened = await captureOpenExternal(app);
     const calls = () => run.calls().filter(call => call.path === REVIEW_PATH).map(call => call.body);
     await openNote(page);
     await page.getByRole('button', { name: 'Update document' }).click();
@@ -147,7 +148,7 @@ test('connected review stays native, corrects the draft, verifies the save and k
     await connected.click();
     const native = page.getByTestId('connected-review');
     await expect(native).toContainText('Usable · 0 → 2');
-    expect(await opened()).toBeNull();
+    expect(await opened()).toEqual([]);
     expect(probes).toEqual(['GET /review', 'POST /echo/review']);
     const ref = 'note:ctx_' + createHash('sha256').update(NOTE).digest('hex');
     const account = createHash('sha256').update('https://authority.example\nmem_22222222-2222-4222-8222-222222222222').digest('hex');
@@ -178,6 +179,7 @@ test('connected review stays native, corrects the draft, verifies the save and k
     await connected.click();
     await expect(native).toContainText('Saved and verified on disk');
     expect(bodies.filter(b => b.action === 'approve')).toHaveLength(1);
+    expect(await opened()).toEqual([]);
     await native.getByRole('button', { name: 'Done' }).click();
     expect(calls()).toEqual(receiptCalls);
     await page.getByRole('button', { name: 'Reopen document review' }).click();
@@ -570,7 +572,7 @@ test('Field jobs use the private note boundary and return verified results to th
     const command = JSON.parse(data);
     actions.push(command.action);
     res.end(JSON.stringify(command.action === 'approve' && command.id === revision
-      ? { kind: 'saved', title: 'Delivery', detail: 'Verified' }
+      ? { kind: 'saved', title: 'Delivery', detail: 'Verified', lines: ['Usable · 3'] }
       : { kind: 'draft', title: 'Delivery', detail: 'Check count', lines: ['Usable · 0 → 3'], id: revision }));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));

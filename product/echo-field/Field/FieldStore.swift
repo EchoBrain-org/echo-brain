@@ -354,23 +354,24 @@ final class FieldStore: ObservableObject {
             try Task.checkCancellation()
             guard capture.account == account, !needsSignIn else { throw FieldError.unauthorized }
             if work == nil {
-                work = .reviewing
-                let reply: ReviewResponse
-                do {
-                    defer { work = nil }
-                    reply = try await withSession { try await authority.exchange(exchange, using: $0) }
-                }
+                let reply = try await reviewExchange(exchange)
                 guard capture.account == account else { throw FieldError.unauthorized }
                 if reply.status == "done", let view = reply.view {
                     try view.validate()
                     return view
                 }
-                guard reply.status == "waiting" else { throw FieldError.unconfirmed }
+                guard reply.status == "waiting", reply.view == nil else { throw FieldError.unconfirmed }
                 exchange = ReviewExchange(op: "check", request_id: requestID)
             }
             try await Task.sleep(for: .seconds(2))
         }
         throw FieldError.unconfirmed
+    }
+
+    private func reviewExchange(_ exchange: ReviewExchange) async throws -> ReviewResponse {
+        work = .reviewing
+        defer { work = nil }
+        return try await withSession { try await authority.exchange(exchange, using: $0) }
     }
 
     private func save(_ updated: Outbox) throws {

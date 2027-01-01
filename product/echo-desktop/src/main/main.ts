@@ -441,7 +441,7 @@ async function broker(event: IpcMainInvokeEvent, request: unknown): Promise<Resu
   // Plain JSON data only, by its UTF-8 bytes: JSON.stringify writes a Map or a buffer as `{}`.
   if (typeof value !== 'object' || value === null || plainJsonBytes(value, paramsLimit(method)) === null) return refused();
   if (mainMethods.has(method)) return mainMethod(method as keyof MainMethods, value as never);
-  if (!hostMethods.has(method) || method === 'capture.submit' || method === 'native.exchange') return refused(); // Only the recorder supplies its private file.
+  if (!hostMethods.has(method) || method === 'capture.submit' || method === 'native.exchange') return refused();
   if (method === 'documents.review' && !documentReviews) return refused('unavailable');
   if (method === 'documents.upload') {
     const { file_handle: fileHandle, ...rest } = value as { file_handle?: unknown };
@@ -755,13 +755,12 @@ function localReview(params: MainMethods['source.reviewFolder']['params']) {
   });
 }
 
-// An opted-in Mac makes only outbound connections. The renderer cannot claim
-// Field jobs or publish results. A lost approval response is never resubmitted.
+// Only main may claim a Field job or publish its result.
 const worker = randomUUID();
 let checkingField = false;
 async function checkField() {
   const account = accountStatus?.account;
-  if (!account || checkingField || signingIn || !documentReviews) return;
+  if (!account || checkingField || signingIn) return;
   const expect = { authority: account.authority, membership_id: account.membership_id };
   checkingField = true;
   try {

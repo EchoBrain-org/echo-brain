@@ -17,6 +17,8 @@ For connected-folder reviews, read [ADR-0063](docs/decisions/ADR-0063-stable-adm
 and the [Desktop setup](product/echo-desktop/README.md#connect-echo-desktop-to-adms).
 Use `127.0.0.1:8847` across upgrades. Keep alternate ports for isolated tests.
 ECHO checks the handoff. ADMS owns its service, workspaces and file approvals.
+Use [document verification](tools/verify-documents/README.md) to exercise
+Desktop, verified saves and Field with temporary workbooks on a Mac.
 
 # Post-merge local sync (all coding agents)
 

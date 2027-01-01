@@ -40,11 +40,21 @@ struct DocumentPreview: Decodable {
 
     func validate() throws {
         let keys = (fields ?? []).map(\.key)
-        guard Set(keys).count == keys.count, !title.isEmpty,
-              kind != .draft || lines?.isEmpty == false,
-              kind != .choose || choices?.isEmpty == false,
-              kind == .saved || kind == .message || UUID(uuidString: id ?? "") != nil
-        else { throw FieldError.invalidReply }
+        let hasEvidence = lines?.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } == true
+        let hasID = UUID(uuidString: id ?? "") != nil
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              Set(keys).count == keys.count else { throw FieldError.invalidReply }
+        switch kind {
+        case .choose:
+            guard hasID, choices?.isEmpty == false, fields == nil else { throw FieldError.invalidReply }
+        case .form:
+            guard hasID, choices == nil, !keys.isEmpty else { throw FieldError.invalidReply }
+        case .draft:
+            guard hasID, choices == nil, hasEvidence else { throw FieldError.invalidReply }
+        case .saved, .message:
+            guard id == nil, choices == nil, fields == nil, kind == .message || hasEvidence
+            else { throw FieldError.invalidReply }
+        }
     }
 }
 
@@ -119,31 +129,7 @@ struct DocumentReviewSheet: View {
             .disabled(waiting)
             .safeAreaInset(edge: .bottom) {
                 if let view, let id = view.id, !waiting, view.kind == .draft || view.kind == .form {
-                    VStack(spacing: 8) {
-                        if let values {
-                            Button("Preview changes") { send(ReviewAction(action: "correct", id: id, values: values)) }
-                                .buttonStyle(.borderedProminent)
-                                .tint(.ink)
-                                .foregroundStyle(.ground)
-                        } else {
-                            Text("Approval updates the original on your Mac.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                            HStack {
-                                if view.fields?.isEmpty == false {
-                                    Button("Edit change") { edit(view) }.buttonStyle(.bordered)
-                                }
-                                Button("Approve & save") { send(ReviewAction(action: "approve", id: id)) }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(.ink)
-                                    .foregroundStyle(.ground)
-                                    .accessibilityIdentifier("approveDocument")
-                            }
-                        }
-                    }
-                    .controlSize(.large)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(.regularMaterial)
+                    actions(view, id: id)
                 }
             }
             .navigationTitle("Document update")
@@ -164,6 +150,33 @@ struct DocumentReviewSheet: View {
             }
             waiting = false
         }
+    }
+
+    private func actions(_ preview: DocumentPreview, id: String) -> some View {
+        VStack(spacing: 8) {
+            if let values {
+                Button("Preview changes") { send(ReviewAction(action: "correct", id: id, values: values)) }
+                    .buttonStyle(.borderedProminent)
+                    .foregroundStyle(.ground)
+            } else if preview.kind == .draft {
+                Text("Approval updates the original on your Mac.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                HStack {
+                    if preview.fields?.isEmpty == false {
+                        Button("Edit change") { edit(preview) }.buttonStyle(.bordered)
+                    }
+                    Button("Approve & save") { send(ReviewAction(action: "approve", id: id)) }
+                        .buttonStyle(.borderedProminent)
+                        .foregroundStyle(.ground)
+                        .accessibilityIdentifier("approveDocument")
+                }
+            }
+        }
+        .tint(.ink)
+        .controlSize(.large)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(.regularMaterial)
     }
 
     private func edit(_ preview: DocumentPreview) {

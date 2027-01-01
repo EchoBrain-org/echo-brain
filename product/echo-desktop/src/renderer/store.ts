@@ -1,4 +1,4 @@
-import type { DocumentReviewRequestV1 } from '@echo-brain/organization-api';
+import type { DocumentReviewRequestV1, NativeCommand } from '@echo-brain/organization-api';
 import type {
   PersonImpactStageV1, PersonMeetingOperationV2, PersonMeetingResultsV2, PersonMeetingReviewV2, PersonReviewOperationV1, PersonReviewResultsV1, PersonOpenItemStateV1, PersonRunV1, PersonRunsRequestV1,
 } from '@echo-brain/organization-api';
@@ -4700,7 +4700,7 @@ export function takeFreshReview(turn: TimelineTurn) {
   return true;
 }
 
-export async function connectedReview(account: Expect, context_id: string, command: import('@echo-brain/organization-api').NativeCommand) {
+export async function connectedReview(account: Expect, context_id: string, command: NativeCommand) {
   if (!sameAccount(account) || state.concealed || !state.status?.adms) return null;
   const result = await rpc('source.reviewFolder', { expect: { authority: account.authority, membership_id: account.membership_id }, context_id, command }).catch(() => null);
   if (!sameAccount(account) || state.concealed) return null;

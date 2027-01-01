@@ -214,6 +214,9 @@ to `ECHO_DOCUMENT_REVIEWS=1`. Run matching Person client, Authority and
 Authority for this account's explicit requests. Keep the Mac online.
 ADMS remains on loopback. Never forward port 8847 to the phone.
 
+Run the [document verification](../../tools/verify-documents/README.md) to
+check both clients against temporary ADMS workbooks without touching your files.
+
 ## Transcribe a meeting on Mac
 
 On an Apple silicon Mac running macOS 26 or later, a small ECHO sidebar appears at the upper-right of your screen when a supported call app or browser uses the microphone. It names the app. Choose **Start meeting** to transcribe, or dismiss it. For an ad hoc meeting, choose **Start meeting…** in the ECHO menu bar. Let participants know before starting. Allow microphone and Screen & System Audio Recording access when macOS asks. First use may download Apple's speech model for the Mac's current language.
