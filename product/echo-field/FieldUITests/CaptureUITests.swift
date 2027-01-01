@@ -19,7 +19,7 @@ final class CaptureUITests: XCTestCase {
         send("West access gate is open.", in: app)
         let status = app.staticTexts["captureStatus"]
         XCTAssertTrue(status.wait(for: \.label, toEqual: "Saved on this phone", timeout: 10))
-        XCTAssertFalse(app.staticTexts["captureNextStep"].exists)
+        XCTAssertFalse(app.buttons["captureNextStep"].exists)
         XCTAssertTrue(app.buttons["retryPending"].waitForExistence(timeout: 15))
 
         _ = try await fixture(mode: "offline", person: "A")
@@ -86,7 +86,7 @@ final class CaptureUITests: XCTestCase {
         XCTAssertTrue(status.isHittable)
         XCTAssertFalse(app.buttons["retryPending"].exists)
         XCTAssertFalse(app.staticTexts["captureReason"].exists)
-        XCTAssertFalse(app.staticTexts["captureNextStep"].exists)
+        XCTAssertFalse(app.buttons["captureNextStep"].exists)
         attachScreenshot("Delivered after matching receipt")
         let attempts = try await fixture(mode: "deliver", person: "A")
         XCTAssertEqual(attempts.count, rejected.count + 2)
@@ -98,7 +98,23 @@ final class CaptureUITests: XCTestCase {
         XCTAssertNotNil(payload["request_id"] as? String)
     }
 
-    func testPrivateCaptureOffersDesktopNextStepOnlyAfterDelivery() async throws {
+    func testUpdateModeReviewsAndApprovesOnPhone() async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let app = try launchSignedIn()
+        app.buttons["Update"].tap()
+        send("Slip B-02, CP01 R-210, listed 4, counted 3, 0 damaged", in: app)
+        let approve = app.buttons["approveDocument"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 20))
+        if !approve.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["Usable · 0 → 3"].exists)
+        attachScreenshot("Proposed delivery")
+        approve.tap()
+        XCTAssertTrue(app.staticTexts["Saved and verified on disk"].waitForExistence(timeout: 10))
+        attachScreenshot("Verified delivery")
+    }
+
+    func testPrivateCaptureOffersReviewOnlyAfterDelivery() async throws {
         continueAfterFailure = false
         _ = try await fixture(mode: "drop_upload", person: "A", reset: true)
 
@@ -112,16 +128,16 @@ final class CaptureUITests: XCTestCase {
         let status = app.staticTexts["captureStatus"]
         XCTAssertTrue(status.wait(for: \.label, toEqual: "Saved on this phone", timeout: 10))
         XCTAssertTrue(app.staticTexts["captureReason"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["captureNextStep"].exists)
+        XCTAssertFalse(app.buttons["captureNextStep"].exists)
 
         _ = try await fixture(mode: "deliver", person: "A")
         tapWhenEnabled(app.buttons["retryPending"])
         XCTAssertTrue(status.wait(for: \.label, toEqual: "Sent", timeout: 10))
         XCTAssertTrue(status.isHittable)
-        let nextStep = app.staticTexts["captureNextStep"]
+        let nextStep = app.buttons["captureNextStep"]
         XCTAssertTrue(nextStep.waitForExistence(timeout: 10))
         XCTAssertEqual(nextStep.label,
-                       "On ECHO desktop, open this note under Only me and choose Update document for a private edit.")
+                       "Update document")
         XCTAssertFalse(app.buttons["retryPending"].exists)
         XCTAssertTrue(nextStep.isHittable)
         attachScreenshot("Private capture delivered")

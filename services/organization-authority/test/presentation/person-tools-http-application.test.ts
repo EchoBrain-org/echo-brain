@@ -33,7 +33,7 @@ describe('Person tools status authorization', () => {
     const tools = vi.fn(async () => [tool('slack', 'connected')]);
     const api = createPersonToolsHttpApplicationV4({ authenticate: () => authorization, tools, enabled_integrations: ['slack', 'adms'] });
     const integrations = { route_id: 'person-integrations-v1', method: 'GET' as const, path: '/v1/person/integrations' };
-    expect(api.routes).toEqual([{ route_id: 'person-tools-v4', method: 'GET', path: '/v4/person/tools' }, integrations]);
+    expect(api.routes).toEqual([{ route_id: 'native-reviews-v1', method: 'POST', path: '/v1/person/native-reviews' }, { route_id: 'person-tools-v4', method: 'GET', path: '/v4/person/tools' }, integrations]);
     await expect(api.accept({ ...request, ...integrations, headers: {} })).rejects.toMatchObject({ code: 'unauthorized' });
     expect(await api.accept({ ...request, ...integrations })).toEqual({
       status: 200, body: {
@@ -49,4 +49,37 @@ describe('Person tools status authorization', () => {
       status: 200, body: { schema_version: 4, tools: [tool('slack', 'connected')] },
     });
   });
+});
+
+it('relays once across sessions for the same person and rejects cross-account, replay and disabled access', async () => {
+  let actor = authorization;
+  const api = (enabled: boolean) => createPersonToolsHttpApplicationV4({
+    authenticate: () => actor, tools: async () => [], enabled_integrations: enabled ? ['adms'] : [],
+  });
+  const enabled = api(true);
+  const call = (input: object, service = enabled) => service.accept({ ...request, route_id: 'native-reviews-v1',
+    method: 'POST', path: '/v1/person/native-reviews', content_type: 'application/json', raw_body: Buffer.from(JSON.stringify(input)) });
+  const request_id = '32687b23-579e-4315-8abc-6715e2fa0d51';
+  const worker = '3d910814-06c8-46ed-8b6a-d3ac61ba3765';
+  const job = { request_id, context_id: 'ctx_' + 'a'.repeat(64), command: { action: 'open' } };
+  const submit = { op: 'submit', ...job };
+  const poll = { op: 'poll', worker };
+  const check = { op: 'check', request_id };
+  await expect(call(submit, api(false))).rejects.toMatchObject({ code: 'not_found' });
+  await expect(call({ ...submit, command: { action: 'approve' } })).rejects.toMatchObject({ code: 'invalid_request' });
+  expect(await call(submit)).toMatchObject({ body: { status: 'waiting' } });
+  await expect(call({ ...submit, context_id: 'ctx_' + 'b'.repeat(64) })).rejects.toMatchObject({ code: 'conflict' });
+  actor = { ...authorization, principal_id: 'prn_00000000-0000-4000-8000-000000000002' };
+  expect(await call(poll)).toMatchObject({ body: { status: 'idle' } });
+  expect(await call(check)).toMatchObject({ body: { status: 'expired' } });
+  actor = { ...authorization, session_family_id: 'desktop' };
+  expect(await call(poll)).toMatchObject({ body: { status: 'work', job } });
+  expect(await call(poll)).toMatchObject({ body: { status: 'idle' } });
+  const view = { kind: 'saved', title: 'Delivery', detail: 'Verified' };
+  const complete = { op: 'complete', worker, request_id, view };
+  await expect(call({ ...complete, worker: request_id })).rejects.toMatchObject({ code: 'not_found' });
+  await call(complete);
+  actor = authorization;
+  expect(await call(check)).toMatchObject({ body: { status: 'done', view } });
+  expect(await call(submit)).toMatchObject({ body: { status: 'done', view } });
 });

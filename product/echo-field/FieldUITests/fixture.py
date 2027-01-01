@@ -128,6 +128,24 @@ class Handler(BaseHTTPRequestHandler):
             if mode == "renew":
                 mode = "deliver"
             self.send(200, session)
+        elif self.path == "/v1/person/native-reviews" and self.authorized():
+            data = json.loads(body)
+            session = PEOPLE[person]
+            action = data["command"]["action"]
+            revision = "8803f321-6293-4216-9e29-75e9bc4b16a0"
+            if data["context_id"] != "ctx_" + "a" * 64:
+                self.send(400)
+                return
+            if action == "open":
+                view = {"kind": "draft", "title": "Receiving tracker", "id": revision,
+                        "detail": "Record delivery", "lines": ["Usable · 0 → 3"]}
+            elif action == "approve" and data["command"]["id"] == revision:
+                view = {"kind": "saved", "title": "Receiving tracker", "detail": "Saved and verified on disk"}
+            else:
+                self.send(400)
+                return
+            self.send(200, {"status": "done", "view": view, "membership_id": session["membership_id"],
+                            "organization_id": session["organization_id"]})
         elif self.path == "/v3/person/updates" and self.authorized():
             submissions.append(body.decode())
             state_lock.wait_for(lambda: mode != "slow")

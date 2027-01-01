@@ -316,19 +316,7 @@ async function mainMethod<M extends keyof MainMethods>(method: M, params: MainMe
       return { ok: true, value: null };
     }
     case 'source.reviewFolder':
-      return reviewFolder(params as MainMethods['source.reviewFolder']['params'], {
-        enabled: documentReviews, port: process.env.DRIFT_PORT,
-        allowed: async expect => {
-          const result = await callHost('account.integrations', { expect });
-          return result.ok && (result.value as HostMethods['account.integrations']['result']).enabled.includes('adms');
-        },
-        account: () => accountStatus?.signed_in && signingIn === 0 ? accountStatus.account : null,
-        callHost,
-        openExternal: async url => {
-          if (__ECHO_TEST_HOOK__ && test.ECHO_DESKTOP_HIDDEN) (globalThis as TestFolderReview).echoTestFolderReview = url;
-          else await shell.openExternal(url);
-        },
-      });
+      return localReview(params as MainMethods['source.reviewFolder']['params']);
     case 'source.openExternal': {
       const { kind, permalink } = params as MainMethods['source.openExternal']['params'];
       const url = externalSourcePermalink(kind, permalink);
@@ -453,7 +441,7 @@ async function broker(event: IpcMainInvokeEvent, request: unknown): Promise<Resu
   // Plain JSON data only, by its UTF-8 bytes: JSON.stringify writes a Map or a buffer as `{}`.
   if (typeof value !== 'object' || value === null || plainJsonBytes(value, paramsLimit(method)) === null) return refused();
   if (mainMethods.has(method)) return mainMethod(method as keyof MainMethods, value as never);
-  if (!hostMethods.has(method) || method === 'capture.submit') return refused(); // Only the recorder supplies its private file.
+  if (!hostMethods.has(method) || method === 'capture.submit' || method === 'native.exchange') return refused(); // Only the recorder supplies its private file.
   if (method === 'documents.review' && !documentReviews) return refused('unavailable');
   if (method === 'documents.upload') {
     const { file_handle: fileHandle, ...rest } = value as { file_handle?: unknown };
@@ -678,7 +666,7 @@ function trayImage(): Electron.NativeImage {
 interface TestMenus { echoTestAccountMenu?: Electron.Menu; echoTestTrayMenu?: Electron.Menu }
 interface TestClipboard { echoTestClipboard?: string }
 interface TestShown { echoTestShown?: string }
-interface TestFolderReview { echoTestFolderReview?: string }
+
 interface TestUpdates { echoTestUpdateInstalls?: string[] }
 
 /** The window does the work: it confirms what cannot be undone, and asks the host. */
@@ -755,6 +743,43 @@ function setupMeetingCapture(): void {
 }
 let trayShown = '';
 let pendingTranscriptOwner: Expect | null = null;
+function localReview(params: MainMethods['source.reviewFolder']['params']) {
+  return reviewFolder(params, {
+    enabled: documentReviews, port: process.env.DRIFT_PORT,
+    allowed: async expect => {
+      const result = await callHost('account.integrations', { expect });
+      return result.ok && (result.value as HostMethods['account.integrations']['result']).enabled.includes('adms');
+    },
+    account: () => accountStatus?.signed_in && signingIn === 0 ? accountStatus.account : null,
+    callHost,
+  });
+}
+
+// An opted-in Mac makes only outbound connections. The renderer cannot claim
+// Field jobs or publish results. A lost approval response is never resubmitted.
+const worker = randomUUID();
+let checkingField = false;
+async function checkField() {
+  const account = accountStatus?.account;
+  if (!account || checkingField || signingIn || !documentReviews) return;
+  const expect = { authority: account.authority, membership_id: account.membership_id };
+  checkingField = true;
+  try {
+    const polled = await callHost('native.exchange', { expect, request: { op: 'poll', worker } });
+    if (!polled.ok) return;
+    const reply = polled.value as HostMethods['native.exchange']['result'];
+    if (reply.status !== 'work' || !reply.job) return;
+    const { request_id, context_id, command } = reply.job;
+    const result = await localReview({ expect, context_id, command });
+    const view = result.ok ? result.value : { kind: 'message', title: 'Check the review',
+      detail: 'The Mac could not confirm the outcome. Check the saved result before trying again.' };
+    await callHost('native.exchange', { expect, request: { op: 'complete', worker, request_id, view } });
+  } finally { checkingField = false; }
+}
+if (documentReviews && process.env.ECHO_FIELD_REVIEWS === '1') {
+  setInterval(() => { void checkField().catch(() => undefined); }, 3000).unref();
+}
+
 function accountChanged(next: AppStatus): void {
   const prior = accountStatus?.account;
   if (prior && (!next.account || prior.authority !== next.account.authority || prior.membership_id !== next.account.membership_id)) {

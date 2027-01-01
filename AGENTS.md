@@ -11,6 +11,13 @@ On founder-live machines, those instructions also bind every ECHO-using turn to 
 
 <!-- END ECHO -->
 
+# ECHO Desktop and ADMS
+
+For connected-folder reviews, read [ADR-0063](docs/decisions/ADR-0063-stable-adms-endpoint.md)
+and the [Desktop setup](product/echo-desktop/README.md#connect-echo-desktop-to-adms).
+Use `127.0.0.1:8847` across upgrades. Keep alternate ports for isolated tests.
+ECHO checks the handoff. ADMS owns its service, workspaces and file approvals.
+
 # Post-merge local sync (all coding agents)
 
 After every PR merge, sync the primary checkout's `main` before reporting the

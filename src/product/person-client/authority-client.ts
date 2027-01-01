@@ -1,3 +1,4 @@
+import { nativeExchange, nativeReply, NATIVE_REVIEW_PATH_V1, type NativeExchange } from '@echo-brain/organization-api';
 import { Buffer } from "node:buffer";
 import { canonicalJson } from "@echo-brain/federation-protocol";
 import {
@@ -932,6 +933,11 @@ export class PersonAuthorityClient {
           maximum_response_bytes: input.maximum_response_bytes, access_token: accessToken, signal });
       },
     });
+  }
+
+  nativeReview(accessToken: string, body: NativeExchange) {
+    return this.json({ path: NATIVE_REVIEW_PATH_V1, access_token: accessToken, body,
+      validate_request: nativeExchange, validate_response: nativeReply });
   }
 
   integrations(accessToken: string) {

@@ -21,11 +21,17 @@ const page = (next_cursor: string | null = null, change: Partial<ContextContent>
 let server: Server;
 let port: string;
 let requests: IncomingMessage[];
+let posted: string;
 let respond: (res: ServerResponse) => void;
 beforeEach(async () => {
   requests = [];
-  respond = res => { res.writeHead(200, { 'ADMS-Review': '1' }); res.end('local review'); };
-  server = createServer((req, res) => { requests.push(req); respond(res); });
+  posted = '';
+  respond = res => { res.writeHead(200, { 'ADMS-Native-Review': '1', 'ADMS-Review': '1' }); res.end(JSON.stringify({ kind: 'message', title: 'Review', detail: 'Ready' })); };
+  server = createServer(async (req, res) => {
+    requests.push(req);
+    for await (const chunk of req) posted += String(chunk);
+    respond(res);
+  });
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   port = String((server.address() as AddressInfo).port);
 });
@@ -55,18 +61,20 @@ it('checks organization policy even for a direct connected-folder request', asyn
 it('reads every page of the private note, probes only local review, and opens only the ref and account digest', async () => {
   const options = fixture();
   options.callHost.mockResolvedValueOnce(page('cGFnZTI')).mockResolvedValueOnce(page());
-  expect(await reviewFolder(params, options)).toEqual(ok(null));
+  expect(await reviewFolder(params, options)).toEqual(ok({ kind: 'message', title: 'Review', detail: 'Ready' }));
   expect(options.callHost.mock.calls).toEqual([
     ['open.ref', { expect: identity, ref }],
     ['open.ref', { expect: identity, ref, cursor: 'cGFnZTI' }],
     ['app.status', {}],
   ]);
-  expect(requests).toHaveLength(1);
+  expect(requests).toHaveLength(2);
   expect(requests[0]).toMatchObject({ method: 'GET', url: '/review', headers: { host: `127.0.0.1:${port}` } });
   expect(requests[0]!.headers.authorization).toBeUndefined();
   expect(requests[0]!.headers.cookie).toBeUndefined();
   const fingerprint = createHash('sha256').update(`${identity.authority}\n${identity.membership_id}`).digest('hex');
-  expect(options.openExternal.mock.calls).toEqual([[`http://127.0.0.1:${port}/review#ref=note%3A${contextId}&account=${fingerprint}`]]);
+  expect(requests[1]).toMatchObject({ method: 'POST', url: '/echo/review', headers: { origin: `http://127.0.0.1:${port}` } });
+  expect(JSON.parse(posted)).toEqual({ action: 'open', ref: 'note:' + contextId, account: fingerprint });
+  expect(options.openExternal).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -141,9 +149,10 @@ it('bounds page reads even if the host supplies more distinct cursors', async ()
 
 it.each([
   ['missing marker', 200, {}],
-  ['wrong marker', 200, { 'ADMS-Review': '0' }],
-  ['error response', 503, { 'ADMS-Review': '1' }],
-  ['redirect', 302, { 'ADMS-Review': '1', Location: '/elsewhere' }],
+  ['browser-only release', 200, { 'ADMS-Review': '1' }],
+  ['wrong marker', 200, { 'ADMS-Native-Review': '1', 'ADMS-Review': '0' }],
+  ['error response', 503, { 'ADMS-Native-Review': '1', 'ADMS-Review': '1' }],
+  ['redirect', 302, { 'ADMS-Native-Review': '1', 'ADMS-Review': '1', Location: '/elsewhere' }],
 ] as const)('refuses a local %s', async (_name, code, headers) => {
   const options = fixture();
   respond = res => { res.writeHead(code, headers); res.end(); };
@@ -168,18 +177,18 @@ it('checks the current account after opening the note and again after probing', 
   expect(options.openExternal).not.toHaveBeenCalled();
 
   options.account.mockReturnValue(identity);
-  respond = res => { options.account.mockReturnValue(other); res.writeHead(200, { 'ADMS-Review': '1' }); res.end(); };
+  respond = res => { options.account.mockReturnValue(other); res.writeHead(200, { 'ADMS-Native-Review': '1', 'ADMS-Review': '1' }); res.end(); };
   expect(await reviewFolder(params, options)).toMatchObject({ ok: false, failure: { code: 'account_changed' } });
   expect(requests).toHaveLength(1);
   expect(options.openExternal).not.toHaveBeenCalled();
 });
 
-it('also checks the live host status after probing and reports an external-open failure', async () => {
+it('also checks the live host status after probing and rejects a malformed preview', async () => {
   const options = fixture();
   options.callHost.mockResolvedValueOnce(page()).mockResolvedValueOnce(ok({ ...status, signed_in: false, account: null }));
   expect(await reviewFolder(params, options)).toMatchObject({ ok: false, failure: { code: 'account_changed' } });
   expect(options.openExternal).not.toHaveBeenCalled();
-  options.openExternal.mockRejectedValueOnce(new Error('shell refused'));
+  respond = res => { res.writeHead(200, { 'ADMS-Native-Review': '1', 'ADMS-Review': '1' }); res.end('{}'); };
   expect(await reviewFolder(params, options)).toMatchObject({ ok: false, failure: { code: 'unavailable' } });
-  expect(options.openExternal).toHaveBeenCalledTimes(1);
+  expect(options.openExternal).not.toHaveBeenCalled();
 });

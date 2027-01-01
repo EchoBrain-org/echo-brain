@@ -12,7 +12,25 @@ The iPhone turns speech into text on the device, so audio never leaves the phone
 
 The app saves each note on the iPhone first. **Saved on this phone** means delivery is still pending. The note stays with the account that saved it. When notes are waiting, a strip above **Hold to talk** shows how many. Tap **Retry** on the strip once to try every saved note again. If a destination is unavailable, check your project access. If prompted, sign in again with the same account.
 
-A checkmark beside **Sent** means ECHO confirmed delivery to the selected destination. On the next desktop activity check, ECHO marks **Only me** or the project with a dot. If you already have that destination open, the list updates in place. To edit a private document, open the note under **Only me** and choose **Update document**.
+A checkmark beside **Sent** means ECHO confirmed delivery to the selected destination. On the next desktop activity check, ECHO marks **Only me** or the project with a dot. If you already have that destination open, the list updates in place. Choose **Update document** on a sent private note to open its review.
+
+## Review a document or delivery
+
+Choose **Update** before typing or holding to talk. This mode sends the
+request to **Only me** and opens the review after delivery. Switch back to
+**Note** to resume your usual destination. A project capture stays a note.
+
+For example, say “Slip B-02, CP01 R-210, listed four, counted three,
+zero damaged.” Check the proposed part, totals and discrepancy. Supply any
+missing values, then choose **Approve & save**. Folder edits show the model
+before drafting. Only approve after checking the actual changes.
+
+A compatible [Mac running ECHO and ADMS](../echo-desktop/README.md#review-from-echo-field)
+must be connected to the same account. The signed-in Authority carries the
+preview and corrections, which can contain private file excerpts. A request
+waits for up to five minutes. If the Mac disconnects, use **Check review**
+to look up the result. **Sent** confirms the note. Only a verified save
+confirms the file change.
 
 ## Build and test
 

@@ -1,6 +1,7 @@
 import { PERSON_OPEN_TEXT_PAGE_MAX_BYTES_V1 } from '@echo-brain/organization-api';
 import { createHash } from 'node:crypto';
-import { get } from 'node:http';
+import { nativeCommand, nativeView, type NativeView } from '@echo-brain/organization-api';
+import { get, request } from 'node:http';
 import { MAX_REQUEST_BYTES, sameExpect, type AppStatus, type Expect, type MainMethods, type Opened, type Result } from '../shared/protocol.js';
 
 // A UTF-8 scalar can leave up to three bytes unused in a full page.
@@ -12,7 +13,6 @@ interface FolderReviewOptions {
   port: string | undefined;
   account(): Expect | null;
   callHost(method: 'open.ref' | 'app.status', params: unknown): Promise<Result<unknown>>;
-  openExternal(url: string): Promise<void>;
 }
 
 function refused(code: string): Result<never> { return { ok: false, failure: { code, retryable: false } }; }
@@ -21,7 +21,8 @@ function admsAvailable(url: URL): Promise<boolean> {
   return new Promise(resolve => {
     // A private connection to the literal loopback address. No proxy or redirect can supply the marker.
     const request = get(url, { agent: false, signal: AbortSignal.timeout(2000) }, response => {
-      const matches = response.statusCode === 200 && response.headers['adms-review'] === '1';
+      const matches = response.statusCode === 200 && response.headers['adms-review'] === '1'
+        && response.headers['adms-native-review'] === '1';
       response.destroy();
       resolve(matches);
     });
@@ -29,11 +30,14 @@ function admsAvailable(url: URL): Promise<boolean> {
   });
 }
 
-export async function reviewFolder(params: MainMethods['source.reviewFolder']['params'], options: FolderReviewOptions): Promise<Result<null>> {
+export async function reviewFolder(params: MainMethods['source.reviewFolder']['params'], options: FolderReviewOptions): Promise<Result<NativeView>> {
   if (!options.enabled) return refused('unavailable');
   const { expect, context_id } = params;
+  let command;
+  try { command = nativeCommand('command' in params ? params.command : { action: 'open' }); }
+  catch { return refused('invalid_request'); }
   if (!expect || typeof expect.authority !== 'string' || typeof expect.membership_id !== 'string' ||
-      Object.keys(expect).length !== 2 || Object.keys(params).length !== 2 ||
+      Object.keys(expect).length !== 2 || Object.keys(params).length !== ('command' in params ? 3 : 2) ||
       typeof context_id !== 'string' || !/^ctx_[0-9a-f]{64}$/.test(context_id)) return refused('invalid_request');
   const account = options.account();
   if (!account || !sameExpect(account, expect)) return refused('account_changed');
@@ -68,8 +72,36 @@ export async function reviewFolder(params: MainMethods['source.reviewFolder']['p
     const current = status.value as AppStatus;
     if (!current.signed_in || !sameExpect(account, current.account) || !sameExpect(account, options.account())) return refused('account_changed');
     const pin = createHash('sha256').update(account.authority + '\n' + account.membership_id).digest('hex');
-    url.hash = new URLSearchParams({ ref: 'note:' + context_id, account: pin }).toString();
-    await options.openExternal(url.href);
-    return { ok: true, value: null };
+    const value = await exchange(url.origin, { ...command, ref: 'note:' + context_id, account: pin });
+    if (!sameExpect(account, options.account())) return refused('account_changed');
+    return { ok: true, value };
   } catch { return refused('unavailable'); }
+}
+
+// HTTP stays in main. Neither a renderer nor a phone may choose an endpoint, headers or a path.
+function exchange(origin: string, body: object): Promise<NativeView> {
+  return new Promise((resolve, reject) => {
+    const data = Buffer.from(JSON.stringify(body));
+    if (data.length > 65536) { reject(); return; }
+    const post = request(origin + '/echo/review', {
+      method: 'POST', agent: false, signal: AbortSignal.timeout(240000),
+      headers: { Origin: origin, 'Content-Type': 'application/json', 'Content-Length': data.length },
+    }, response => {
+      if (response.statusCode !== 200) { response.destroy(); reject(); return; }
+      const parts: Buffer[] = [];
+      let size = 0;
+      response.on('error', reject);
+      response.on('data', (part: Buffer) => {
+        size += part.length;
+        if (size > 50000) { response.destroy(); reject(); }
+        else parts.push(part);
+      });
+      response.on('end', () => {
+        try { resolve(nativeView(JSON.parse(Buffer.concat(parts).toString('utf8')))); }
+        catch { reject(); }
+      });
+    });
+    post.on('error', reject);
+    post.end(data);
+  });
 }

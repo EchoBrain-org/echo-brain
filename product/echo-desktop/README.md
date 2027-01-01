@@ -23,6 +23,7 @@ These pages hold the rules for each part:
 | Ask | [Ask memory](../../docs/product/2026-11-24-ask-memory-v1.md), [ADR-0047](../../docs/decisions/ADR-0047-ask-timeline.md) for the saved conversation and [ADR-0051](../../docs/decisions/ADR-0051-ask-answer-layout-v2.md) for the answer's blocks |
 | Refresh and notifications | [Desktop refresh and notifications](../../docs/product/2026-10-15-desktop-refresh-and-notifications-v1.md) and [ADR-0036](../../docs/decisions/ADR-0036-person-change-check.md) |
 | A project's Tools | [Project settings](../../docs/features/project-settings-v1.md) |
+| Connected folders | [Connect ECHO Desktop to ADMS](#connect-echo-desktop-to-adms) and [ADR-0063](../../docs/decisions/ADR-0063-stable-adms-endpoint.md) |
 | Not built yet | [Known gaps](../../docs/product/2026-09-24-electron-desktop-known-gaps.md) |
 
 The sections up to **Develop** hold what those pages leave out.
@@ -109,10 +110,11 @@ members. A private note stays eligible even when you file it in a project.
 
 You can also start a connected folder review in **Ask**. For example, type
 “Record 92 rollers in Inventory.csv and ask Pat to order eight more.”
-Ask can show the inventory update and a separate task draft. Check the
-excerpt under **Document update**. **Continue in ADMS** saves that excerpt
-as an **Only me** note and opens the review in your browser. Retrying from
-the same answer reuses the note. You review and approve file edits in ADMS.
+Ask can show the inventory update and a separate task draft. For a mixed
+request, confirm the proposed excerpt with **Preview changes**. A new,
+explicit update command matching the entire typed request can start a preview
+directly. The selected words become an **Only me** note. Retrying the same
+request reuses that note. Opening an old Ask conversation never submits it.
 
 Starting from a note offers two targets. **Connected folder** changes the original file
 on your computer. **ECHO upload** changes a private Markdown file that ECHO
@@ -121,6 +123,61 @@ for drafts, saves and Undo on an upload. Its unfinished drafts and unconfirmed
 saves or restores appear in **Needs you** on Home, so you can resume or verify
 them, including after restarting ECHO.
 
+### Connect ECHO Desktop to ADMS
+
+Keep one local ADMS service on `127.0.0.1:8847` through upgrades and
+rollbacks. [ADR-0063](../../docs/decisions/ADR-0063-stable-adms-endpoint.md)
+explains the boundary. The ADMS operator owns startup, workspace selection,
+data migration and recovery. ECHO uses the same address after each upgrade.
+
+1. Sign in to the same account in Desktop and the installed `echo-brain`
+   CLI. Run `echo-brain person integrations` and check that `enabled`
+   includes `adms`. This shows organizational permission. Local ADMS
+   availability is a separate check. There is no ADMS row in `person tools`.
+2. Fully quit Desktop before changing the startup environment. Closing its
+   window can leave the previous process running. For a standard macOS
+   installation, start ECHO with the following command. Use the same
+   invocation in a personal launcher to keep the opt-in across launches.
+
+   ```sh
+   open --env ECHO_DOCUMENT_REVIEWS=1 --env DRIFT_PORT=8847 "$HOME/Applications/ECHO.app"
+   ```
+
+   This enables the review pilot for that Desktop process, including private
+   upload reviews. For an isolated test, point both apps at the same temporary
+   port and use separate ADMS state. Quit and reopen Desktop normally to
+   return to its default settings.
+3. Check the local service without sending a note. The response must be
+   HTTP 200 with both `ADMS-Review: 1` and `ADMS-Native-Review: 1`. A redirect is a failure.
+
+   ```sh
+   curl --noproxy '*' --max-time 2 -sS -D - -o /dev/null http://127.0.0.1:8847/review
+   ```
+
+   If that fails, have the ADMS operator restore the expected service on
+   this port. If it passes but the folder list is wrong, check which ADMS
+   workspace is active. Leave the ECHO port unchanged.
+4. After an ADMS upgrade, check the running release and capabilities on
+   builds that expose `/health`. This diagnostic is separate from Desktop's
+   required `/review` check.
+
+   ```sh
+   curl --noproxy '*' --max-time 2 -fsS http://127.0.0.1:8847/health
+   ```
+
+   Check that `service` is `adms`, `release` matches the intended build and
+   `capabilities` includes `document-review`. API version 1 can also advertise
+   `excel-receiving` and `echo-receipts`. The health response describes the
+   service. It cannot confirm the signed-in account or a successful save.
+
+When `echo-receipts` is enabled, ADMS can send a completion receipt to
+**Only me** after it verifies an approved change from an ECHO note. The
+receipt includes the source note reference, workspace or tracker ID,
+action, count, verification time and completion ID. It omits file names,
+paths and contents. If delivery is pending, check the receipt in ADMS
+before taking any further action. Do not repeat the file edit to retry
+receipt delivery.
+
 ### Change the original file in a connected folder
 
 Use a local ADMS installation that supports ECHO note review. Connect and
@@ -128,25 +185,34 @@ map the folder in ADMS first. Check your model and data permissions before
 mapping. The pilot's standard mapping sends the folder tree, Markdown
 contents, and CSV samples to Claude, even if drafting uses a local model.
 The default draft model is also hosted. Run ADMS on the same computer as ECHO.
-Set `ADMS_ECHO_CLI` for ADMS to the installed `echo-brain` executable if
-it is missing from your path. Sign in to the same ECHO account in both
-clients. ADMS listens on `127.0.0.1:8847` by default. If you change the
-port, set `DRIFT_PORT` to the same port for both desktop apps.
+Follow the [connection checks](#connect-echo-desktop-to-adms). If ADMS
+cannot find `echo-brain` on its path, its operator can set `ADMS_ECHO_CLI`
+to the installed executable.
 
-1. Choose **Connected folder**. ECHO opens the ADMS review in your browser.
-   If ADMS is unavailable, start it and try again.
-2. Choose the folder. Check the model shown in ADMS before selecting
-   **Prepare draft**. That model receives the note and relevant file
-   contents.
-3. Review the file paths and changes. Choose **Approve and save** to edit
-   the original files in place. If a file changed during review, check
-   the new contents and prepare a fresh draft.
+Use an ADMS build advertising `native-review-v1` with
+`ADMS_ECHO_RECEIPTS=1`. A browser-only build cannot open a native review.
 
-The browser link carries a note reference and an account fingerprint in
-its fragment. ADMS reads the note through the signed-in client. ECHO
-does not upload the connected file or sync it with an earlier upload.
-Keep the review tab open until you verify the save. ADMS offers **Undo
-this save** for a single verified file while the saved contents still match.
+1. Choose **Connected folder** from the note. A receiving request can go
+   directly to its tracker. For a mapped folder, check the destination and
+   model before choosing it. The model receives the note and relevant file
+   contents. The original stays on the Mac.
+2. Check the exact Markdown or CSV changes, or the delivery count, shortage,
+   damaged units and resulting balance. Edit and preview any corrections.
+   A changed preview invalidates the earlier approval control.
+3. **Approve & save** applies the displayed changes. ADMS checks the original
+   again, saves and verifies the disk result. For a multi-file change each
+   file saves separately. Check any partial result before continuing.
+4. If confirmation is lost, choose **Check review**. Reopening a completed
+   request returns its recorded verification time. Later edits may have
+   changed the file. Use a new note for a new request.
+
+### Review from ECHO Field
+
+Enable `ECHO_FIELD_REVIEWS=1` on one designated Desktop process in addition
+to `ECHO_DOCUMENT_REVIEWS=1`. Run matching Person client, Authority and
+[Field](../echo-field/README.md) builds. The Mac polls the signed-in
+Authority for this account's explicit requests. Keep the Mac online.
+ADMS remains on loopback. Never forward port 8847 to the phone.
 
 ## Transcribe a meeting on Mac
 

@@ -1143,3 +1143,16 @@ button.alt-group-head:hover, button.alt-group-head:focus-visible { color: var(--
 .review-actions { flex-wrap: wrap; }
 .review-readback summary { cursor: pointer; color: var(--soft); }
 .review-readback pre { max-height: 360px; margin-bottom: 0; overflow: auto; }
+
+.native-review { min-width: 0; overflow-wrap: anywhere; }
+.native-review dl { margin: 0; }
+.native-review dl > div { display: grid; grid-template-columns: minmax(7em, 40%) 1fr; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.native-review dd { margin: 0; min-width: 0; font-weight: 600; }
+.native-review input, .native-review select { width: 100%; min-width: 0; padding: 5px; border: 1px solid var(--line-strong); border-radius: 5px; color: inherit; background: var(--field); }
+.native-review .review-line { display: block; padding: 3px 8px; white-space: pre-wrap; }
+.native-review .actions { flex-wrap: wrap; }
+.native-review dl.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); gap: 4px 12px; }
+.native-review dl.summary > div { display: flex; flex-direction: column; justify-content: space-between; gap: 3px; }
+.native-review .summary dt { font-size: 12px; color: var(--muted); }
+.native-review .summary dd { font-variant-numeric: tabular-nums; }
+.native-review .review-line code { padding: 0; }

@@ -1,3 +1,4 @@
+import { ConnectedReview, type ConnectedTarget } from './connected-review.js';
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type {
@@ -13,7 +14,7 @@ import { message } from '../messages.js';
 import { ownerAndStatus } from '../needs.js';
 import { announceAfter, announcement, duration, headline, lookedThrough, PROGRESS_AFTER_MS, type AskProgress } from '../progress.js';
 import {
-  startAskDocumentReview, askAgain, askAgainOffered, askBusy, askNewQuestion, askOnScreen, askThread, barSuggestions, cancelAsk, checkingAnswerSources, checksOf, chooseClarified, chooseSource,
+  startAskDocumentReview, takeFreshReview, askAgain, askAgainOffered, askBusy, askNewQuestion, askOnScreen, askThread, barSuggestions, cancelAsk, checkingAnswerSources, checksOf, chooseClarified, chooseSource,
   chooseThread, clarifyThreads, closeDoor, closeSources, copyAnswer, doorRows, entriesInScope, fullTurns,
   fullPageOffered, litAtoms, meetingTitle, newQuestion, openCompose, openDoor, openFullPage, openExternalSource, openThread, pageCovered, paneTarget, pickSuggestion, projectPageName,
   retryAnswerSources, retryAsk, retryPending, retryEvidence, retryRecord, setBarText, sheetUp, showAsk, sourceName, submitBar, suggestionsShown, toggleSourceList, toggleSourceSection, sidebarShown,
@@ -587,9 +588,8 @@ function EarlierMessages({ turn, state }: { turn: TimelineTurn; state: State }) 
 
 function DocumentRequest({ state, turn }: { state: State; turn: TimelineTurn }) {
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ error?: string; opened?: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ error?: string; target?: ConnectedTarget } | null>(null);
   const update = turn.answer.document_update;
-  if (!update) return null;
   const open = async () => {
     if (busy) return;
     setBusy(true);
@@ -597,17 +597,21 @@ function DocumentRequest({ state, turn }: { state: State; turn: TimelineTurn }) 
     try { setNotice(await startAskDocumentReview(turn)); }
     finally { setBusy(false); }
   };
+  useEffect(() => {
+    if (update && takeFreshReview(turn)) void open();
+  }, [turn.id]);
+  if (!update) return null;
+  if (notice?.target && state.status?.adms) return <ConnectedReview key={turn.id} target={notice.target} close={() => setNotice(null)} />;
   return (
     <section class="ask-document" aria-label="Document update" data-testid="ask-document">
       <strong>Document update</strong>
       <div class="selectable">{update.text}</div>
       {state.status?.adms ? <>
-        <span>Continue to save this request in Only me and open ADMS. Review the changes there before saving the file.</span>
+        <span>Preview saves this request in Only me. You approve any change to the original here.</span>
         <button type="button" class="primary-button small" disabled={busy} onClick={() => void open()}>
-          {busy ? 'Opening…' : notice?.opened ? 'Reopen in ADMS' : 'Continue in ADMS'}
+          {busy ? 'Preparing…' : 'Preview changes'}
         </button>
         {notice?.error && <div role="alert">{notice.error}</div>}
-        {notice?.opened && <div role="status">Review opened in your browser.</div>}
       </> : <span>Connected folder review is unavailable.</span>}
     </section>
   );

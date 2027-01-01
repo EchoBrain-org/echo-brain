@@ -4075,6 +4075,12 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
     return;
   }
   if (state.ask?.seq !== mine) return;
+  // Only a fresh, explicit, single-purpose command can bypass excerpt selection.
+  // Replaying a saved conversation never submits a note.
+  if (authored && how.kind === 'typed' && kept.document_update && !kept.follow_ups?.length
+      && kept.document_update.text === typed.trim() && /^(?:please\s+)?(?:update|record|edit|log|change|revise)\s/i.test(typed.trim())) {
+    freshReview = { id: turn.id, seq: mine };
+  }
   set({ ask: { ...state.ask, thread: { id: landed, entered: true }, asking: null, asked: [...state.ask.asked, turn.id], took: shown } });
   startSources(turn.id);
   if (kept.follow_ups) refreshHomeAfterFollowUp();
@@ -4687,18 +4693,19 @@ async function admsEnabled(account: Expect): Promise<boolean> {
   return result.ok && sameAccount(account) && result.value.enabled.includes('adms');
 }
 
-export async function openFolderReview(contextId: string) {
-  const account = reviewNoteAccount(contextId);
-  if (!account) return null;
-  return launchFolderReview(account, contextId);
+let freshReview: { id: string; seq: number } | undefined;
+export function takeFreshReview(turn: TimelineTurn) {
+  if (!freshReview || freshReview.id !== turn.id || freshReview.seq !== state.ask?.seq) return false;
+  freshReview = undefined;
+  return true;
 }
 
-async function launchFolderReview(account: Expect, contextId: string) {
-  const lost: Failure = { code: 'unavailable', retryable: true };
-  const result = await rpc('source.reviewFolder', { expect: account, context_id: contextId }).catch(() => ({ ok: false as const, failure: lost }));
-  if (!sameAccount(account)) return null;
-  if (!result.ok) accountLost(result.failure);
-  return result;
+export async function connectedReview(account: Expect, context_id: string, command: import('@echo-brain/organization-api').NativeCommand) {
+  if (!sameAccount(account) || state.concealed || !state.status?.adms) return null;
+  const result = await rpc('source.reviewFolder', { expect: { authority: account.authority, membership_id: account.membership_id }, context_id, command }).catch(() => null);
+  if (!sameAccount(account) || state.concealed) return null;
+  if (result && !result.ok) accountLost(result.failure);
+  return result?.ok ? result.value : null;
 }
 
 /** Only the authored excerpt is handed off. A retry of this turn submits the identical private note. */
@@ -4720,9 +4727,7 @@ export async function startAskDocumentReview(turn: TimelineTurn) {
     return { error: message(saved.failure) };
   }
   if (!saved.value.context_id || saved.value.request_id !== update.request_id) return { error: 'Could not verify the private note. Try again.' };
-  const opened = await launchFolderReview(account, saved.value.context_id);
-  if (!opened) return null;
-  return opened.ok ? { opened: true } : { error: 'Saved in Only me. Start ADMS on this computer and try again to open the review.' };
+  return { target: { account, contextId: saved.value.context_id } };
 }
 
 export async function reviewNote(request: DocumentReviewRequestV1) {

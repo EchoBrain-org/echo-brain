@@ -22,8 +22,8 @@ test.beforeEach(async () => {
   marker = '1';
   server = createServer((req, res) => {
     probePaths.push(req.url!);
-    res.writeHead(200, { 'ADMS-Review': marker });
-    res.end();
+    res.writeHead(200, { 'ADMS-Native-Review': '1', 'ADMS-Review': marker });
+    res.end(JSON.stringify({ kind: 'message', title: 'Review', detail: 'Ready' }));
   });
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   port = String((server.address() as AddressInfo).port);
@@ -63,11 +63,11 @@ test('main reopens only a private, authorized note and hands its ID and account 
   expect(probePaths).toEqual(['/review']);
 
   marker = '1';
-  expect(await rpc(params)).toEqual({ ok: true, value: null });
-  expect(probePaths).toEqual(['/review', '/review']);
+  expect(await rpc(params)).toMatchObject({ ok: true, value: { detail: 'Ready' } });
+  expect(probePaths).toEqual(['/review', '/review', '/echo/review']);
   expect(opens().map(call => call.body)).toEqual([otherPersonsId, sharedId, privateId, privateId].map(id => ({ schema_version: 1, ref: `note:${id}` })));
   const fingerprint = createHash('sha256').update(`${identity.authority}\n${identity.membership_id}`).digest('hex');
-  expect(await opened()).toBe(`http://127.0.0.1:${port}/review#ref=note%3A${privateId}&account=${fingerprint}`);
+  expect(await opened()).toBeUndefined();
   const log = readFileSync(join(run.userData, 'logs', 'desktop.log'), 'utf8');
   expect(log).toContain('source.reviewFolder ok');
   expect(log).not.toContain(privateId);

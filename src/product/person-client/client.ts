@@ -561,6 +561,10 @@ export class PersonClient {
     }, signal);
   }
 
+  nativeReview(input: import('@echo-brain/organization-api').NativeExchange) {
+    return this.accountView((client, token) => client.nativeReview(token, input));
+  }
+
   integrations() {
     return this.accountView((client, token) => client.integrations(token));
   }

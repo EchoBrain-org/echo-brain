@@ -1,6 +1,6 @@
 import {
   ORGANIZATION_API_PERSON_TOOLS_PATH_V4,
-  PERSON_INTEGRATIONS_PATH_V1,
+  PERSON_INTEGRATIONS_PATH_V1, NATIVE_REVIEW_PATH_V1,
   validatePersonIntegrationsV1,
   validateOrganizationPersonToolsV4,
   type OrganizationPersonToolV4,
@@ -8,6 +8,8 @@ import {
 import type { PersonAccessAuthorization } from '@echo-brain/organization-authority-kernel/application/ports/person-access-authorization';
 import type { ProviderHttpApplicationV1 } from '@echo-brain/organization-authority-kernel/application/ports/provider-http-application-v1';
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
+
+import { nativeReviews } from './native-reviews.js';
 
 interface PersonToolsHttpInput {
   readonly enabled_integrations?: readonly string[];
@@ -17,8 +19,10 @@ interface PersonToolsHttpInput {
 
 /** Authenticated aggregation has no provider identity, wire parser or connection store. */
 export function createPersonToolsHttpApplicationV4(input: PersonToolsHttpInput): ProviderHttpApplicationV1 {
+  const reviews = nativeReviews();
   return Object.freeze({
     routes: Object.freeze([
+      { route_id: 'native-reviews-v1', method: 'POST' as const, path: NATIVE_REVIEW_PATH_V1 },
       { route_id: 'person-tools-v4', method: 'GET' as const, path: ORGANIZATION_API_PERSON_TOOLS_PATH_V4 },
       { route_id: 'person-integrations-v1', method: 'GET' as const, path: PERSON_INTEGRATIONS_PATH_V1 },
     ]),
@@ -27,6 +31,10 @@ export function createPersonToolsHttpApplicationV4(input: PersonToolsHttpInput):
       if (!header?.startsWith('Bearer ')) throw new AuthorityOperationError('unauthorized', 'person authentication failed');
       const token = header.slice(7);
       const before = input.authenticate(token);
+      if (request.route_id === 'native-reviews-v1') {
+        if (!input.enabled_integrations?.includes('adms')) throw new AuthorityOperationError('not_found', 'Review unavailable');
+        return { status: 200 as const, body: reviews(before, request.raw_body) };
+      }
       if (request.route_id === 'person-integrations-v1') {
         return { status: 200 as const, body: validatePersonIntegrationsV1({
           schema_version: 1, kind: 'echo-person-integrations', organization_id: before.organization_id,

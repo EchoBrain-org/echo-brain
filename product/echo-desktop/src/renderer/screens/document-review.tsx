@@ -1,9 +1,10 @@
+import { ConnectedReview } from './connected-review.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { DocumentReviewRequestV1, DocumentReviewResultV1 } from '@echo-brain/organization-api';
 import type { Expect } from '../../shared/protocol.js';
 import { retainReviewLink, reviewLink, targetLabel } from '../document-reviews.js';
 import { message } from '../messages.js';
-import { openCapture, openFolderReview, reviewNote, setReviewCorrection, type ReaderState } from '../store.js';
+import { openCapture, reviewNote, setReviewCorrection, type ReaderState } from '../store.js';
 import { Page } from './icons.js';
 
 type Draft = Extract<DocumentReviewResultV1, { kind: 'draft' }>;
@@ -46,7 +47,7 @@ export function DocumentReview({ account, contextId, correction, adms }: { accou
   const [link, setLink] = useState(() => reviewLink(account, contextId));
   const [view, setView] = useState<DocumentReviewResultV1 | null>(null);
   const [screen, setScreen] = useState<'closed' | 'destination' | 'upload'>('closed');
-  const [folderStatus, setFolderStatus] = useState<'opening' | 'opened' | null>(null);
+  const [connected, setConnected] = useState(false);
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState<DocumentReviewRequestV1['op'] | null>(null);
   const [error, setError] = useState('');
@@ -107,21 +108,6 @@ export function DocumentReview({ account, contextId, correction, adms }: { accou
     requestAnimationFrame(() => summary.current?.scrollIntoView({ block: 'nearest' }));
   }
 
-  async function openFolder() {
-    if (working.current) return;
-    working.current = true;
-    setFolderStatus('opening');
-    setError('');
-    const result = await openFolderReview(contextId);
-    working.current = false;
-    if (!mounted.current) return;
-    setFolderStatus(result?.ok ? 'opened' : null);
-    if (!result) setError('Reopen this note to start a connected folder review.');
-    else if (!result.ok) setError(result.failure.code === 'unavailable'
-      ? 'Connected folder review is unavailable. Start ADMS on this computer and try again.'
-      : message(result.failure));
-  }
-
   useEffect(() => {
     mounted.current = true;
     if (link?.kind === 'pending') setScreen('upload');
@@ -129,7 +115,7 @@ export function DocumentReview({ account, contextId, correction, adms }: { accou
     return () => { mounted.current = false; };
   }, []);
 
-  const close = () => { setScreen('closed'); setFolderStatus(null); setView(null); setError(''); setReviewCorrection(undefined); setUndo(false); };
+  const close = () => { setScreen('closed'); setConnected(false); setView(null); setError(''); setReviewCorrection(undefined); setUndo(false); };
   const choices = view?.kind === 'choose' ? view.documents : [];
   const target = choices.find(item => item.document_id === selected);
   const replacements = view?.kind === 'draft' && edit !== null
@@ -146,18 +132,17 @@ export function DocumentReview({ account, contextId, correction, adms }: { accou
     {link && <button type="button" class="plain-button small" onClick={() => pending ? setScreen('upload') : void run(open)}>Reopen document review</button>}
   </div>;
 
-  const waiting = busy !== null || folderStatus === 'opening';
+  if (connected && adms) return <ConnectedReview target={{ account, contextId }} close={close} />;
+  const waiting = busy !== null;
   return <section class="document-review" data-testid="document-review" ref={summary} aria-labelledby="document-review-title" aria-busy={waiting}>
     <header class="review-heading"><Page /><h2 id="document-review-title">{title}</h2></header>
     <fieldset class="review-fields" disabled={waiting}>
       {screen === 'destination' ? <>
         {adms && <>
-          <p class="notice">Choose a folder in the ADMS browser review. Approval changes the original file there. ECHO does not upload it. Check which model receives your note and file contents before drafting.</p>
+          <p class="notice">Review a change to an original file or delivery tracker on this Mac.</p>
           <div class="actions review-actions">
-            <button type="button" class="primary-button small" onClick={() => void openFolder()}>Connected folder</button>
+            <button type="button" class="primary-button small" onClick={() => setConnected(true)}>Connected folder</button>
           </div>
-          {folderStatus === 'opening' && <p class="notice" role="status">Opening connected folder review…</p>}
-          {folderStatus === 'opened' && <p class="notice" role="status">Connected folder review opened in your browser.</p>}
         </>}
         {error && <p class="error" role="alert">{error}</p>}
         <p class="notice">{link && adms ? 'Your earlier ECHO review stays available when you use a connected folder.' : 'Review a private Markdown copy already uploaded to ECHO.'}</p>

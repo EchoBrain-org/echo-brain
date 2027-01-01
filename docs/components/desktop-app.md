@@ -11,6 +11,7 @@ created_at: 2026-10-30
 reviewed_at: 2026-10-30
 reviewed_ref: aa92138e4a7d8386b2ff51a95c7d2f82e86236be
 decision_ids:
+  - ADR-0063
   - ADR-0061
   - ADR-0060
 ---
@@ -41,6 +42,9 @@ the session; the Authority owns everything organizational.
 
 ## Current references
 
+- [ADMS handoff](../decisions/ADR-0063-stable-adms-endpoint.md) and
+  [Desktop setup](../../product/echo-desktop/README.md#connect-echo-desktop-to-adms)
+  cover the local review endpoint and how to check it after an upgrade.
 - [Desktop app architecture](../architecture/desktop-app.md): processes, call
   path, screens, background work, local state.
 - [Desktop README](../../product/echo-desktop/README.md): build, package,

@@ -136,6 +136,8 @@ can still operate outside ECHO.
 After signing in, use `echo-brain person integrations` to see the effective
 list from `GET /v1/person/integrations`. Use `echo-brain person tools` to
 check personal connections. ADMS runs locally and has no connection row.
+Use the [Desktop connection checks](../../product/echo-desktop/README.md#connect-echo-desktop-to-adms)
+to verify the local endpoint separately.
 
 ## Staging connector rehearsal
 

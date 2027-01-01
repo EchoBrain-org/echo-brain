@@ -16,6 +16,9 @@ struct FieldView: View {
         .background(Color.ground.ignoresSafeArea())
         .background(BrowserPresenter(url: store.browserURL, dismiss: store.cancelSignIn))
         .sheet(isPresented: $showDestinations) { destinations }
+        .sheet(item: $store.reviewing) { capture in
+            DocumentReviewSheet(store: store, capture: capture)
+        }
         .tint(.ink)
         .preferredColorScheme(.dark)
         .onChange(of: scenePhase) { _, phase in
@@ -60,6 +63,15 @@ struct FieldView: View {
     private func home(_ session: PersonSession) -> some View {
         VStack(spacing: 0) {
             header(session)
+            Picker("Capture type", selection: $store.updateMode) {
+                Text("Note").tag(false)
+                Text("Update").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .disabled(isTalking || !store.draft.isEmpty)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 10)
+            .accessibilityIdentifier("captureMode")
             Hairline()
             switch store.talk.phase {
             case .holding(let hold) where hold.state != .starting: HoldPanel(hold: hold, isRecording: hold.live)
@@ -115,7 +127,7 @@ struct FieldView: View {
                     showDestinations = true
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Notes go to").smallCaps()
+                        Text(store.updateMode ? "Document update" : "Notes go to").smallCaps()
                         HStack(spacing: 8) {
                             Text(store.destination?.name ?? "Choose project")
                                 .font(.title3.weight(.semibold))
@@ -234,13 +246,14 @@ struct FieldView: View {
                          : "Delivery unconfirmed. Retry to check.")
                         .font(.footnote)
                         .accessibilityIdentifier("captureReason")
-                } else if capture.id == store.captures.first?.id,
-                          case .confirmed = capture.delivery,
-                          case .onlyMe = capture.destination {
-                    Text("On ECHO desktop, open this note under Only me and choose Update document for a private edit.")
-                        .font(.footnote)
-                        .foregroundStyle(.muted)
-                        .accessibilityIdentifier("captureNextStep")
+                } else if case .confirmed = capture.delivery, case .onlyMe = capture.destination {
+                    Button(capture.requestsReview == true ? "Check document update" : "Update document") {
+                        typing = false
+                        store.reviewing = capture
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.subheadline.weight(.medium))
+                    .accessibilityIdentifier("captureNextStep")
                 }
             }
         }
