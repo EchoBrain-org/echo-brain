@@ -727,6 +727,19 @@ describe('personal meeting intake uses the shared processing path', () => {
     await expect(f.reviewCall(runtime, { operation: 'review', approval_id: pending!.approval_id, snapshot_sha256: opened.snapshot_sha256, command_id: 'approve-left-project', action: 'approve', routes: f.routes(opened, [project]), owners: [] })).rejects.toMatchObject({ code: 'unauthorized' });
     await expect(f.reviewCall(runtime, { operation: 'review', approval_id: pending!.approval_id, snapshot_sha256: opened.snapshot_sha256, command_id: 'approve-only-me', action: 'approve', routes: f.routes(opened, []), owners: [] })).resolves.toEqual({ status: 'publishing', decided_on: 'desktop' });
   });
+  it('leaves a disabled provider’s queued import untouched until that provider returns', async () => {
+    const f = await fixture();
+    await f.call(f.create(), { operation: 'import', meeting_id: id, project_id: null, retain: true });
+    const paused = f.create([f.fakeProvider('notes', 'notes-person-mcp')]);
+    await paused.processing.pollAndStageAdmittedMeetings(new AbortController().signal);
+    expect(f.sources).toEqual([]);
+    expect(f.extracted()).toBe(0);
+    const resumed = f.create();
+    await resumed.processing.pollAndStageAdmittedMeetings(new AbortController().signal);
+    expect(f.sources.some(call => call.tool_id === 'granola')).toBe(true);
+    expect((await f.reviewCall(resumed, { operation: 'reviews' })).reviews).toHaveLength(1);
+  });
+
   it('routes each stored source to the provider that owns its adapter id', async () => {
     const f = await fixture(); f.grantProject();
     const runtime = f.create([f.fakeProvider('granola', 'granola-person-mcp'), f.fakeProvider('notes', 'notes-person-mcp')]);

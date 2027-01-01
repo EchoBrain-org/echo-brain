@@ -13,7 +13,7 @@ import { message } from '../messages.js';
 import { ownerAndStatus } from '../needs.js';
 import { announceAfter, announcement, duration, headline, lookedThrough, PROGRESS_AFTER_MS, type AskProgress } from '../progress.js';
 import {
-  askAgain, askAgainOffered, askBusy, askNewQuestion, askOnScreen, askThread, barSuggestions, cancelAsk, checkingAnswerSources, checksOf, chooseClarified, chooseSource,
+  startAskDocumentReview, askAgain, askAgainOffered, askBusy, askNewQuestion, askOnScreen, askThread, barSuggestions, cancelAsk, checkingAnswerSources, checksOf, chooseClarified, chooseSource,
   chooseThread, clarifyThreads, closeDoor, closeSources, copyAnswer, doorRows, entriesInScope, fullTurns,
   fullPageOffered, litAtoms, meetingTitle, newQuestion, openCompose, openDoor, openFullPage, openExternalSource, openThread, pageCovered, paneTarget, pickSuggestion, projectPageName,
   retryAnswerSources, retryAsk, retryPending, retryEvidence, retryRecord, setBarText, sheetUp, showAsk, sourceName, submitBar, suggestionsShown, toggleSourceList, toggleSourceSection, sidebarShown,
@@ -585,6 +585,34 @@ function EarlierMessages({ turn, state }: { turn: TimelineTurn; state: State }) 
   </div>;
 }
 
+function DocumentRequest({ state, turn }: { state: State; turn: TimelineTurn }) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ error?: string; opened?: boolean } | null>(null);
+  const update = turn.answer.document_update;
+  if (!update) return null;
+  const open = async () => {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    try { setNotice(await startAskDocumentReview(turn)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <section class="ask-document" aria-label="Document update" data-testid="ask-document">
+      <strong>Document update</strong>
+      <div class="selectable">{update.text}</div>
+      {state.status?.adms ? <>
+        <span>Continue to save this request in Only me and open ADMS. Review the changes there before saving the file.</span>
+        <button type="button" class="primary-button small" disabled={busy} onClick={() => void open()}>
+          {busy ? 'Opening…' : notice?.opened ? 'Reopen in ADMS' : 'Continue in ADMS'}
+        </button>
+        {notice?.error && <div role="alert">{notice.error}</div>}
+        {notice?.opened && <div role="status">Review opened in your browser.</div>}
+      </> : <span>Connected folder review is unavailable.</span>}
+    </section>
+  );
+}
+
 function FullTurn({ state, turn, took, current }: { state: State; turn: TimelineTurn; took: AskTook | undefined; current: boolean }) {
   const view = turnView(turn, checksOf(turn, state), state);
   const omitted = allOmitted(turn, view.checks);
@@ -595,7 +623,8 @@ function FullTurn({ state, turn, took, current }: { state: State; turn: Timeline
       <EarlierMessages turn={turn} state={state} />
       {!omitted && turn.since && <SinceList view={view} since={turn.since} at={againAt(state, turn)} />}
       {omitted ? <div class="msg echo answer-empty" data-testid="answer-unreadable">{UNREADABLE_ANSWER}</div>
-        : !recallOnly(turn) && <Reply view={view} empty={nothingMatched(turn.answer)} />}
+        : !recallOnly(turn) && turn.answer.parts.length > 0 && <Reply view={view} empty={nothingMatched(turn.answer)} />}
+      {!omitted && turn.answer.document_update && <DocumentRequest key={turn.id} state={state} turn={turn} />}
       {turn.answer.follow_ups && <AskFollowUps state={state} ids={turn.answer.follow_ups} />}
       <TurnFoot state={state} turn={turn} view={omitted ? { ...view, groups: [] } : view} took={took} again={!current && askAgainOffered(turn)} copy={!omitted || turn.recalled !== undefined} />
     </div>
@@ -627,7 +656,8 @@ function OpenedTurn({ state, turn, view, omitted }: { state: State; turn: Timeli
       <EarlierMessages turn={turn} state={state} />
       {!omitted && turn.since && <SinceList view={view} since={turn.since} at={againAt(state, turn)} />}
       {omitted ? <div class="msg echo answer-empty" data-testid="answer-unreadable">{UNREADABLE_ANSWER}</div>
-        : !recallOnly(turn) && <Reply view={view} empty={nothingMatched(turn.answer)} dimmed />}
+        : !recallOnly(turn) && turn.answer.parts.length > 0 && <Reply view={view} empty={nothingMatched(turn.answer)} dimmed />}
+      {!omitted && turn.answer.document_update && <DocumentRequest key={turn.id} state={state} turn={turn} />}
       {turn.answer.follow_ups && <AskFollowUps state={state} ids={turn.answer.follow_ups} />}
       <TurnFoot state={state} turn={turn} view={omitted ? { ...view, groups: [] } : view} took={undefined} again={askAgainOffered(turn, state)} copy={!omitted || turn.recalled !== undefined} fold />
     </div>

@@ -64,6 +64,18 @@ const mode = (path: string) => statSync(path).mode & 0o777;
 const named = (path: string) => path.split('/').at(-1)!;
 
 describe('the timeline file (C5)', () => {
+  it('keeps the same private note request across restarts and accepts only words typed on this turn', () => {
+    const text = 'Update inventory with 92 rollers.';
+    const saved = turn(0, { text, typed: text, answer: {
+      scope: { kind: 'global' }, outcome: 'answered', sources: [], parts: [], document_update: { text, request_id: randomUUID() },
+    } });
+    putTimeline(person, ARI, saved);
+    expect(readTimeline(person, ARI)).toEqual([saved]);
+    expect(timelineTurn({ ...saved, typed: 'Who updated inventory?' })).toBeNull();
+    expect(timelineTurn({ ...saved, authored: false })).toBeNull();
+    expect(timelineTurn({ ...saved, again_of: randomUUID() })).toBeNull();
+  });
+
   it('is one owner-only file per account, by the hash of who it is, in an owner-only folder beside the session', () => {
     const first = turn();
     putTimeline(person, ARI, first);

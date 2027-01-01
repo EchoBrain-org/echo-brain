@@ -27,6 +27,7 @@ export {
   validateOrganizationPersonSession,
   validateOrganizationPersonSessionRefreshRequest,
 } from './person-session.js';
+export { PERSON_INTEGRATIONS_PATH_V1, validatePersonIntegrationsV1, type PersonIntegrationsV1 } from './person-integrations-v1.js';
 export { ORGANIZATION_API_PERSON_TOOLS_PATH_V4, validateOrganizationPersonToolsV4, type OrganizationPersonToolV4, type OrganizationPersonToolsV4, type OrganizationToolSetupStatusV4 } from './person-tools-v4.js';
 export type { PersonToolJsonRequestV1, PersonToolGetRequestV1, PersonToolTransportV1, PersonToolSessionV1, PersonToolHostV1, PersonToolVerbNameV1, PersonToolVerbContextV1, PersonToolVerbV1, PersonToolProviderV1 } from './person-tool-client.js';
 export { PersonToolOutcomeErrorV1, PERSON_TOOL_COLLECTION_RESPONSE_MAX_BYTES_V1, PERSON_TOOL_REQUEST_MAX_BYTES_V1 } from './person-tool-client.js';

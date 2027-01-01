@@ -24,7 +24,7 @@ services:
       - --nango-secret-key-file
       - /echo-clean/private/nango-secret-key
       - --nango-integration
-      - "${ECHO_CLEAN_NANGO_INTEGRATION:?set ECHO_CLEAN_NANGO_INTEGRATION to the Nango Slack integration key}"
+      - "${ECHO_CLEAN_NANGO_INTEGRATION:-}"
     user: "${ECHO_CLEAN_AUTHORITY_UID:-1000}:${ECHO_CLEAN_AUTHORITY_GID:-1000}"
     labels:
       io.echo-brain.release-id: "${ECHO_CLEAN_RELEASE_ID:?set ECHO_CLEAN_RELEASE_ID to the accepted release ID}"
@@ -45,6 +45,7 @@ services:
       ECHO_STAGING_LANGSMITH_TRACING_FILE: /echo-clean/private/langsmith-tracing.json
       # Private document reviews (ADR-0060) are served only with 1. Staging selects it in its overlay.
       ECHO_DOCUMENT_REVIEWS: "${ECHO_DOCUMENT_REVIEWS:-}"
+      ECHO_INTEGRATIONS: "${ECHO_INTEGRATIONS:-}"
     restart: unless-stopped
     stop_grace_period: 45s
     volumes:

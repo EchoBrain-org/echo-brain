@@ -14,6 +14,7 @@ export function agenticAskAnswerSha256V1(response: PersonAnswerResponseV8, draft
     ...(response.choices === undefined ? {} : { choices: response.choices }),
   };
   const followUps = response.follow_ups === undefined ? {} : { follow_ups: drafts ?? response.follow_ups };
+  const document = response.document_update === undefined ? {} : { document_update: response.document_update };
   const placed = { ...(response.thread === undefined ? {} : { thread: response.thread }), ...(response.merge === undefined ? {} : { merge: response.merge }), ...(response.label === undefined ? {} : { label: response.label }) };
-  return canonicalSha256({ parts: response.parts, ...previous, ...followUps, ...placed });
+  return canonicalSha256({ parts: response.parts, ...previous, ...followUps, ...document, ...placed });
 }

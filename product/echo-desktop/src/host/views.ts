@@ -1,4 +1,5 @@
 // Each view copies only the fields the renderer needs, so nothing else the client prints can reach it.
+import { randomUUID } from 'node:crypto';
 import type {
   Account, Answer, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskPrevious, AskScope, AskStep, Audience, ConnectedTools,
   CreatedProject, DocumentSummary, Employees, Extraction, Failure, InvitationSaved, ItemRef, ListItem, ListPage, ListScope, Member, Opened,
@@ -7,7 +8,7 @@ import type {
 } from '../shared/protocol.js';
 import {
   validateEmployeeRosterV1, validateOrganizationDirectoryV1, validateOrganizationPersonToolsV4, validatePersonAskCheckV1, validatePersonAskProgressLineV3, validatePersonAskProgressResultLineV3,
-  validatePersonDocumentAssociationReceiptV1, validatePersonListResponseV1, validatePersonOpenResponseV1, validatePersonProjectActivityV1, validatePersonSourceEvidenceV1,
+  validatePersonUpdateReceiptV3, validatePersonDocumentAssociationReceiptV1, validatePersonListResponseV1, validatePersonOpenResponseV1, validatePersonProjectActivityV1, validatePersonSourceEvidenceV1,
   validatePersonToolChoicesPageV1, validatePersonToolProjectMappingV1, validateProjectCreateReceiptV1, validateProjectListV2,
   validateProjectMembersV1, validateProjectMutationReceiptV1, validateProjectSettingsReceiptV1, validateProjectSummaryV2, validatePersonCitedRecordV1, validatePersonReviewResultV1,
   personAnswerRecallFitsV1, personAnswerThreadsProblemV1,
@@ -243,6 +244,7 @@ export function answerView(raw: unknown, scope: AskScope, threads?: number, prev
     ...(result.since === undefined ? {} : { since: result.since.statements }),
     ...(result.choices === undefined ? {} : { choices: result.choices }), ...(result.recalled === undefined ? {} : { recalled: result.recalled }),
     ...(result.follow_ups === undefined ? {} : { follow_ups: result.follow_ups }),
+    ...(result.document_update === undefined ? {} : { document_update: { text: result.document_update, request_id: randomUUID() } }),
     ...(thread === undefined ? {} : { thread }), ...(merge === undefined ? {} : { merge }), ...(label === undefined ? {} : { label }) };
 }
 
@@ -408,7 +410,12 @@ function extraction(value: Json): { extraction: Extraction } | Record<string, ne
 export function receiptView(raw: unknown, requestId: string, audience: Audience): Receipt {
   const value = object(raw);
   if (value.request_id !== requestId) throw new ViewError();
-  return { request_id: requestId, audience, ...extraction(value), ...(value.kind === 'echo-person-update-receipt-v3' ? receivedNoteAt(value) : {}) };
+  if (value.kind === 'echo-person-update-receipt-v3') {
+    const note = validated(validatePersonUpdateReceiptV3, value);
+    const privateNote = audience.kind === 'only-me' && note.audience.kind === 'only_me' && note.association_project_ids.length === 0;
+    return { request_id: requestId, audience, received_at: note.received_at, ...(privateNote ? { context_id: note.context_id } : {}) };
+  }
+  return { request_id: requestId, audience, ...extraction(value) };
 }
 
 export function abandonView(raw: unknown, requestId: string): null {

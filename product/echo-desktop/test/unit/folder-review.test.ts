@@ -37,12 +37,20 @@ afterEach(async () => {
 function fixture() {
   return {
     enabled: true, port,
+    allowed: async () => true,
     account: vi.fn<() => typeof identity | null>().mockReturnValue(identity),
     callHost: vi.fn<(method: 'open.ref' | 'app.status', params: unknown) => Promise<Result<unknown>>>()
       .mockImplementation(async method => method === 'open.ref' ? page() : ok(status)),
     openExternal: vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined),
   };
 }
+
+it('checks organization policy even for a direct connected-folder request', async () => {
+  const options = { ...fixture(), allowed: async () => false };
+  expect(await reviewFolder(params, options)).toMatchObject({ ok: false });
+  expect(requests).toHaveLength(0);
+  expect(options.openExternal).not.toHaveBeenCalled();
+});
 
 it('reads every page of the private note, probes only local review, and opens only the ref and account digest', async () => {
   const options = fixture();

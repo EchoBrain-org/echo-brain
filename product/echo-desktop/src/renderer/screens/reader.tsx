@@ -144,7 +144,7 @@ export function Reader({ state, reader, backTo }: { state: State; reader: Reader
       {reader.ref.kind === 'imported_meeting' && reader.importedNext && <button class="plain-button" disabled={reader.loading} onClick={moreImportedMeeting}>More notes</button>}
       {reader.ref.kind === 'note' && reader.importedNext && <button class="plain-button" data-testid="reader-more" disabled={reader.loading} onClick={moreImportedMeeting}>Read more</button>}
       {reviewAccount && <div class="review-entry"><DocumentReview key={JSON.stringify([reviewAccount.authority, reviewAccount.membership_id, reader.ref.id])}
-        account={reviewAccount} contextId={reader.ref.id} correction={reader.correction} /></div>}
+        account={reviewAccount} adms={state.status?.adms === true} contextId={reader.ref.id} correction={reader.correction} /></div>}
       {review?.audience === 'project' && !reader.loading && <div class="notice-line">Project members can read this note. To update a document, start with a note in Only me.</div>}
       {document && (document.chunks.length === 0 ? (
         <div class="body notice" data-testid="reader-text">Original saved · {EXTRACTION[document.document.extraction]}.</div>

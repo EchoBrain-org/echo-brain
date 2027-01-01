@@ -95,11 +95,26 @@ Authority, export it before `npm run authority:local`. On staging, the
 Authority enables reviews for both the connector rehearsal and the four
 synthetic meetings. Keep older databases on their matching release.
 
+The [Authority integration settings](../../services/organization-authority/README.md#select-integrations-for-the-organization)
+control which tools Desktop offers. For example, setting
+`ECHO_INTEGRATIONS='{"adms":false}'` on the Authority keeps ECHO uploads
+available while turning off connected folders and Ask document proposals.
+Desktop checks the signed-in organization's settings again before handing
+off a note. If the Authority cannot confirm ADMS availability, the handoff
+stays closed. Use matching Desktop, Person client and Authority builds.
+
 Start by opening a note in **Only me**, then choose **Update document**.
 The note's audience determines whether you can start a review. A project note stays shared with its
 members. A private note stays eligible even when you file it in a project.
 
-The review offers two targets. **Connected folder** changes the original file
+You can also start a connected folder review in **Ask**. For example, type
+“Record 92 rollers in Inventory.csv and ask Pat to order eight more.”
+Ask can show the inventory update and a separate task draft. Check the
+excerpt under **Document update**. **Continue in ADMS** saves that excerpt
+as an **Only me** note and opens the review in your browser. Retrying from
+the same answer reuses the note. You review and approve file edits in ADMS.
+
+Starting from a note offers two targets. **Connected folder** changes the original file
 on your computer. **ECHO upload** changes a private Markdown file that ECHO
 holds and leaves the file on your computer unchanged. ADR-0060 holds the rules
 for drafts, saves and Undo on an upload. Its unfinished drafts and unconfirmed

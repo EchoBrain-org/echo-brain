@@ -45,6 +45,8 @@ export interface PersonAnswerResponseV8 {
   /** Indexes into the request's `messages`; empty when an explicit lookup matched none. */
   readonly recalled?: readonly number[];
   readonly follow_ups?: readonly string[];
+  /** A verbatim excerpt of this request for the user to take to review. No file has changed. */
+  readonly document_update?: string;
   readonly thread?: PersonAnswerThreadPlacementV1;
   /** Indexes into the request's `threads`. */
   readonly merge?: readonly number[];

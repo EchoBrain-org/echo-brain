@@ -94,6 +94,41 @@ async function answered() {
   return asked;
 }
 
+it('skips document intent when only private ECHO reviews are enabled', async () => {
+  held.hold('app.status')(ok({ signed_in: true, account: ACCOUNT, document_reviews: true }));
+  held.hold('account.integrations')(ok({ enabled: [] }));
+  const asked = await askingWith(rpc, held, 'Update Inventory.csv and ask Sam to update pricing.');
+  const request = rpc.mock.calls.find(([method]) => method === 'ask.run')![1];
+  expect(request).not.toHaveProperty('document_review');
+  asked.release(ok(answer));
+  await flush();
+  expect(byTestId(asked.thread(), 'ask-follow-up')).toHaveLength(1);
+});
+
+it('keeps both cards visible and stops the document handoff if the account changes while saving the note', async () => {
+  const initial = held.hold('app.status');
+  initial(ok({ signed_in: true, account: ACCOUNT, document_reviews: true }));
+  const text = 'Update Inventory.csv with 92 rollers';
+  const asked = await askingWith(rpc, held, text + ' and ask Sam to update pricing.');
+  const document_update = { text, request_id: crypto.randomUUID() };
+  asked.release(ok({ ...answer, document_update }));
+  await flush();
+  const { store, thread } = asked;
+  expect(byTestId(thread(), 'ask-document')).toHaveLength(1);
+  expect(byTestId(thread(), 'ask-follow-up')).toHaveLength(1);
+  const submitted = held.hold('notes.submit');
+  const review = store.startAskDocumentReview(store.getState().timeline.turns.at(-1)!);
+  await flush();
+  expect(rpc).toHaveBeenCalledWith('notes.submit', expect.objectContaining({ ...document_update, audience: { kind: 'only-me' }, project_ids: [] }));
+  const switched = held.hold('app.status');
+  const refresh = store.refreshStatus();
+  switched(ok({ signed_in: false, account: null }));
+  await refresh;
+  submitted(ok({ request_id: document_update.request_id, context_id: 'ctx_' + '1'.repeat(64) }));
+  expect(await review).toBeNull();
+  expect(rpc.mock.calls.some(([name]) => name === 'source.reviewFolder')).toBe(false);
+});
+
 const cardOf = (tree: unknown): Node => byTestId(tree, 'ask-follow-up')[0]!;
 
 describe('an Ask from a recorded meeting\'s page stays on it (ADR-0059)', () => {

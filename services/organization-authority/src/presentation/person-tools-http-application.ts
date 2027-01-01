@@ -1,5 +1,7 @@
 import {
   ORGANIZATION_API_PERSON_TOOLS_PATH_V4,
+  PERSON_INTEGRATIONS_PATH_V1,
+  validatePersonIntegrationsV1,
   validateOrganizationPersonToolsV4,
   type OrganizationPersonToolV4,
 } from '@echo-brain/organization-api';
@@ -8,6 +10,7 @@ import type { ProviderHttpApplicationV1 } from '@echo-brain/organization-authori
 import { AuthorityOperationError } from '@echo-brain/organization-authority-kernel/domain/errors';
 
 interface PersonToolsHttpInput {
+  readonly enabled_integrations?: readonly string[];
   authenticate(token: string): PersonAccessAuthorization;
   tools(token: string): Promise<readonly OrganizationPersonToolV4[]>;
 }
@@ -15,12 +18,21 @@ interface PersonToolsHttpInput {
 /** Authenticated aggregation has no provider identity, wire parser or connection store. */
 export function createPersonToolsHttpApplicationV4(input: PersonToolsHttpInput): ProviderHttpApplicationV1 {
   return Object.freeze({
-    routes: Object.freeze([{ route_id: 'person-tools-v4', method: 'GET' as const, path: ORGANIZATION_API_PERSON_TOOLS_PATH_V4 }]),
+    routes: Object.freeze([
+      { route_id: 'person-tools-v4', method: 'GET' as const, path: ORGANIZATION_API_PERSON_TOOLS_PATH_V4 },
+      { route_id: 'person-integrations-v1', method: 'GET' as const, path: PERSON_INTEGRATIONS_PATH_V1 },
+    ]),
     async accept(request: Parameters<ProviderHttpApplicationV1["accept"]>[0]) {
       const header = request.headers.authorization;
       if (!header?.startsWith('Bearer ')) throw new AuthorityOperationError('unauthorized', 'person authentication failed');
       const token = header.slice(7);
       const before = input.authenticate(token);
+      if (request.route_id === 'person-integrations-v1') {
+        return { status: 200 as const, body: validatePersonIntegrationsV1({
+          schema_version: 1, kind: 'echo-person-integrations', organization_id: before.organization_id,
+          membership_id: before.membership_id, enabled: input.enabled_integrations ?? [],
+        }) };
+      }
       const tools = await input.tools(token);
       const after = input.authenticate(token);
       if (before.organization_id !== after.organization_id || before.membership_id !== after.membership_id ||

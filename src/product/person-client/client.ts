@@ -467,8 +467,8 @@ export class PersonClient {
   }
 
   async askWithLiveSources(question: string, scope?: ProjectIdV1, signal?: AbortSignal, previous?: PersonAnswerPreviousV1,
-    threads?: readonly PersonAnswerThreadV1[], researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string): Promise<PersonAnswerResponseV8> {
-    return (await this.askWithLiveProgress(question, scope, signal, () => undefined, previous, undefined, threads, researchClarification, researchSubjects, meeting)).result;
+    threads?: readonly PersonAnswerThreadV1[], researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string, documentReview?: boolean): Promise<PersonAnswerResponseV8> {
+    return (await this.askWithLiveProgress(question, scope, signal, () => undefined, previous, undefined, threads, researchClarification, researchSubjects, meeting, documentReview)).result;
   }
 
   /**
@@ -486,7 +486,7 @@ export class PersonClient {
    */
   async askWithLiveProgress(question: string, scope: ProjectIdV1 | undefined, signal: AbortSignal | undefined,
     onProgress: PersonAskProgressSinkV3, previous?: PersonAnswerPreviousV1, onHeartbeat?: () => void,
-    threads?: readonly PersonAnswerThreadV1[], researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string): Promise<PersonLiveAnswerV3> {
+    threads?: readonly PersonAnswerThreadV1[], researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string, documentReview?: boolean): Promise<PersonLiveAnswerV3> {
     validateAskInput(question, scope);
     return this.withSession(async stored => {
       const authority = this.authority(stored.authority_origin);
@@ -500,7 +500,7 @@ export class PersonClient {
         if (!sameAccount(current, stored)) throw new Error("Person tool operation did not match the current account");
         onProgress(event);
       };
-      const answer = await authority.askV7WithProgress(token, question, scope, signal, forward, previous, onHeartbeat, threads, researchClarification, researchSubjects, meeting);
+      const answer = await authority.askV7WithProgress(token, question, scope, signal, forward, previous, onHeartbeat, threads, researchClarification, researchSubjects, meeting, documentReview);
       this.assertCurrentSession(stored);
       return answer;
     }, signal, ASK_SESSION_HEADROOM_MS);
@@ -561,9 +561,17 @@ export class PersonClient {
     }, signal);
   }
 
-  async tools() {
+  integrations() {
+    return this.accountView((client, token) => client.integrations(token));
+  }
+
+  tools() {
+    return this.accountView((client, token) => client.tools(token));
+  }
+
+  private accountView<T extends { organization_id: string; membership_id: string }>(read: (client: PersonAuthorityClient, token: string) => Promise<T>) {
     return this.withSession(async stored => {
-      const result = await this.authority(stored.authority_origin).tools(stored.session.access_token);
+      const result = await read(this.authority(stored.authority_origin), stored.session.access_token);
       const current = this.store.read();
       if (result.organization_id !== stored.session.organization_id || result.membership_id !== stored.session.membership_id ||
           current.authority_origin !== stored.authority_origin || current.session.membership_id !== stored.session.membership_id ||

@@ -2,7 +2,7 @@ import { validateDocumentReviewRequestV1, validateDocumentReviewResultV1 } from 
 import {
   PERSON_UPDATE_REQUEST_MAX_BYTES_V1, validatePersonChangesV1, validatePersonDocumentIdV1, validatePersonItemRefV1, validatePersonMeetingRequestV2,
   validatePersonMeetingResultV2, validatePersonRunsRequestV1, validatePersonRunsResultV1, validatePersonUpdateRequestId, validatePersonUploadContextId, validateProjectIdV1,
-  validatePersonReviewRequestV1, validatePersonToolChoicesRequestV1, validatePersonToolProjectSetV1,
+  validatePersonReviewRequestV1, validatePersonIntegrationsV1, validatePersonToolChoicesRequestV1, validatePersonToolProjectSetV1,
 } from '@echo-brain/organization-api';
 // The only process that reads the session or holds a token: what it posts back is a token-free view model or a failure code.
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -528,7 +528,7 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
         stdout => abandonView(lastJson(stdout), request_id));
     }
     case 'ask.run': {
-      const { expect, question, scope, cancel_id, previous: earlier, threads: others, research_subjects: subjects, meeting } = params as Params<'ask.run'>;
+      const { expect, question, scope, cancel_id, previous: earlier, threads: others, research_subjects: subjects, meeting, document_review } = params as Params<'ask.run'>;
       // A retired or malformed scope is refused, never widened to all accessible context.
       if (scope?.kind !== 'global' && scope?.kind !== 'project') return code('invalid_request');
       const text = askText(question);
@@ -540,7 +540,7 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
           () => { if (__ECHO_TEST_HOOK__) console.error('[client] ask progress line refused'); })
         : undefined;
       const progress = (line: string) => { alive(); steps?.(line); };
-      return forAccount(method, expect, askArgv(text, scope, previous, threads, subjects, meeting), stdout => answerView(lastJson(stdout), scope, threads?.length, previous),
+      return forAccount(method, expect, askArgv(text, scope, previous, threads, subjects, meeting, document_review), stdout => answerView(lastJson(stdout), scope, threads?.length, previous),
         undefined, abortSignal, undefined, progress);
     }
     case 'timeline.read': {
@@ -588,6 +588,14 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       // Nothing stored under this request: it never arrived, so resending is safe.
       if (!result.ok && result.failure.code === 'not_found') return ok({ state: 'not_saved' as const });
       return result;
+    }
+    case 'account.integrations': {
+      const { expect } = params as Params<'account.integrations'>;
+      return forAccount(method, expect, ['integrations'], stdout => {
+        const result = validatePersonIntegrationsV1(unwrap(lastJson(stdout)));
+        if (result.membership_id !== expect.membership_id) throw new ViewError();
+        return { enabled: result.enabled };
+      });
     }
     case 'account.tools': {
       const { expect } = params as Params<'account.tools'>;

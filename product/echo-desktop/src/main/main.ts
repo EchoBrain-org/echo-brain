@@ -16,7 +16,7 @@ import { pathToFileURL } from 'node:url';
 import {
   changesLogLine, externalUrl, externalSourcePermalink, HOST_TIMEOUT_MS, hostGoneFailure, MAIN_METHODS, MAX_COPY_CHARACTERS, mayChange,
   noticeOf, paramsLimit, sameExpect, plainJsonBytes, remoteDebuggingRequested, rpcLogName, STATUS_METHODS, versionLine,
-  type AccountCommand, type AppStatus, type Expect, type EventName, type Events, type FileHandle, type HostMethodName, type HostNotice, type HostReply, type MainMethods,
+  type AccountCommand, type AppStatus, type Expect, type EventName, type Events, type FileHandle, type HostMethodName, type HostMethods, type HostNotice, type HostReply, type MainMethods,
   type Notice, type Result, type UpdateState,
 } from '../shared/protocol.js';
 import { sameFolder } from '../shared/folders.js';
@@ -318,6 +318,10 @@ async function mainMethod<M extends keyof MainMethods>(method: M, params: MainMe
     case 'source.reviewFolder':
       return reviewFolder(params as MainMethods['source.reviewFolder']['params'], {
         enabled: documentReviews, port: process.env.DRIFT_PORT,
+        allowed: async expect => {
+          const result = await callHost('account.integrations', { expect });
+          return result.ok && (result.value as HostMethods['account.integrations']['result']).enabled.includes('adms');
+        },
         account: () => accountStatus?.signed_in && signingIn === 0 ? accountStatus.account : null,
         callHost,
         openExternal: async url => {

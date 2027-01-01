@@ -8,6 +8,7 @@ const MAX_NOTE_PAGES = Math.ceil(MAX_REQUEST_BYTES / (PERSON_OPEN_TEXT_PAGE_MAX_
 
 interface FolderReviewOptions {
   enabled: boolean;
+  allowed(account: Expect): Promise<boolean>;
   port: string | undefined;
   account(): Expect | null;
   callHost(method: 'open.ref' | 'app.status', params: unknown): Promise<Result<unknown>>;
@@ -59,6 +60,8 @@ export async function reviewFolder(params: MainMethods['source.reviewFolder']['p
       seen.add(next);
       cursor = next;
     }
+    if (!await options.allowed(expect)) return refused('unavailable');
+    if (!sameExpect(account, options.account())) return refused('account_changed');
     if (!(await admsAvailable(url))) return refused('unavailable');
     const status = await options.callHost('app.status', {});
     if (!status.ok) return status;

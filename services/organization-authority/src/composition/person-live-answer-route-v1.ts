@@ -20,6 +20,7 @@ import { openItemViewerV1 } from './person-open-items-v1.js';
 import { createPersonWorkspaceEvidenceSourcesV1, type PersonWorkspaceSourcesV1 } from './person-workspace-evidence-v1.js';
 
 export interface CreatePersonLiveAnswerRouteOptionsV1 extends CreatePersonAnswerV3RouteOptions {
+  readonly document_reviews?: boolean;
   readonly live_sources?: readonly PersonLiveConnectorSourceV1[];
   readonly follow_ups?: PersonFollowUpsSourcesV1;
   readonly workspace?: PersonWorkspaceSourcesV1;
@@ -154,6 +155,7 @@ export function createPersonLiveAnswerRouteV1(options: CreatePersonLiveAnswerRou
         desk, audit: options.audit.forRequest(context),
         ...(asker === undefined ? {} : { asker }),
         ...(meeting === undefined ? {} : { meeting: { title: meeting } }),
+        ...(!brief && options.document_reviews && input.request.document_review && sent?.purpose !== 'ask_again' ? { document_review: true as const } : {}),
         ...(sink === undefined ? {} : { follow_ups: { request_id: context.request_id, sink } }),
       };
       const ask = createAgenticAskV5(askOptions);

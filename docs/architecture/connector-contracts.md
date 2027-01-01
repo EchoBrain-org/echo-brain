@@ -15,6 +15,13 @@ uploads and a person's own meetings are admitted as sources.
 
 Start here to connect a new tool. Add one only when there is clear demand.
 
+Register its organization switch in
+[`integration-selection.ts`](../../services/organization-authority/src/composition/integration-selection.ts).
+Apply the [startup policy](../../services/organization-authority/README.md#select-integrations-for-the-organization)
+before opening the provider, including any background work. Give item and
+container descriptors the same `tool_id`. Check that disabling it removes
+its routes and live sources and that re-enabling it preserves connections.
+
 **Check the fit first.** A new source is mostly a provider adapter when both
 hold:
 

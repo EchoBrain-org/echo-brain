@@ -101,6 +101,7 @@ export function rpcFor(held: Held, handlers: Record<string, Handler>, lists: () 
       case 'app.status': return ok({ signed_in: true, account: ACCOUNT });
       case 'app.setUnresolved': return ok(null);
       case 'account.tools': return ok({ tools: [] });
+      case 'account.integrations': return ok({ enabled: ['adms'] });
       case 'reviews': return ok({ reviews: [], next_cursor: null });
       case 'projects.list': return ok(listed(params.status === 'archived' ? lists().archived : lists().active));
       case 'projects.members': case 'people.directory': return ok([]);

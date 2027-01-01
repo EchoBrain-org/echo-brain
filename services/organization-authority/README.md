@@ -90,6 +90,53 @@ creates this same clean state with a durable setup plan, generated internal
 IDs, Person credentials, and initial-owner invitation; Slack is an optional
 integration. Do not run reset into a directory that already contains state.
 
+## Select integrations for the organization
+
+Set `ECHO_INTEGRATIONS` on the Authority and restart it. The service reads
+one policy at startup. Recreate the service container if its environment
+changed. Leave the variable unset or empty for the existing defaults.
+
+To pause all five external integrations, use
+
+```sh
+export ECHO_INTEGRATIONS=none
+```
+
+To pause only Jira, Confluence and Slack, use
+
+```sh
+export ECHO_INTEGRATIONS='{"jira":false,"confluence":false,"slack":false}'
+```
+
+Use lowercase names and JSON booleans. Unknown names and invalid values
+stop startup. Omitted keys keep their defaults. Use `unset ECHO_INTEGRATIONS`
+and restart to restore all defaults.
+
+| Key | Default | What pauses when disabled |
+| --- | --- | --- |
+| `jira` | Requires a configured site and integration | Issues, projects, mappings and connection routes |
+| `confluence` | Requires a configured site and integration | Pages, spaces, mappings and connection routes |
+| `granola` | On | Live meeting research, imports, watches and connection routes |
+| `slack` | On | Setup, identity linking, interactions and approval DMs |
+| `adms` | Follows `ECHO_DOCUMENT_REVIEWS=1` | Ask document proposals and Desktop handoff to connected folders |
+
+Turning a tool on still requires its usual configuration and personal access.
+The service CLI needs `--nango-secret-key-file` only if a Nango consumer is
+enabled, and `--nango-integration` only for Slack. Local and hosted onboarding
+have their own provisioning requirements. This setting leaves those unchanged.
+
+Disabling a tool preserves its connections, mappings, watch settings and
+previously imported ECHO content. On re-enable, saved watches can resume
+and expired connections may need a new sign-in. Native Mac capture, ECHO
+projects, tasks and approval reviews remain available. Private Markdown
+uploads still follow the document review pilot setting. Update Desktop and
+its Person client together for ADMS enforcement. An independent ADMS session
+can still operate outside ECHO.
+
+After signing in, use `echo-brain person integrations` to see the effective
+list from `GET /v1/person/integrations`. Use `echo-brain person tools` to
+check personal connections. ADMS runs locally and has no connection row.
+
 ## Staging connector rehearsal
 
 The fixed staging connector profile is a staging-only input to the ordinary
