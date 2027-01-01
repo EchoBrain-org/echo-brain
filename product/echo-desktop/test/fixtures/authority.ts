@@ -50,6 +50,7 @@ interface Contract {
   validatePersonOpenRequestV1(value: unknown): { ref: string; cursor?: string };
   validatePersonOpenResponseV1(value: unknown): unknown;
   validatePersonAnswerRequestV3(value: unknown): {
+    document_review?: true;
     question: string; project_id?: string; previous?: { readonly question: string }; threads?: readonly { readonly questions: readonly string[] }[]; research_clarification?: true; research_subjects?: readonly { readonly label: string }[];
   };
   /** The Ask timeline's reads (ADR-0047): the source check's request and answer, and what arrived in your projects. */
@@ -1916,18 +1917,22 @@ export function installTestAuthority(home: string, fixturesDirectory: string, Se
       if (mode === 'ask-blocks') return placed(blocksAnswer(question, scope));
       // `ask-follow-ups` (ADR-0053): the answer drafts one follow-up for the task asked about, saved unsent in Ari's own list
       // with no owner yet and a due date, as the Ask writer's sink saves one.
-      if (mode === 'ask-follow-ups') {
+      const review = mode === 'only-me' && request.document_review && question.startsWith('Record 92 rollers in Inventory.csv');
+      if (mode === 'ask-follow-ups' || review) {
         const [part] = desktop.answer.parts as Record<string, unknown>[];
         drafted += 1;
         const item_id = `itm_chat-${String(drafted).padStart(4, '0')}`;
         openItems.push({
           item_id, run_id: null, kind: 'action', decision: { approval_id: 'apr_' + '0'.repeat(64), record_sha256: digestOf('chat'), title: 'Chat', first_line: null,
             approved_at: new Date().toISOString(), project_ids: [] },
-          readable: false, opens: false, live: {}, relation: 'needs_updating', expected: 'Update the pricing page for the new tiers', due_on: '2026-11-20',
+          readable: false, opens: false, live: {}, relation: 'needs_updating',
+          expected: review ? 'Order eight more rollers' : 'Update the pricing page for the new tiers', due_on: review ? null : '2026-11-20',
           approver: ARI, owner: { ...ARI, match: 'approver' }, state: 'unsent', created_at: new Date().toISOString(), sent_at: null, state_set_at: null,
           state_set_by: null, owner_set_at: null, owner_set_by: null, send_included: null,
         });
-        return placed({ ...answer, scope, parts: [{ ...part, question }], follow_ups: [item_id] });
+        return placed({ ...answer, scope, follow_ups: [item_id], ...(review
+          ? { outcome: 'answered', citations: [], parts: [], document_update: 'Record 92 rollers in Inventory.csv' }
+          : { parts: [{ ...part, question }] }) });
       }
       if (mode === 'ask-scroll') return placed({ ...answer, scope, ...longReadout(question) });
       // The Agentic Ask answer: one part, the question itself, citing the fixture's two sources.

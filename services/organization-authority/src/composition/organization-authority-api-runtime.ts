@@ -395,6 +395,7 @@ export async function startOrganizationAuthorityApiRuntime(
       // A request's previous turn must pass the Ask source check before any model reads it.
       person_answer_v7: createPersonLiveAnswerRouteV1({
         ...answerOptions, live_sources: liveSources, follow_ups: followUps, workspace, previous_check: askCheck,
+        document_reviews: dependencies.document_reviews_v1 === true,
         follow_up_drafts: draftSinks(createAskFollowUpSinksV1({ items, people }), personHttp?.fileMeetingTasks),
         ...(personHttp?.meetingTitle === undefined ? {} : { meeting_title: personHttp.meetingTitle }),
       }),

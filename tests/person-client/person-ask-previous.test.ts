@@ -37,6 +37,34 @@ const sessionHome = () => signedInHome({ prefix: 'echo-person-ask-previous-', no
 const client = (fetch: typeof globalThis.fetch) => new PersonClient({ home_directory: sessionHome(), now: () => NOW, fetch });
 const cli = (fetch: typeof globalThis.fetch) => personCli({ home_directory: sessionHome(), now: () => NOW, fetch });
 
+describe('person ask --document-review', () => {
+  const instruction = 'Record 92 rollers in Inventory.csv';
+  const question = instruction + ' and ask Pat to order eight more.';
+  const response = answered({ parts: [], citations: [], document_update: instruction });
+
+  it('opts into a document excerpt for both ordinary and streaming Ask', async () => {
+    for (const args of [[], ['--progress']]) {
+      const fetch = replying(response);
+      const run = cli(fetch);
+      expect(await run.run(['ask', `--question=${question}`, '--document-review', ...args])).toBe(0);
+      expect(bodyOf(fetch.mock.calls[0]![1])).toEqual({ schema_version: 3, question, document_review: true });
+      expect(lines(run.output.stdout).at(-1)).toMatchObject({ result: response });
+    }
+  });
+
+  it('rejects an unsolicited instruction, a replay or text taken from earlier evidence', async () => {
+    for (const args of [
+      [`--question=${question}`],
+      [`--question=${PREVIOUS.question}`, '--document-review', `--previous=${JSON.stringify({ ...PREVIOUS, purpose: 'ask_again' })}`],
+      [`--question=${QUESTION}`, '--document-review', `--previous=${JSON.stringify({ ...PREVIOUS, question: instruction })}`],
+    ]) {
+      const run = cli(replying(response));
+      expect(await run.run(['ask', ...args])).toBe(1);
+      expect(lines(run.output.stderr).at(-1)).toMatchObject({ code: 'invalid_response' });
+    }
+  });
+});
+
 describe('the previous turn on the Person client (ADR-0047)', () => {
   it('streams on /v7 alone with the previous turn in the request, and returns what the answer names', async () => {
     const fetch = replying(clarified, [{ type: 'stage', stage: 'checking_access' }]);

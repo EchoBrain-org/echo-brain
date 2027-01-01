@@ -242,7 +242,7 @@ export type AskResearchSubject = PersonAnswerResearchSubjectV1;
 export interface Answer {
   readonly scope: AskScope;
   readonly sources: readonly AnswerSource[];
-  /** Empty when Ask asks which one (`clarify`), or when the reply only recalls earlier messages. */
+  /** Empty for a clarification, a message recall or a document request with no factual question. */
   readonly parts: readonly AnswerPart[];
   readonly outcome: 'answered' | 'partial' | 'not_found' | 'clarify';
   readonly receipt: AskReceipt;
@@ -255,6 +255,8 @@ export interface Answer {
   readonly choices?: readonly AskChoice[];
   /** Open-item ids alone: the page reads each card live, so a kept turn never holds what one said. */
   readonly follow_ups?: readonly string[];
+  /** Excerpt from the authored question. The id is for retrying the same private note. */
+  readonly document_update?: { readonly text: string; readonly request_id: string };
   /** Where the question belongs, when not in the thread it continued. */
   readonly thread?: PersonAnswerThreadPlacementV1;
   /** By place among the threads sent: those on the subject of the one it belongs to. */
@@ -402,6 +404,7 @@ export type Extraction = 'extracting' | 'ready' | 'partial' | 'no_text' | 'encry
   | 'unsupported' | 'unavailable';
 
 export interface Receipt {
+  readonly context_id?: string;
   readonly received_at?: string;
   readonly request_id: string;
   readonly audience: Audience;
@@ -546,7 +549,7 @@ export interface HostMethods {
     result: Receipt;
   };
   'ask.run': { params: { expect: Expect; question: string; scope: AskScope; cancel_id: string; previous?: AskPrevious; threads?: AskThread[]; research_subjects?: readonly AskResearchSubject[];
-    meeting?: string }; result: Answer };
+    meeting?: string; document_review?: true }; result: Answer };
   /** Oldest first; an unreadable file reads as empty. */
   'timeline.read': { params: { expect: Expect }; result: { turns: TimelineEntry[] } };
   /** With `known`, updates only a turn the file still holds. */

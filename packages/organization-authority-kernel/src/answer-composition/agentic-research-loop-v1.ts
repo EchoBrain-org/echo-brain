@@ -64,6 +64,7 @@ import type {
   AgenticResearchNeedKindV1,
   AgenticResearchPartV1,
   AgenticResearchRoundV1,
+  AskIntentsV1,
 } from "./agentic-research-v1.js";
 import { AuthorityOperationError } from "../domain/errors.js";
 import { observeCoreModelCorrectionV1, observeCoreRuntimeDiagnosticV1, withCoreRuntimeDiagnosticToolV1 } from '../shared/core-runtime-observation-v1.js';
@@ -111,6 +112,7 @@ export interface AgenticResearchCatalogV1 {
 interface CreateAgenticResearchLoopV1Options {
   readonly driver?: AgenticResearchDriverV1;
   readonly clarification_question?: string;
+  readonly document_question?: string;
   readonly desk: EvidenceDeskPortV2;
   readonly brief: AgenticBriefV1;
   readonly prompt: string;
@@ -1007,8 +1009,16 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
   };
   let researchIncomplete = true;
   let researchStop: 'finished' | 'empty_catalog' | 'no_progress' | 'stalled' | 'unusable_step' = 'unusable_step';
-  let unsupportedAction = false;
-  let followUpRequested = false;
+  let intents: AskIntentsV1 = {};
+  const actionOnly = (value: AskIntentsV1, candidate: readonly PartState[]) =>
+    candidate.length === 0 && (value.unsupported_action || value.follow_up_requested || value.document_update !== undefined);
+  const acceptIntents = ({ unsupported_action, follow_up_requested, document_update }: AskIntentsV1) => {
+    intents = {
+      ...(unsupported_action && { unsupported_action }),
+      ...(follow_up_requested && { follow_up_requested }),
+      ...(document_update && { document_update }),
+    };
+  };
 
   const rounds: AgenticResearchRoundV1[] = [];
   let stepRejections: string[] = [];
@@ -1032,6 +1042,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
   };
   let goal: AgenticResearchGoalV1 = brief.goal;
   const goalFields = (): Record<string, unknown> => goal.kind === "question" ? {
+    ...(options.document_question !== undefined && goal.question !== options.document_question ? { typed_question: options.document_question } : {}),
     question: goal.question, ...(selectedSubjects.length ? { selected_subjects: selectedSubjects.map(subject => subject.label) } : {}),
   } : { task: goal.task };
 
@@ -1190,7 +1201,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       const openIds = [...entries.values()].map(entry => entry.short);
       const finishAvailable = researchObservations.length > 0 || pad.read.length > 0 || [...entries.values()].some(entry => entry.full);
       const subjects = subjectEvidence([...pad.opened, ...pad.seen]);
-      const stepSchema = createStepSchema(sourceCatalog.map(source => source.source), openIds, finishAvailable, listAvailable, ask, subjects.map(row => row.id), startingOnly);
+      const stepSchema = createStepSchema(sourceCatalog.map(source => source.source), openIds, finishAvailable, listAvailable, ask, subjects.map(row => row.id), startingOnly, options.document_question !== undefined);
       let step: Step | { readonly clarification: PersonAnswerResponseV8 };
       report?.before_check(pad.read.filter(entry => entry.direct === true).map(entry => entry.item));
       try {
@@ -1204,7 +1215,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
           if (clarification) {
             return { clarification: clarifyFrom(object(clarification)?.args, subjects, actions.length === 1) };
           }
-          const parsed = parseStep(value, { lists: ask });
+          const parsed = parseStep(value, { lists: ask, documentQuestion: options.document_question });
           if (startingOnly && parsed.parts.some(part => part.needs.some(need => need.evidence.some(id => !openIds.includes(id))))) {
             throw new AgenticAskOutputErrorV1('Evidence must cite the supplied starting items');
           }
@@ -1223,7 +1234,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
           }
           if (parsed.actions.every(action => action.tool === 'finish')) {
             const completionPlan = proposedPlan(parsed.parts);
-            checkCompletion(completionPlan, finishAvailable);
+            if (!actionOnly(parsed, completionPlan)) checkCompletion(completionPlan, finishAvailable);
           }
           return parsed;
         }, reason => stepRejections.push(cleanLine(reason, 600)));
@@ -1254,6 +1265,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       if (reads.length === 0) {
         const identity = { tool_call_id: ++toolCalls, round: steps, tool: 'finish' } as const;
         observeCoreRuntimeDiagnosticV1({ kind: 'tool_request', ...identity, args: {} });
+        acceptIntents(step);
         researchIncomplete = absenceUnconfirmed(plan);
         researchStop = 'finished';
         recordRound(roundStartedAt, [roundView("finish", {}, undefined)]);
@@ -1287,7 +1299,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       idleSteps = progressed || newWork ? 0 : idleSteps + 1;
       if (idleSteps >= 2) { researchStop = 'no_progress'; observeCoreModelCorrectionV1("research_no_progress_stop"); break; }
     }
-    if (plan.length === 0) plan = proposedPlan([{ question: partQuestion(goal.kind === "question" ? goal.question : goal.task), needs: [], notes: "" }]);
+    if (plan.length === 0 && !intents.unsupported_action && !intents.document_update) plan = proposedPlan([{ question: partQuestion(goal.kind === "question" ? goal.question : goal.task), needs: [], notes: "" }]);
   };
   const drivenResearch = async (gate: AgenticModelGateV1, driver: AgenticResearchDriverV1): Promise<void> => {
     let serial: Promise<unknown> = Promise.resolve();
@@ -1349,6 +1361,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
     const start = (admitted: AgenticResearchDriverV1): Promise<void> => {
       quiet();
       return admitted.run({ initial, list_available: listAvailable, question: ask,
+        ...(options.document_question !== undefined ? { document_review: true as const } : {}),
         ...(options.clarification_question !== undefined && ask ? { research_clarification: true as const } : {}), signal, silence_ms: options.silence_ms,
         model_request: (request, forward) => busy(() => gate.external({ ...request, before_forward: () => {
           closeTurn(); steps += 1;
@@ -1374,7 +1387,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
                 return { accepted: true, finished: true };
               }
               if (tool === 'finish') {
-                const value = parseAgenticDriverFinishV1(args, ask);
+                const value = parseAgenticDriverFinishV1(args, ask, options.document_question);
                 // The SDK declares its needs only at finish, so any read it has seen can support them.
                 const candidate = proposedPlan(value.parts).map(part => ({ ...part, needs: part.needs.map(need => ({ ...need, observations_before: 0 })) }));
                 for (const part of candidate) for (const need of part.needs) for (const id of need.evidence) {
@@ -1383,11 +1396,9 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
                 // A driver can report completed=false for a plain no-match, so closed needs are still checked.
                 const unconfirmed = absenceUnconfirmed(candidate);
                 const completed = value.completed || (ask && !unconfirmed && candidate.every(part => part.needs.every(need => need.status !== 'open')));
-                const capabilityOnly = (value.unsupported_action === true || value.follow_up_requested === true) && candidate.length === 0;
-                if (completed && !capabilityOnly) checkCompletion(candidate, seenObservations.size > 0 || [...entries.values()].some(entry => entry.full), [...seenObservations]);
+                if (completed && !actionOnly(value, candidate)) checkCompletion(candidate, seenObservations.size > 0 || [...entries.values()].some(entry => entry.full), [...seenObservations]);
                 plan = candidate; finished = true; researchIncomplete = !completed || unconfirmed; researchStop = 'finished';
-                unsupportedAction = value.unsupported_action === true;
-                followUpRequested = value.follow_up_requested === true;
+                acceptIntents(value);
                 addAction(started, roundView('finish', {}, undefined));
                 return { accepted: true, completed: !researchIncomplete };
               }
@@ -1436,7 +1447,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
         if (researchStop !== 'stalled') { fallbacks += 1; observeCoreModelCorrectionV1('research_unusable_step_stop'); }
       }
     } finally { closed = true; clearTimeout(harnessTimer); closeTurn(); }
-    if (plan.length === 0 && !unsupportedAction) plan = proposedPlan([{ question: partQuestion(goal.kind === 'question' ? goal.question : goal.task), needs: [], notes: '' }]);
+    if (plan.length === 0 && !intents.unsupported_action && !intents.document_update) plan = proposedPlan([{ question: partQuestion(goal.kind === 'question' ? goal.question : goal.task), needs: [], notes: '' }]);
   };
 
   const evidenceBundle = (gate: AgenticModelGateV1, researchStartedAt: number): Omit<AgenticEvidenceBundleV1, "trigger"> => {
@@ -1458,8 +1469,7 @@ export function createAgenticResearchLoopV1(options: CreateAgenticResearchLoopV1
       plan: planView() as readonly AgenticResearchPartV1[], items: Object.freeze(items), ...(ask ? { lists: Object.freeze(listRecords) } : {}),
       unreadable_starting: Object.freeze([...unreadableStarting]), rounds: Object.freeze([...rounds]),
       coverage: Object.freeze({ reads: Object.freeze(readCoverage.map(read => Object.freeze({ ...read }))), inventories: Object.freeze(inventoryView().map(({ args, ...inventory }) => Object.freeze({ source: args.source, ...inventory }))), notices: Object.freeze([...notice]) }),
-      stop: Object.freeze({ reason: researchStop, completed: !researchIncomplete, ...(unsupportedAction ? { unsupported_action: true as const } : {}),
-        ...(followUpRequested ? { follow_up_requested: true as const } : {}) }),
+      stop: Object.freeze({ reason: researchStop, completed: !researchIncomplete, ...intents }),
       cost: Object.freeze({ rounds: steps, model_calls: calls, repairs, fallbacks, input_tokens: usage("input_tokens"), output_tokens: usage("output_tokens"), total_tokens: usage("total_tokens"),
         model_ms: Math.max(0, Math.round(observed.model_ms)), desk_ms: Math.max(0, Math.round(observed.desk_ms)), elapsed_ms: Math.max(0, Math.round(now() - researchStartedAt)) }),
       gathered_for: Object.freeze({ scope: desk.scope, checked_at: observed.checked_at }),

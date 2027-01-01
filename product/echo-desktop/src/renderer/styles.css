@@ -1093,6 +1093,10 @@ button.alt-group-head:hover, button.alt-group-head:focus-visible { color: var(--
 .alt-group-head .alt-label { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .alt-level:focus { outline: none; }
 
+.ask-document { display: grid; justify-items: start; gap: 9px; width: min(100%, 816px); box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; font-size: 14px; overflow-wrap: anywhere; }
+.ask-document > .selectable { white-space: pre-wrap; }
+.ask-document > span, .ask-document [role="status"] { font-size: 13px; color: var(--muted); }
+.ask-document [role="alert"] { color: var(--danger); }
 .ask-follow-ups { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
 .card-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .card-list-head button { margin-left: auto; font-size: 13px; }

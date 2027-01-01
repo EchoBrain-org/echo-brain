@@ -265,7 +265,8 @@ export function answerGaps(answer: TimelineAnswer, shows: Shows): string[] {
   ]))];
 }
 
-export function nothingMatched(answer: Pick<Answer, 'outcome'>): string {
+export function nothingMatched(answer: Pick<Answer, 'outcome' | 'document_update'>): string {
+  if (answer.document_update) return 'Document update';
   return answer.outcome === 'partial' ? 'Nothing matched in what I could read.' : 'Nothing you can see matched.';
 }
 

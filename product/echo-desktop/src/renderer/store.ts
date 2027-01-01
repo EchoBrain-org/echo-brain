@@ -3974,6 +3974,7 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   const sentAt = Date.now();
   const meeting = meetingPage();
   const result = await rpc('ask.run', { expect: account, question: text, scope, cancel_id: cancelId,
+    ...(state.status?.document_reviews && authored && how.kind === 'typed' && !again ? { document_review: true } : {}),
     ...(carries.previous === undefined ? {} : { previous: carries.previous }), ...(carries.threads === undefined ? {} : { threads: carries.threads }),
     ...(subjects === undefined ? {} : { research_subjects: subjects }), ...(meeting === undefined ? {} : { meeting }) });
   if (activeAskCancelId === cancelId) activeAskCancelId = null;
@@ -4053,7 +4054,7 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   const shown = took >= PROGRESS_AFTER_MS ? { ...current.took, [turn.id]: { receipt, took } } : current.took;
   // Over a meeting's page (ADR-0059): when every task it drafted is filed on the meeting, the page shows them and Ask
   // closes; its answer is kept, to open from a card's "See answer". Anything else opens Ask.
-  if (current.onPage !== undefined && kept.follow_ups !== undefined && await filedOn(current.onPage, kept.follow_ups) && state.ask?.onPage !== undefined) {
+  if (current.onPage !== undefined && !kept.document_update && kept.follow_ups !== undefined && await filedOn(current.onPage, kept.follow_ups) && state.ask?.onPage !== undefined) {
     if (state.ask.seq === mine) set({ ask: null, sources: null });
     refreshHomeAfterFollowUp();
     return;
@@ -4669,11 +4670,36 @@ function reviewNoteAccount(contextId: string): Expect | null {
 export async function openFolderReview(contextId: string) {
   const account = reviewNoteAccount(contextId);
   if (!account) return null;
+  return launchFolderReview(account, contextId);
+}
+
+async function launchFolderReview(account: Expect, contextId: string) {
   const lost: Failure = { code: 'unavailable', retryable: true };
   const result = await rpc('source.reviewFolder', { expect: account, context_id: contextId }).catch(() => ({ ok: false as const, failure: lost }));
   if (!sameAccount(account)) return null;
   if (!result.ok) accountLost(result.failure);
   return result;
+}
+
+/** Only the authored excerpt is handed off. A retry of this turn submits the identical private note. */
+export async function startAskDocumentReview(turn: TimelineTurn) {
+  const account = expect();
+  const update = turn.answer.document_update;
+  const view = state.ask?.seq;
+  const current = () => state.status?.document_reviews && !state.concealed && state.ask && state.ask.seq === view && account && sameAccount(account)
+    && turnOf(turn.id)?.answer.document_update?.request_id === update?.request_id;
+  if (!account || !update || !turn.authored || turn.again_of || !askText(turn.typed).includes(update.text) || !current()) return null;
+  const saved = await rpc('notes.submit', { expect: account, request_id: update.request_id, text: update.text,
+    audience: { kind: 'only-me' }, project_ids: [] });
+  if (!current()) return null;
+  if (!saved.ok) {
+    accountLost(saved.failure);
+    return { error: message(saved.failure) };
+  }
+  if (!saved.value.context_id || saved.value.request_id !== update.request_id) return { error: 'Could not verify the private note. Try again.' };
+  const opened = await launchFolderReview(account, saved.value.context_id);
+  if (!opened) return null;
+  return opened.ok ? { opened: true } : { error: 'Saved in Only me. Start ADMS on this computer and try again to open the review.' };
 }
 
 export async function reviewNote(request: DocumentReviewRequestV1) {

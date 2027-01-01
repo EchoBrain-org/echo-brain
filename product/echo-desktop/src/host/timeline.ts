@@ -272,6 +272,9 @@ export function timelineTurn(value: unknown): TimelineTurn | null {
   if (value.since !== undefined && !statements(value.since)) return null;
   if (value.again_of !== undefined && !(string(value.again_of) && ID.test(value.again_of))) return null;
   if (typeof value.authored !== 'boolean' || !string(value.typed) || askText(value.typed) === '') return null;
+  const update = value.answer.document_update;
+  if (update !== undefined && (!value.authored || value.again_of !== undefined || !record(update) || !string(update.request_id)
+      || !ID.test(update.request_id) || !string(update.text) || !update.text.trim() || !askText(value.typed).includes(update.text))) return null;
   if (value.follows !== null && !(string(value.follows) && ID.test(value.follows))) return null;
   if (!string(value.thread) || !ID.test(value.thread)) return null;
   if (!turnIds(value.carried) || !(value.continues === undefined || turnIds(value.continues))) return null;

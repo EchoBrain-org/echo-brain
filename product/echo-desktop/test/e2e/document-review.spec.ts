@@ -50,6 +50,53 @@ test('the project reader follows the note audience', async () => {
   expect(run.calls().filter(call => call.path === REVIEW_PATH)).toHaveLength(0);
 });
 
+test('Ask offers a private document handoff and retries the same note when ADMS was offline', async ({}, info) => {
+  let available = false;
+  const probes: string[] = [];
+  const server = createServer((request, response) => {
+    probes.push(`${request.method} ${request.url}`);
+    response.writeHead(available ? 200 : 503, { 'ADMS-Review': '1' });
+    response.end();
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('No fixture port');
+    run = await launch('only-me', {}, { ECHO_DOCUMENT_REVIEWS: '1', DRIFT_PORT: String(address.port) });
+    const { page, app } = run;
+    const updates = () => run.calls().filter(call => call.path === '/v3/person/updates').map(call => call.body);
+    await expect(page.getByTestId('sidebar-project')).toHaveCount(2);
+    const instruction = 'Record 92 rollers in Inventory.csv';
+    await page.getByTestId('ask-field').fill(instruction + ' and ask Pat to order eight more.');
+    await page.getByTestId('ask-field').press('Enter');
+    const card = page.getByTestId('ask-document');
+    await expect(card).toContainText(instruction);
+    await expect(card).not.toContainText('Pat');
+    await expect(page.getByTestId('ask-follow-up-title')).toHaveText('Order eight more rollers');
+    await expect(page.getByTestId('answer-empty')).toHaveCount(0);
+    expect(probes).toEqual([]);
+    expect(updates()).toEqual([]);
+    await page.screenshot({ path: info.outputPath('handoff.png') });
+    const open = card.getByRole('button', { name: 'Continue in ADMS' });
+    await open.click();
+    await expect(card.getByRole('alert')).toContainText('Saved in Only me');
+    expect(updates()).toMatchObject([{ text: instruction, audience: { kind: 'only_me' }, association_project_ids: [] }]);
+    available = true;
+    await open.click();
+    await expect(card.getByRole('status')).toContainText('Review opened');
+    expect(new Set(updates().map(update => update?.request_id)).size).toBe(1);
+    const url = new URL(await app.evaluate(() => (globalThis as { echoTestFolderReview?: string }).echoTestFolderReview!));
+    expect(url.search).toBe('');
+    const ref = 'note:ctx_' + createHash('sha256').update(String(updates()[0]!.request_id)).digest('hex');
+    expect(new URLSearchParams(url.hash.slice(1)).get('ref')).toBe(ref);
+    expect(url.href).not.toMatch(/Inventory|Pat|order/);
+    expect(probes).toEqual(['GET /review', 'GET /review']);
+    expect(run.calls().filter(call => call.path === REVIEW_PATH)).toHaveLength(0);
+  } finally {
+    server.close();
+  }
+});
+
 test('connected folder review opens the original in the browser and keeps uploaded review explicit', async ({}, info) => {
   const probes: string[] = [];
   let responseMode: 'offline' | 'redirect' | 'ready' = 'offline';

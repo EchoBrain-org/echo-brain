@@ -208,8 +208,9 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
       const { bundle } = input;
       const askedQuestion = input.trigger_input.question;
       const researchIncomplete = !bundle.stop.completed;
-      const drafting = options.follow_ups !== undefined;
+      const documentUpdate = bundle.stop.document_update;
       const followUpRequested = bundle.stop.follow_up_requested === true;
+      const drafting = options.follow_ups !== undefined && (!documentUpdate || followUpRequested);
       const unsupportedAction = bundle.stop.unsupported_action === true || (followUpRequested && !drafting);
       const byShort = new Map(bundle.items.map(entry => [entry.short, entry]));
       const entryOf = (short: string): Entry | undefined => {
@@ -265,6 +266,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         })),
       ];
       const answerContext = {
+        ...(documentUpdate ? { document_update: documentUpdate } : {}),
         question: askedQuestion, ...(earlier === undefined ? {} : { earlier }), ...options.context, scope: options.scope, source_catalog: options.source_catalog,
         ...(options.selected_subjects === undefined ? {} : { selected_subjects: options.selected_subjects }),
         block_catalog: ANSWER_BLOCK_CATALOG,
@@ -277,7 +279,8 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
         && entries.some(entry => !agenticEvidenceIsPrivateV1(entry.item));
       const promptFor = (mixed: boolean) => {
         const draftPrompt = mixed ? ANSWER_MIXED_FOLLOW_UPS_PROMPT : ANSWER_FOLLOW_UPS_PROMPT;
-        return [options.answer_prompt, ANSWER_BLOCKS_PROMPT, ...(earlier === undefined ? [] : [ANSWER_SINCE_PROMPT]), ...(drafting ? [draftPrompt] : [])].join("\n\n");
+        return [options.answer_prompt, ANSWER_BLOCKS_PROMPT, ...(earlier === undefined ? [] : [ANSWER_SINCE_PROMPT]), ...(drafting ? [draftPrompt] : []),
+          ...(documentUpdate ? ['The document_update excerpt goes separately to review. Do not make it a task or a missing fact. Only draft separately requested tasks. Never claim a file was changed.'] : [])].join("\n\n");
       };
       const mayBeMixed = drafting && mixedVisibility(bundle.items);
       const budgetedPrompt = promptFor(mayBeMixed);
@@ -351,7 +354,7 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
 
       const drafts: readonly AskFollowUpDraftV1[] = (() => {
         const given = answer?.follow_ups ?? [];
-        if (options.follow_ups === undefined) {
+        if (!drafting || options.follow_ups === undefined) {
           if (given.length > 0) observeCoreModelCorrectionV1("follow_up_dropped", given.length);
           return [];
         }
@@ -657,9 +660,12 @@ export function createAskRendererV1(options: CreateAskRendererV1Options): Agenti
           : contracted(buildAskBlocksV2(order.map(({ shape, item }, at): AskBlockStatementV2 => ({ citation_indexes: statements[at]!.citation_indexes,
             shape: item ?? (shape.kind === "list" ? tableOf(shape) : { kind: "text" }) }))), draft.statements, used.length);
         const since = sinceKept?.map(value => statementOf(value.text, value.shorts));
+        const reviewOnly = documentUpdate && needs.length === 0 && !anyEvidence && !unsupportedAction && !incomplete
+          && (!followUpRequested || drafts.length > 0) && options.recalled === undefined;
         const result = Object.freeze({
-          schema_version: 8, kind: "echo-clean-person-answer-v8", scope: options.desk_scope, outcome,
-          parts: Object.freeze([Object.freeze({
+          schema_version: 8, kind: "echo-clean-person-answer-v8", scope: options.desk_scope, outcome: reviewOnly ? "answered" : outcome,
+          ...(documentUpdate ? { document_update: documentUpdate } : {}),
+          parts: reviewOnly ? [] : Object.freeze([Object.freeze({
             question, status: draft.status === "answered" && Object.keys(gapDetails).length > 0 ? "partial" : draft.status,
             statements: released(draft.statements),
             ...(draft.gap === undefined ? {} : { gap: boundedBytes(draft.gap, 2 * 1024) }),

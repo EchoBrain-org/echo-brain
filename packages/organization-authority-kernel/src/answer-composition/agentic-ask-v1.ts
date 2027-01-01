@@ -13,6 +13,7 @@ import { observeAgenticLifecycleV1 } from './agentic-diagnostics-v1.js';
 import {
   ANSWER_PROMPT,
   AGENTIC_RESEARCH_CLARIFICATION_GUIDANCE_V1,
+  ASK_DOCUMENT_STEP_PROMPT,
   ASK_STEP_PROMPT,
   AgenticAskOutputErrorV1,
   FOLLOW_UPS_ANSWER_GUIDANCE,
@@ -58,7 +59,7 @@ import {
 
 export { AGENTIC_RESEARCH_BUDGETS_V1, type AgenticResearchResultV1 } from "./agentic-research-v1.js";
 export { AgenticAskStalledErrorV1, AgenticAskGenerationFailureV1 } from "./agentic-model-gate-v1.js";
-export { AGENTIC_ASK_LIST_PAGE_ROWS_V1, AGENTIC_RESEARCH_CLARIFICATION_GUIDANCE_V1, FOLLOW_UP_OWNERSHIP_GUIDANCE_V1 } from "./agentic-ask-v1-model-protocol.js";
+export { AGENTIC_ASK_LIST_PAGE_ROWS_V1, AGENTIC_RESEARCH_CLARIFICATION_GUIDANCE_V1, ASK_DOCUMENT_REVIEW_GUIDANCE, FOLLOW_UP_OWNERSHIP_GUIDANCE_V1 } from "./agentic-ask-v1-model-protocol.js";
 export type { AgenticResearchDriverV1, AgenticResearchDriverSessionV1 } from './agentic-research-driver-v1.js';
 export { ASK_FOLLOW_UP_ABOUT_KINDS_V1, askFollowUpItemIdV1, askFollowUpPointerV1, type AskFollowUpDraftV1, type AskFollowUpSinkV1 } from "./ask-follow-ups-v1.js";
 export type { AgenticAskAuditEntryV1, AgenticAskAuditPortV1 } from "./agentic-release-v1.js";
@@ -93,6 +94,7 @@ interface CreateAgenticAskOptions {
   readonly asker?: { readonly display_name: string };
   readonly page?: { readonly project_name: string };
   readonly meeting?: { readonly title: string };
+  readonly document_review?: true;
   /** `request_id` is shared by every attempt and fixes each follow-up's id. */
   readonly follow_ups?: { readonly request_id: string; readonly sink: AskFollowUpSinkV1 };
 }
@@ -223,7 +225,8 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
     'Each established need has need, status "found" and evidence with the exact E ids that support it.',
     "If the requested result is ambiguous or unsupported, leave needs empty.",
   ].join("\n"));
-  const prompts = Object.freeze({ ask: stepPrompt(guided(ASK_STEP_PROMPT, liveGuidance(true), FOLLOW_UPS_STEP_GUIDANCE)), task: taskPrompt(true), search_only_task: taskPrompt(false) });
+  const askPrompt = (review: boolean) => guided(review ? ASK_DOCUMENT_STEP_PROMPT : ASK_STEP_PROMPT, liveGuidance(true), FOLLOW_UPS_STEP_GUIDANCE);
+  const prompts = Object.freeze({ task: taskPrompt(true), search_only_task: taskPrompt(false) });
   const promptBudget = (system: string) => agenticAskContextBudgetBytesV1(options.generation.context_tokens, system, options.generation.max_output_tokens);
   type RequestOutput = {
     readonly response?: PersonAnswerResponseV8; readonly rendered?: unknown; readonly research?: AgenticResearchResultV1; readonly writer_evidence: readonly string[]; readonly receipt?: PersonAskReceiptV3;
@@ -328,11 +331,13 @@ export function createAgenticAskV5(options: CreateAgenticAskOptions) {
         const selectedSubjects = asked.research_subjects ?? [];
         const canClarify = !researchOnly && asked.research_clarification === true && previous?.purpose !== 'ask_again';
         if (selectedSubjects.length > 0 && !canClarify) throw new AuthorityOperationError('invalid_request', 'Research subject selection is unavailable');
-        const researchStep = canClarify ? stepPrompt(prompts.ask.prompt + "\n\n" + AGENTIC_RESEARCH_CLARIFICATION_GUIDANCE_V1)
-          : !researchOnly ? prompts.ask : brief.options.starting_only ? startingOnlyPrompt : brief.options.list === false ? prompts.search_only_task : prompts.task;
+        const canReview = !researchOnly && options.document_review === true && previous?.purpose !== 'ask_again';
+        const researchStep = researchOnly ? (brief.options.starting_only ? startingOnlyPrompt : brief.options.list === false ? prompts.search_only_task : prompts.task)
+          : stepPrompt([askPrompt(canReview), ...(canClarify ? [AGENTIC_RESEARCH_CLARIFICATION_GUIDANCE_V1] : [])].join("\n\n"));
         const researching = createAgenticResearchLoopV1({
           desk, brief,
           ...(options.research_driver === undefined || brief.options.starting_only ? {} : { driver: options.research_driver }),
+          ...(canReview ? { document_question: goal.question } : {}),
           ...researchStep, step_span: "ask_planner", ...(canClarify ? { clarification_question: goal.question } : {}),
           context: context(requestDay), scope, catalog,
           now, silence_ms: options.generation.timeout_ms, signal: activeSignal, assert_live: assertLive, ...(options.wall_ms === undefined ? {} : { wall_now: options.wall_ms }),

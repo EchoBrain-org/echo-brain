@@ -77,6 +77,8 @@ export interface PersonAnswerRequestV3 {
   /** Most recently asked first; sent, even when empty, on every question to be placed. */
   readonly threads?: readonly PersonAnswerThreadV1[];
   readonly meeting?: `ctx_${string}`;
+  /** The caller can start a private document review from the person's own words. */
+  readonly document_review?: true;
   readonly research_clarification?: true;
   readonly research_subjects?: readonly PersonAnswerResearchSubjectV1[];
 }
@@ -279,13 +281,15 @@ function boundedRequest<T>(result: T, label: string, maximumBytes = MAX_ORGANIZA
 
 export function validatePersonAnswerRequestV3(value: unknown): PersonAnswerRequestV3 {
   const input = object(value, 'Ask request');
-  assertExactKeys(input, ['schema_version', 'question', ...['project_id', 'previous', 'threads', 'meeting', 'research_clarification', 'research_subjects'].filter(key => Object.hasOwn(input, key))], 'Ask request');
+  assertExactKeys(input, ['schema_version', 'question', ...['project_id', 'previous', 'threads', 'meeting', 'document_review', 'research_clarification', 'research_subjects'].filter(key => Object.hasOwn(input, key))], 'Ask request');
   if (input.schema_version !== 3) fail('Ask request schema_version is unsupported');
   if (Object.hasOwn(input, 'meeting') && (typeof input.meeting !== 'string' || !/^ctx_[0-9a-f]{64}$/u.test(input.meeting))) fail('Ask request meeting is invalid');
+  if (Object.hasOwn(input, 'document_review') && input.document_review !== true) fail('Ask request document_review must be true');
   if (Object.hasOwn(input, 'research_clarification') && input.research_clarification !== true) fail('Ask request research_clarification must be true');
   const question = validatePersonQuestionText(input.question);
   const request = { schema_version: 3 as const, question, ...(Object.hasOwn(input, 'project_id') ? { project_id: validateProjectIdV1(input.project_id, 'Ask request project_id') } : {}), ...(Object.hasOwn(input, 'previous') ? { previous: validatePersonAnswerPreviousV1(input.previous, question) } : {}), ...(Object.hasOwn(input, 'threads') ? { threads: validatePersonAnswerThreadsV1(input.threads) } : {}),
     ...(typeof input.meeting === 'string' ? { meeting: input.meeting as `ctx_${string}` } : {}),
+    ...(input.document_review === true ? { document_review: true as const } : {}),
     ...(input.research_clarification === true ? { research_clarification: true as const } : {}),
     ...(Object.hasOwn(input, 'research_subjects') ? { research_subjects: validatePersonAnswerResearchSubjectsV1(input.research_subjects) } : {}) };
   if (request.research_subjects && (!request.research_clarification || request.previous?.purpose === 'ask_again')) fail('Research subjects require an opted-in Ask other than Ask again');
@@ -434,11 +438,12 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
   // The client checks these fields against its request after decoding the response.
   const previous = ['question', 'since', 'choices', 'recalled'].filter(key => Object.hasOwn(input, key));
   const drafted = Object.hasOwn(input, 'follow_ups');
+  const document = Object.hasOwn(input, 'document_update');
   const placed = ['thread', 'merge'].filter(key => Object.hasOwn(input, key));
   const labelled = Object.hasOwn(input, 'label');
-  assertExactKeys(input, ['schema_version', 'kind', 'scope', 'outcome', 'citations', 'parts', ...(Object.hasOwn(input, 'notice') ? ['notice'] : []), ...previous, ...(drafted ? ['follow_ups'] : []), ...placed, ...(labelled ? ['label'] : [])], 'Ask response');
+  assertExactKeys(input, ['schema_version', 'kind', 'scope', 'outcome', 'citations', 'parts', ...(Object.hasOwn(input, 'notice') ? ['notice'] : []), ...previous, ...(drafted ? ['follow_ups'] : []), ...(document ? ['document_update'] : []), ...placed, ...(labelled ? ['label'] : [])], 'Ask response');
   const clarify = input.outcome === 'clarify';
-  if (input.schema_version !== 8 || input.kind !== 'echo-clean-person-answer-v8' || !(PERSON_ANSWER_OUTCOMES_V8 as readonly unknown[]).includes(input.outcome) || !Array.isArray(input.citations) || !Array.isArray(input.parts) || (clarify ? input.parts.length !== 0 : input.parts.length === 0 && !previous.includes('recalled'))) fail('Ask response is invalid');
+  if (input.schema_version !== 8 || input.kind !== 'echo-clean-person-answer-v8' || !(PERSON_ANSWER_OUTCOMES_V8 as readonly unknown[]).includes(input.outcome) || !Array.isArray(input.citations) || !Array.isArray(input.parts) || (clarify ? input.parts.length !== 0 : input.parts.length === 0 && !document && !previous.includes('recalled'))) fail('Ask response is invalid');
   if (Object.hasOwn(input, 'notice')) text(input.notice, 'Ask response notice', Number.MAX_SAFE_INTEGER, true);
   const citations = input.citations.map(item => answerCitation(item, 8));
   const citationKeys = new Set<string>();
@@ -452,6 +457,7 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
     ...(previous.includes('recalled') ? { recalled: requestIndexes(input.recalled, 'Ask response recalled', 0) } : {}),
     ...(previous.includes('choices') ? { choices: answerChoices(input.choices) } : {}),
     ...(drafted ? { follow_ups: answerFollowUps(input.follow_ups) } : {}),
+    ...(document ? { document_update: fullQuestion(input.document_update, 'Ask document instruction') } : {}),
     ...(placed.includes('thread') ? { thread: answerThread(input.thread) } : {}),
     ...(placed.includes('merge') ? { merge: requestIndexes(input.merge, 'Ask response merge') } : {}),
     ...(labelled ? { label: answerLabel(input.label, 'Ask response label') } : {}),
@@ -461,6 +467,8 @@ export function validatePersonAnswerResponseV8(value: unknown): PersonAnswerResp
     if (result.parts.length === 0 && (result.outcome !== (result.recalled.length > 0 ? 'answered' : 'not_found')
       || result.citations.length !== 0 || drafted || result.notice !== undefined)) fail('Quote-only Ask response is inconsistent');
   }
+  if (document && (clarify || result.since !== undefined || (result.parts.length === 0 &&
+    (result.outcome !== 'answered' || result.citations.length > 0 || result.recalled !== undefined)))) fail('Document review answer is inconsistent');
   if (clarify && drafted) fail('Clarify outcome is inconsistent');
   if (labelled && (clarify || result.thread !== undefined || !previous.includes('question') || previous.includes('since'))) fail('Ask response label is inconsistent');
   const elsewhere = result.thread?.kind === 'other' ? result.thread.threads : undefined;

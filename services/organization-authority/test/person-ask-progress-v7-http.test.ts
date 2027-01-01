@@ -135,6 +135,25 @@ describe('the V8 Ask streamed on /v7 (research tool contract v1)', () => {
     expect(events.at(-1)).toMatchObject({ type: 'answer' });
   });
 
+  it('offers document review only when the client and Authority opt in, never in a briefing', async () => {
+    const f = await sentFixture();
+    const instruction = 'Update inventory with 92 rollers';
+    const model: StructuredGenerationPort = { async generate() {
+      return { parts: [], actions: [{ tool: 'finish', args: { document_update: instruction } }] };
+    } };
+    for (const enabled of [true, false]) {
+      const base = await origin(f, model, { document_reviews: enabled });
+      for (const question of [instruction, 'Brief me on ' + instruction]) {
+        for (const optIn of [true, false]) {
+          const response = await ask(base, { body: { schema_version: 3, question, ...(optIn ? { document_review: true } : {}) } });
+          const terminal = decode(await response.text()).at(-1)!;
+          if (terminal.type !== 'answer') throw new Error('expected an answer');
+          expect(terminal.response.document_update).toBe(enabled && optIn && question === instruction ? instruction : undefined);
+        }
+      }
+    }
+  });
+
   it('binds the follow-ups an answer drafts to the asker and the request, saves them once released, and lists their ids (ADR-0053)', async () => {
     const f = await sentFixture();
     const planner = leadsAndTasks();

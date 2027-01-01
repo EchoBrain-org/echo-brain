@@ -51,6 +51,7 @@ export interface PersonClientCliDependencies {
 const OPTIONS = {
   progress: { type: "boolean" },
   meeting: { type: "string" },
+  "document-review": { type: "boolean" },
   "research-clarification": { type: "boolean" },
   "research-subjects": { type: "string" },
   "document-id": { type: "string" },
@@ -137,7 +138,7 @@ const RULES: Readonly<
   "session-refresh": {},
   logout: {},
   ask: {
-    accepts: ["question", "project", "progress", "previous", "threads", "meeting", "research-clarification", "research-subjects"],
+    accepts: ["question", "project", "progress", "previous", "threads", "meeting", "document-review", "research-clarification", "research-subjects"],
     requires: ["question"],
   },
   list: { accepts: ["project", "only-me", "cursor"] },
@@ -232,7 +233,7 @@ Run \`echo-brain person tools <verb> --help\` for each tool's options.
 
 Removes the local session. A revoked session is also removed locally.
 `,
-  ask: `usage: echo-brain person ask --question <text> [--project <project-id>] [--progress [--expected-membership-id <id> --expected-authority <origin>]] [--previous <json>] [--threads <json>] [--meeting <note-id>] [--research-clarification [--research-subjects <json>]]
+  ask: `usage: echo-brain person ask --question <text> [--project <project-id>] [--progress [--expected-membership-id <id> --expected-authority <origin>]] [--previous <json>] [--threads <json>] [--meeting <note-id>] [--document-review] [--research-clarification [--research-subjects <json>]]
 
 Ask one question in plain language, of any length that fits the Ask's 1 MiB request; line breaks and tabs are fine, other control characters are not. It is sent as NFC text without edge whitespace. ECHO retrieves across context you may read. --project names the project page the question is asked on: research takes it as the likely subject and live tools keep that project's mappings. Answers include typed citations; each opens with person open --ref when it carries a ref, except a meeting's meeting:sha256:<digest>, which reads with person records --record-sha256 sha256:<digest> --brief, a follow-up's follow_up:<item_id>, which opens with person runs --request '{"schema_version":1,"operation":"item","item_id":"<item_id>"}', a project's project:<project-id>, which opens with person projects read-v2 --project-id <project-id>, and a tool's tool:<tool>, which person tools lists. A cited meeting record, note or document filed in projects of yours names them as "projects". A person and a tool container (a Jira project or Confluence space, with its key) carry no ref: a container's permalink opens it in its tool.
 
@@ -248,6 +249,7 @@ An ordinary answer to a follow-up sent with --threads or older turns may also na
 
 --meeting names the meeting page you ask from: the note id of a meeting you recorded. ECHO starts from that meeting, and a task ECHO drafts about the meeting is listed with its tasks.
 
+--document-review allows the answer to identify your own words requesting a document update for review. Ask never changes a file.
 --research-clarification lets ECHO ask you to choose between interpretations it finds while researching, even on your first question. To continue, send your original question with --research-subjects containing the selected labels and citations as JSON, for example [{"label":...,"citation":...}].
 `,
   list: `usage: echo-brain person list (--project <project-id> | --only-me) [--cursor <next_cursor>]
@@ -1304,6 +1306,7 @@ export async function runPersonClientCli(
       case "ask": {
         const question = personQuestionToSend(requiredText(values, "question"));
         const scope = values.project === undefined ? undefined : validateProjectIdV1(requiredText(values, "project"));
+        const documentReview = values["document-review"] === true;
         const researchClarification = values["research-clarification"] === true;
         if (values.progress === true) {
           // One line per step event as it arrives; the last line is the answer's, with its receipt.
@@ -1311,11 +1314,11 @@ export async function runPersonClientCli(
           // Each heartbeat prints an alive line, so a caller waits on liveness, not on a clock.
           const answer = await client.askWithLiveProgress(question, scope, dependencies.abort_signal,
             progress => print(stdout, validatePersonAskProgressLineV3({ ok: true, progress })), askPrevious,
-            () => print(stdout, { ok: true, alive: true }), askThreads, researchClarification, researchSubjects, typeof values.meeting === "string" ? values.meeting : undefined);
+            () => print(stdout, { ok: true, alive: true }), askThreads, researchClarification, researchSubjects, typeof values.meeting === "string" ? values.meeting : undefined, documentReview);
           print(stdout, validatePersonAskProgressResultLineV3({ ok: true, result: answer.result, receipt: answer.receipt }));
           break;
         }
-        print(stdout, { ok: true, result: await client.askWithLiveSources(question, scope, dependencies.abort_signal, askPrevious, askThreads, researchClarification, researchSubjects, typeof values.meeting === "string" ? values.meeting : undefined) });
+        print(stdout, { ok: true, result: await client.askWithLiveSources(question, scope, dependencies.abort_signal, askPrevious, askThreads, researchClarification, researchSubjects, typeof values.meeting === "string" ? values.meeting : undefined, documentReview) });
         break;
       }
       case "list":

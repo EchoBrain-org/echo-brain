@@ -528,7 +528,7 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
         stdout => abandonView(lastJson(stdout), request_id));
     }
     case 'ask.run': {
-      const { expect, question, scope, cancel_id, previous: earlier, threads: others, research_subjects: subjects, meeting } = params as Params<'ask.run'>;
+      const { expect, question, scope, cancel_id, previous: earlier, threads: others, research_subjects: subjects, meeting, document_review } = params as Params<'ask.run'>;
       // A retired or malformed scope is refused, never widened to all accessible context.
       if (scope?.kind !== 'global' && scope?.kind !== 'project') return code('invalid_request');
       const text = askText(question);
@@ -540,7 +540,7 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
           () => { if (__ECHO_TEST_HOOK__) console.error('[client] ask progress line refused'); })
         : undefined;
       const progress = (line: string) => { alive(); steps?.(line); };
-      return forAccount(method, expect, askArgv(text, scope, previous, threads, subjects, meeting), stdout => answerView(lastJson(stdout), scope, threads?.length, previous),
+      return forAccount(method, expect, askArgv(text, scope, previous, threads, subjects, meeting, document_review), stdout => answerView(lastJson(stdout), scope, threads?.length, previous),
         undefined, abortSignal, undefined, progress);
     }
     case 'timeline.read': {

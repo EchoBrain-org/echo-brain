@@ -15,6 +15,12 @@ export const AGENTIC_RESEARCH_BUDGETS_V1: Readonly<Record<"live" | "background",
   live: AGENTIC_RESEARCH_LIVE_BUDGET_V1, background: AGENTIC_RESEARCH_BACKGROUND_BUDGET_V1,
 });
 
+export interface AskIntentsV1 {
+  readonly document_update?: string;
+  readonly follow_up_requested?: true;
+  readonly unsupported_action?: true;
+}
+
 export type AgenticResearchGoalV1 =
   | { readonly kind: "question"; readonly question: string }
   | { readonly kind: "task"; readonly task: string };
@@ -88,11 +94,9 @@ export interface AgenticResearchResultV1 {
     readonly inventories: readonly Readonly<Record<string, unknown>>[];
     readonly notices: readonly string[];
   };
-  readonly stop: {
+  readonly stop: AskIntentsV1 & {
     readonly reason: AgenticResearchStopReasonV1;
     readonly completed: boolean;
-    readonly unsupported_action?: true;
-    readonly follow_up_requested?: true;
   };
   readonly cost: {
     readonly rounds: number;

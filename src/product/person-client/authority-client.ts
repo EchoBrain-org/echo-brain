@@ -315,12 +315,13 @@ async function readAskProgressStream(response: Response, signal: AbortSignal, on
 
 type AskScope = ProjectIdV1 | undefined;
 
-function askRequest(question: string, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[], researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string) {
+function askRequest(question: string, scope: AskScope, previous?: PersonAnswerPreviousV1, threads?: readonly PersonAnswerThreadV1[], researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string, documentReview?: boolean) {
   return { schema_version: 3, question: personQuestionToSend(question),
     ...(scope === undefined ? {} : { project_id: scope }),
     ...(previous === undefined ? {} : { previous }),
     ...(threads === undefined ? {} : { threads }),
     ...(meeting === undefined ? {} : { meeting }),
+    ...(documentReview && previous?.purpose !== 'ask_again' ? { document_review: true } : {}),
     ...(researchClarification === true ? { research_clarification: true } : {}),
     ...(researchSubjects === undefined ? {} : { research_subjects: researchSubjects }) };
 }
@@ -802,11 +803,11 @@ export class PersonAuthorityClient {
    */
   async askV7WithProgress(accessToken: string, question: string, scope: ProjectIdV1 | undefined, signal: AbortSignal | undefined,
     onProgress: PersonAskProgressSinkV3, previous?: PersonAnswerPreviousV1, onHeartbeat?: () => void,
-    threads?: readonly PersonAnswerThreadV1[], researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string): Promise<PersonLiveAnswerV3> {
+    threads?: readonly PersonAnswerThreadV1[], researchClarification?: boolean, researchSubjects?: readonly PersonAnswerResearchSubjectV1[], meeting?: string, documentReview?: boolean): Promise<PersonLiveAnswerV3> {
     const watch = silenceWatch(ASK_SILENCE_MS, signal);
     let terminal: PersonAskProgressTerminalEventV3;
     try {
-      const response = await this.post({ path: PERSON_ANSWER_PATH_V7, body: askRequest(question, scope, previous, threads, researchClarification, researchSubjects, meeting), validate_request: request => request,
+      const response = await this.post({ path: PERSON_ANSWER_PATH_V7, body: askRequest(question, scope, previous, threads, researchClarification, researchSubjects, meeting, documentReview), validate_request: request => request,
         maximum_request_bytes: PERSON_ANSWER_REQUEST_MAX_BYTES_V3,
         access_token: accessToken, headers: { ...askHeaders(), accept: `${PERSON_ASK_PROGRESS_CONTENT_TYPE_V1}, application/json` } }, watch.signal);
       watch.alive();
@@ -823,6 +824,10 @@ export class PersonAuthorityClient {
     }
     if (terminal.type === 'error') {
       throw new PersonAuthorityClientError(terminal.error.code, terminal.status, refusalMessage(terminal.error.code));
+    }
+    const instruction = terminal.response.document_update;
+    if (instruction !== undefined && (!documentReview || previous?.purpose === 'ask_again' || !personQuestionToSend(question).includes(instruction))) {
+      throw new PersonAuthorityClientError('invalid_response', 200, 'Document instruction does not match the Ask request');
     }
     return Object.freeze({ result: inAskScope(terminal.response, scope, previous, threads, researchClarification), receipt: terminal.receipt });
   }

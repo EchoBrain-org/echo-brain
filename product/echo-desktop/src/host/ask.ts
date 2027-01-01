@@ -6,8 +6,9 @@ import { askText } from '../shared/query.js';
 import { jsonLines } from './cli.js';
 import { askStepView } from './views.js';
 
-export function askArgv(text: string, scope: AskScope, previous?: AskPrevious, threads?: readonly AskThread[], subjects?: readonly AskResearchSubject[], meeting?: string): string[] {
+export function askArgv(text: string, scope: AskScope, previous?: AskPrevious, threads?: readonly AskThread[], subjects?: readonly AskResearchSubject[], meeting?: string, documentReview?: boolean): string[] {
   return ['ask', `--question=${text}`, '--progress', ...(previous?.purpose === 'ask_again' ? [] : ['--research-clarification']),
+    ...(documentReview && previous?.purpose !== 'ask_again' ? ['--document-review'] : []),
     ...(subjects === undefined ? [] : [`--research-subjects=${JSON.stringify(subjects)}`]),
     ...(scope.kind === 'project' ? [`--project=${scope.project_id}`] : []),
     ...(previous === undefined ? [] : [`--previous=${JSON.stringify(previous)}`]),

@@ -22,6 +22,8 @@ const found = { completed: true, follow_up_requested: true, parts: [{ question: 
 const drafted = [{ task: 'Call the vendor about the fixture delay', owner: 'Sam Lee', due_on: '2026-11-20', about: 'E1' }];
 
 function harness(options: {
+  readonly documents?: boolean;
+  readonly steps?: boolean;
   readonly research?: (session: AgenticResearchDriverSessionV1) => Promise<void>;
   readonly reply?: unknown;
   readonly bound?: boolean;
@@ -49,12 +51,77 @@ function harness(options: {
   } };
   const sink = { save: vi.fn((drafts: readonly AskFollowUpDraftV1[]) => { trace.push('save'); saved.push(drafts); }) };
   const ask = createAgenticAskV5({
-    desk, model: { generate }, generation, research_driver: driver, today: () => '2026-11-18',
+    desk, model: { generate }, generation, ...(options.steps ? {} : { research_driver: driver }), today: () => '2026-11-18',
+    ...(options.documents ? { document_review: true as const } : {}),
     audit: { append: (entry: AgenticAskAuditEntryV1) => { trace.push('append'); audit.push(entry); } },
     ...(options.bound === false ? {} : { follow_ups: { request_id: REQUEST, sink } }),
   });
   return { ask, sink, saved, trace, audit, inputs };
 }
+
+describe('Ask document requests', () => {
+  const instruction = 'Record 92 rollers in Inventory.csv';
+  const finish = { completed: true, parts: [], document_update: instruction };
+
+  it('offers a document review without a source search, task, or external operation', async () => {
+    const search = vi.fn(async () => result([]));
+    const h = harness({ documents: true, desk: { search }, research: async session => {
+      await admit(session);
+      expect(session.document_review).toBe(true);
+      expect(await session.call('finish', finish)).toMatchObject({ accepted: true });
+    } });
+    const response = await h.ask.answer({ question: instruction });
+    expect(validatePersonAnswerResponseV8(response)).toMatchObject({ document_update: instruction, outcome: 'answered', parts: [] });
+    expect(search).not.toHaveBeenCalled();
+    expect(h.saved).toEqual([]);
+    expect(h.inputs).toEqual([]);
+  });
+
+  it('can offer a review and a task draft together with no factual question', async () => {
+    const h = harness({ documents: true, research: async session => {
+      await admit(session);
+      expect(await session.call('finish', { ...finish, follow_up_requested: true })).toMatchObject({ accepted: true });
+    }, reply: { blocks: [], not_found: [], follow_ups: [{ task: 'Order eight more rollers', owner: 'Pat' }] } });
+    const response = await h.ask.answer({ question: instruction + ' and ask Pat to order eight more.' });
+    expect(validatePersonAnswerResponseV8(response)).toMatchObject({ document_update: instruction, outcome: 'answered', parts: [] });
+    expect(response.follow_ups).toHaveLength(1);
+    expect(h.saved[0]).toMatchObject([{ task: 'Order eight more rollers', owner_name: 'Pat' }]);
+  });
+
+  it('keeps the document instruction separate from the factual answer and the task', async () => {
+    const h = harness({ documents: true, research: async session => {
+      await admit(session);
+      await session.call('search', { query: 'vendor call' });
+      await admit(session, 'observed');
+      expect(await session.call('finish', { ...found, document_update: instruction })).toMatchObject({ accepted: true });
+    } });
+    const response = await h.ask.answer({ question: instruction + '. Who is calling the vendor? Ask Sam to call by Friday.' });
+    expect(response.document_update).toBe(instruction);
+    expect(response.parts[0]?.statements[0]?.text).toContain('Sam Lee');
+    expect(response.follow_ups).toHaveLength(1);
+    expect(h.saved[0]?.[0]?.task).toBe(drafted[0]!.task);
+  });
+
+  it('rejects invented or source-only instructions and refuses a document request without opt-in', async () => {
+    for (const documents of [false, true]) {
+      const h = harness({ documents, research: async session => {
+        await admit(session);
+        expect(await session.call('finish', finish)).toHaveProperty('error');
+        expect(await session.call('finish', { completed: true, parts: [], unsupported_action: true })).toMatchObject({ accepted: true });
+      } });
+      const response = await h.ask.answer({ question: documents ? 'Email the report.' : instruction });
+      expect(response).not.toHaveProperty('document_update');
+      expect(response.parts[0]?.gap_details?.unsupported_action).toBe(true);
+    }
+  });
+
+  it('allows the structured planner to finish a document-only request before reading a source', async () => {
+    const h = harness({ documents: true, steps: true, reply: { parts: [], actions: [{ tool: 'finish', args: { document_update: instruction } }] } });
+    const response = await h.ask.answer({ question: instruction });
+    expect(response).toMatchObject({ document_update: instruction, outcome: 'answered', parts: [] });
+    expect(h.inputs).toHaveLength(1);
+  });
+});
 
 describe('Ask answers that draft follow-ups (ADR-0053)', () => {
   it('saves the checked drafts once, after the audit and the last check, and lists their ids on the answer', async () => {

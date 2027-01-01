@@ -43,6 +43,7 @@ describe('Sonnet receives supported schemas for the real Ask protocol', () => {
 
   it.each([
     ['research', createStepSchema(['meetings', 'pages'], ['E1', 'E2'], true, true, true)],
+    ['research with document review', createStepSchema(['meetings', 'pages'], [], false, true, true, [], false, true)],
     ['follow-up resolution', followUpResolutionSchema],
     // The thread resolver (ADR-0056), which runs in its place when an Ask carries threads or older turns.
     ['thread resolution', threadPlacementSchema],
