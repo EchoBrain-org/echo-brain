@@ -62,9 +62,20 @@ def field_fixture(home, context):
     return server
 
 
+def receiving(port, path, data=None):
+    headers = {"Origin": f"http://127.0.0.1:{port}"}
+    if data is not None:
+        headers["Content-Type"] = "application/octet-stream"
+    with closing(HTTPConnection("127.0.0.1", port, timeout=10)) as client:
+        client.request("POST" if data is not None else "GET", "/receiving/" + path, data, headers)
+        response = client.getresponse()
+        if response.status != 200:
+            raise RuntimeError(f"ADMS receiving {path} returned HTTP {response.status}")
+        return json.load(response)
+
+
 def verify(adms, evidence, phone):
     from adms import echo
-    from adms.receiving import ReceivingStore
     from adms.registry import WorkspaceRegistry
     from adms.server import create_server
     from tests import test_receipts as stub
@@ -82,9 +93,8 @@ def verify(adms, evidence, phone):
         (home / "phone-note").write_text(NOTE)
         (home / "account.json").write_text(json.dumps(ACCOUNT))
         registry = WorkspaceRegistry(base / "adms", None)
-        tracker = ReceivingStore(registry.directory).import_bom(
-            "Field delivery.csv", (adms / "examples/receiving/conveyor.csv").read_bytes())
         port = serve(stack, create_server(0, registry, None))
+        tracker = receiving(port, "import?name=conveyor.csv", (adms / "examples/receiving/conveyor.csv").read_bytes())
         args = ["node", "tools/verify-documents/driver.mjs"]
         if phone:
             serve(stack, field_fixture(home, context))
@@ -96,7 +106,7 @@ def verify(adms, evidence, phone):
         run(*args, env={**os.environ, "ECHO_HOME": str(home), "ECHO_DESKTOP_USER_DATA": str(base / "ui"),
                         "DRIFT_PORT": str(port), "PROOF_WORKBOOK": tracker["path"], "PROOF_DIR": str(evidence)})
 
-        saved = ReceivingStore(registry.directory).details(tracker["id"])
+        saved = receiving(port, f"trackers/{tracker['id']}")
         row, = saved["receipts"]
         balance = saved["balances"]["CP01 / R-210"]
         damaged = 0 if phone else 1
