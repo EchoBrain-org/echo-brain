@@ -3,6 +3,9 @@ import { get, request } from 'node:http';
 import { PERSON_OPEN_TEXT_PAGE_MAX_BYTES_V1, nativeCommand, nativeView, type NativeView } from '@echo-brain/organization-api';
 import { MAX_REQUEST_BYTES, sameExpect, type AppStatus, type Expect, type MainMethods, type Opened, type Result } from '../shared/protocol.js';
 
+import { clarifyDelivery } from './delivery-clarification.js';
+
+const MAX_CLARIFICATION_BYTES = 1024;
 // A UTF-8 scalar can leave up to three bytes unused in a full page.
 const MAX_NOTE_PAGES = Math.ceil(MAX_REQUEST_BYTES / (PERSON_OPEN_TEXT_PAGE_MAX_BYTES_V1 - 3));
 
@@ -48,6 +51,7 @@ export async function reviewFolder(params: MainMethods['source.reviewFolder']['p
     const seen = new Set<string>();
     let cursor: string | undefined;
     let bytes = 0;
+    let note = '';
     while (true) {
       const read = await options.callHost('open.ref', { expect, ref, ...(cursor === undefined ? {} : { cursor }) });
       if (!sameExpect(account, options.account())) return refused('account_changed');
@@ -57,6 +61,7 @@ export async function reviewFolder(params: MainMethods['source.reviewFolder']['p
       if (opened.content.audience !== 'only-me') return refused('forbidden');
       bytes += Buffer.byteLength(opened.content.text);
       if (bytes > MAX_REQUEST_BYTES) return refused('unavailable');
+      if (bytes <= MAX_CLARIFICATION_BYTES) note += opened.content.text;
       const next = opened.next_cursor;
       if (next === null) break;
       if (typeof next !== 'string' || !next || !opened.content.text || seen.has(next) || seen.size >= MAX_NOTE_PAGES - 1) return refused('unavailable');
@@ -73,7 +78,8 @@ export async function reviewFolder(params: MainMethods['source.reviewFolder']['p
     const pin = createHash('sha256').update(account.authority + '\n' + account.membership_id).digest('hex');
     const value = await exchange(url.origin, { ...command, ref: 'note:' + context_id, account: pin });
     if (!sameExpect(account, options.account())) return refused('account_changed');
-    return { ok: true, value };
+    const opening = command.action === 'open' || command.action === 'choose';
+    return { ok: true, value: opening && bytes <= MAX_CLARIFICATION_BYTES ? clarifyDelivery(note, value) : value };
   } catch { return refused('unavailable'); }
 }
 

@@ -3,10 +3,11 @@ import type { ProjectSummary } from '../../shared/protocol.js';
 import { bytes } from '../format.js';
 import { message } from '../messages.js';
 import {
-  attachFile, checkCompose, choosePlace, choosingProjects, closeCompose, closeProjects, keepUnresolved, newCompose, onlyYou, openProjects,
+  attachFile, checkCompose, choosePlace, choosingProjects, closeCaptureReview, closeCompose, closeProjects, composeWantsDocumentReview, keepUnresolved, newCompose, onlyYou, openProjects,
   projectNames, removeFile, sendCompose, setComposeText, tickProject, toggleOnlyMe, type ComposeState, type State,
 } from '../store.js';
 import { useDropTarget } from './drop.js';
+import { ConnectedReview } from './connected-review.js';
 import { Caret, Check, Clip, Close, Lock } from './icons.js';
 import { ProjectPicker } from './project-picker.js';
 
@@ -15,9 +16,9 @@ const SAVE_HINT = navigator.userAgent.includes('Mac') ? '⌘↩' : 'Ctrl+↩';
 export function trapTab(event: KeyboardEvent, sheet: HTMLElement | null): void {
   if (event.key !== 'Tab' || !sheet) return;
   const focusable = [...sheet.querySelectorAll<HTMLElement>(
-    'button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), textarea, [tabindex="0"]',
+    'button:not(:disabled):not([tabindex="-1"]), input:not(:disabled):not([tabindex="-1"]), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]',
   )];
-  if (focusable.length === 0) return;
+  if (focusable.length === 0) { event.preventDefault(); sheet.focus(); return; }
   const first = focusable[0]!;
   const last = focusable[focusable.length - 1]!;
   // The sheet itself can hold the focus: it opens that way.
@@ -156,6 +157,7 @@ export function Compose({ state }: { state: State }) {
   const unresolved = compose.status === 'unknown' || compose.status === 'checking';
   const locked = busy || unresolved;
   const empty = compose.text.trim() === '' && !compose.file;
+  const preview = locked ? compose.previewRequested === true : composeWantsDocumentReview(state, compose);
 
   return (
     <div class="overlay" onClick={closeCompose}>
@@ -194,6 +196,7 @@ export function Compose({ state }: { state: State }) {
         <div class={`readers-line${compose.place === 'team' ? ' warning' : ''}`} id="capture-readers" data-testid="compose-readers" aria-live="polite">
           {readersLine(compose)}
         </div>
+        {preview && <div class="notice-line" id="capture-preview" data-testid="compose-preview" aria-live="polite">Only you can approve changes. Folder previews may use a hosted model.</div>}
         {unresolved ? (
           <div class="unresolved" data-testid="compose-unresolved" aria-live="polite">
             {compose.confirmNew ? (
@@ -227,13 +230,24 @@ export function Compose({ state }: { state: State }) {
               {compose.status === 'sending' && <span class="notice">Saving</span>}
               {compose.status === 'error' && compose.failure && <span class="error" data-testid="compose-error">{message(compose.failure)}</span>}
             </div>
-            <button type="button" class="primary-button small" data-testid="compose-send" disabled={locked || empty || choosingProjects(compose)}
+            <button type="button" class="primary-button small" data-testid="compose-send" aria-describedby={preview ? 'capture-preview' : undefined} disabled={locked || empty || choosingProjects(compose)}
               onClick={() => void sendCompose()}>
-              Save <span class="hint">{SAVE_HINT}</span>
+              {preview ? 'Preview changes' : 'Save'} <span class="hint">{SAVE_HINT}</span>
             </button>
           </div>
         )}
       </div>
     </div>
   );
+}
+
+export function CaptureReview({ target }: { target: NonNullable<State['captureReview']> }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { sheet.current?.focus(); }, []);
+  return <div class="overlay">
+    <div class="sheet capture-review" role="dialog" aria-modal="true" aria-label="Document review" tabIndex={-1}
+      ref={sheet} onKeyDown={event => trapTab(event, sheet.current)}>
+      <ConnectedReview target={target} close={closeCaptureReview} />
+    </div>
+  </div>;
 }

@@ -8,7 +8,7 @@ import type {
 } from '../shared/protocol.js';
 import {
   validateEmployeeRosterV1, validateOrganizationDirectoryV1, validateOrganizationPersonToolsV4, validatePersonAskCheckV1, validatePersonAskProgressLineV3, validatePersonAskProgressResultLineV3,
-  validatePersonUpdateReceiptV3, validatePersonDocumentAssociationReceiptV1, validatePersonListResponseV1, validatePersonOpenResponseV1, validatePersonProjectActivityV1, validatePersonSourceEvidenceV1,
+  validatePersonUpdateReceiptV3, validatePersonUpdateSavedV3, validatePersonDocumentAssociationReceiptV1, validatePersonListResponseV1, validatePersonOpenResponseV1, validatePersonProjectActivityV1, validatePersonSourceEvidenceV1,
   validatePersonToolChoicesPageV1, validatePersonToolProjectMappingV1, validateProjectCreateReceiptV1, validateProjectListV2,
   validateProjectMembersV1, validateProjectMutationReceiptV1, validateProjectSettingsReceiptV1, validateProjectSummaryV2, validatePersonCitedRecordV1, validatePersonReviewResultV1,
   personAnswerRecallFitsV1, personAnswerThreadsProblemV1,
@@ -424,13 +424,14 @@ export function abandonView(raw: unknown, requestId: string): null {
   return null;
 }
 
-function receivedNoteAt(value: Json): { received_at?: string } {
-  return typeof value.received_at === 'string' && !Number.isNaN(Date.parse(value.received_at)) ? { received_at: value.received_at } : {};
-}
-
-export function writeStatusView(raw: unknown, kind: 'note' | 'document'): WriteStatus {
+export function writeStatusView(raw: unknown, kind: 'note' | 'document', requestId?: string): WriteStatus {
   const value = object(kind === 'document' ? unwrap(raw) : raw);
-  if (kind === 'note') return value.kind === 'echo-person-update-saved-v3' && value.status === 'stored' ? { state: 'saved', ...receivedNoteAt(value) } : { state: 'unknown' };
+  if (kind === 'note') {
+    if (value.kind !== 'echo-person-update-saved-v3' || value.status !== 'stored') return { state: 'unknown' };
+    const saved = validated(validatePersonUpdateSavedV3, value);
+    if (saved.request_id !== requestId) throw new ViewError();
+    return { state: 'saved', request_id: saved.request_id, context_id: saved.context_id, received_at: saved.received_at };
+  }
   return value.state === 'saved' ? { state: 'saved', ...extraction(value) } : { state: 'unknown' };
 }
 

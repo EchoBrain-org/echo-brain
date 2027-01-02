@@ -594,7 +594,7 @@ async function handle(method: Exclude<HostMethodName, 'ask.cancel'>, params: unk
       // Still in the client's hands (it outlived its timeout): not known yet.
       if (inFlight.has(request_id)) return ok({ state: 'unknown' as const });
       const argv = kind === 'note' ? ['updates', 'status-v3', option('request-id', request_id)] : ['documents', 'status-v2', option('request-id', request_id)];
-      const result = await forAccount(method, expect, argv, stdout => writeStatusView(lastJson(stdout), kind));
+      const result = await forAccount(method, expect, argv, stdout => writeStatusView(lastJson(stdout), kind, request_id));
       // Nothing stored under this request: it never arrived, so resending is safe.
       if (!result.ok && result.failure.code === 'not_found') return ok({ state: 'not_saved' as const });
       return result;

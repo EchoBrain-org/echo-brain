@@ -4,7 +4,7 @@ import { on } from './api.js';
 import { itemTitle } from './needs.js';
 import { ConfirmSignOut } from './screens/account.js';
 import { AskTitle, AskView, Bar, Door } from './screens/ask.js';
-import { Compose } from './screens/compose.js';
+import { CaptureReview, Compose } from './screens/compose.js';
 import { Decision } from './screens/decision.js';
 import { Stops } from './screens/altitude.js';
 import { FollowUp, FollowUps } from './screens/follow-ups.js';
@@ -22,7 +22,7 @@ import { Sidebar, UpdateRow } from './screens/sidebar.js';
 import { SignedOut } from './screens/signin.js';
 import { ToolConnect, ToolManage, Tools } from './screens/tools.js';
 import {
-  acceptDrop, accountCommand, askOnScreen, askProgress, canDrop, cardOwnerPickerShown, cancelMemberChange, cancelProjectSettingsAction, cancelRevoke, cancelSkip, clearBar, clearToast, closeAsk, closeCompose, closeDoor, closeSources,
+  acceptDrop, accountCommand, askOnScreen, askProgress, canDrop, cardOwnerPickerShown, cancelMemberChange, cancelProjectSettingsAction, cancelRevoke, cancelSkip, clearBar, clearToast, closeAsk, closeCaptureReview, closeCompose, closeDoor, closeSources,
   closeFollowUp, closeOwnerPicker, closeProjects, closeReader, closeSheet, closeSigninForm, dismissProjectSetting, findingSheet, followUpShown, followUpsShown, getState, goHome,
   hostFailed, keepNewProject, newProjectProgress, openCapture, openCapturedSummary, openNotified, openOnlyMe, pageCovered, readUpdate, sidebarShown, refreshStatus,
   retryStart, sheetShown, sheetUp, shownItem, signinPhase, toastOpensOnlyMe, toggleEmployeeMenu, toggleMemberMenu, toggleReaderMenu, toggleSidebar, trayOrganization, updateChanged,
@@ -65,6 +65,7 @@ function back(): void {
   if (settings?.write) { if (settings.write.status !== 'sending') dismissProjectSetting(); return; }
   if (settings && (settings.tools || settings.rename !== null || settings.confirm)) return cancelProjectSettingsAction();
   if (!state.status?.signed_in) return closeSigninForm();
+  if (state.captureReview) return closeCaptureReview();
   if (state.compose && !state.compose.hidden) return state.compose.picking ? closeProjects() : closeCompose();
   if (cardOwnerPickerShown()) return closeOwnerPicker();
   if (state.ask?.door) return closeDoor();
@@ -83,7 +84,7 @@ function back(): void {
 function App() {
   const state = useStore();
 
-  const capturing = Boolean(state.compose && !state.compose.hidden);
+  const capturing = Boolean(state.captureReview || (state.compose && !state.compose.hidden));
   useLayoutEffect(() => { if (!capturing) focusBar(); }, [capturing]);
   const making = sheetShown(state)?.kind === 'new-project';
   useLayoutEffect(() => { if (!making) focusBar(); }, [making]);
@@ -196,6 +197,7 @@ function App() {
       <Bar state={state} />
       {door && <Door state={state} />}
       {state.compose && !state.compose.hidden && <Compose state={state} />}
+      {state.captureReview && !state.concealed && <CaptureReview key={state.captureReview.contextId} target={state.captureReview} />}
       {!state.concealed && <ProjectSettings state={state} />}
       {sheet?.kind === 'tool-connect' ? !state.concealed && <ToolConnect sheet={sheet} />
         : sheet?.kind === 'tool-manage' ? !state.concealed && <ToolManage sheet={sheet} />

@@ -5,7 +5,6 @@ import SwiftUI
 final class FieldStore: ObservableObject {
     private enum Work { case login, projects, sending, signOut, reviewing }
 
-    @Published var updateMode = false
     @Published var reviewing: Capture?
     @Published var draft = ""
     @Published private(set) var talk = TalkSession()
@@ -60,9 +59,8 @@ final class FieldStore: ObservableObject {
     }
 
     var destination: Destination? {
-        if updateMode { return .onlyMe }
         guard let account else { return nil }
-        return outbox.destination(for: account)
+        return outbox.destination(for: account, allowPrivateDefault: !needsSignIn)
     }
 
     var pendingCount: Int { captures.filter(\.isPending).count }
@@ -83,7 +81,6 @@ final class FieldStore: ObservableObject {
     }
 
     func choose(_ destination: Destination) {
-        updateMode = false
         guard let account else { return }
         var updated = outbox
         updated.remember(destination, for: account)
@@ -190,9 +187,9 @@ final class FieldStore: ObservableObject {
     private func keep(_ text: String) -> Capture.ID? {
         guard canTalk, let account, let destination else { return nil }
         do {
-            var capture = try Capture(text: text, account: account, destination: destination)
-            capture.requestsReview = updateMode
+            let capture = try Capture(text: text, account: account, destination: destination)
             var updated = outbox
+            updated.remember(destination, for: account)
             updated.captures.insert(capture, at: 0)
             try save(updated)
             notice = needsSignIn ? "Saved on this iPhone. Sign in again to deliver." : nil
@@ -274,7 +271,6 @@ final class FieldStore: ObservableObject {
         work = .signOut
         talk(.cancelled)
         self.session = nil
-        updateMode = false
         reviewing = nil
         needsSignIn = false
         draft = ""
@@ -340,14 +336,16 @@ final class FieldStore: ObservableObject {
                 notice = "Couldn’t store the delivery status. The capture is still pending."
                 break
             }
-            if capture.requestsReview == true, !capture.isPending, reviewing == nil { reviewing = capture }
+            if capture.shouldOpenDocumentReview(for: self.account, needsSignIn: needsSignIn),
+               reviewing == nil, !talk.phase.isTalking, draft.isEmpty {
+                reviewing = capture
+            }
             if stopAfterSave { break }
         }
     }
 
     func review(_ capture: Capture, action: ReviewAction, requestID: String) async throws -> DocumentPreview {
-        guard capture.account == account, capture.destination == .onlyMe,
-              case .confirmed(let receipt) = capture.delivery else { throw FieldError.forbidden }
+        guard capture.account == account, let receipt = capture.reviewReceipt else { throw FieldError.forbidden }
         var exchange = ReviewExchange(op: "submit", request_id: requestID,
                                       context_id: receipt.context_id, command: action)
         for _ in 0..<150 {

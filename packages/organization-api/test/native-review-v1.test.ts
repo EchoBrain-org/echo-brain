@@ -21,3 +21,11 @@ it('keeps results and jobs out of waiting replies and rejects extra approval par
   expect(() => nativeReply({ ...account, status: 'work', job: { request_id: id } })).toThrow();
   expect(() => nativeCommand({ action: 'approve', id, values: { counted: '2' } })).toThrow();
 });
+
+it('keeps tentative values separate from confirmed fields and never puts them on an approvable draft', () => {
+  const fields = [{ key: 'counted', label: 'Counted', value: '', suggestion: '3' }];
+  const view = { kind: 'form', id, title: 'Delivery', detail: 'Check counts', fields };
+  expect(nativeReply({ ...account, status: 'done', view }).view).toEqual(view);
+  expect(() => nativeView({ ...view, kind: 'draft', lines: ['Before and after'] })).toThrow();
+  expect(() => nativeView({ ...view, fields: [{ ...fields[0], value: '30' }] })).toThrow();
+});

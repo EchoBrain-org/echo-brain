@@ -63,15 +63,6 @@ struct FieldView: View {
     private func home(_ session: PersonSession) -> some View {
         VStack(spacing: 0) {
             header(session)
-            Picker("Capture type", selection: $store.updateMode) {
-                Text("Note").tag(false)
-                Text("Update").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .disabled(isTalking || !store.draft.isEmpty)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 10)
-            .accessibilityIdentifier("captureMode")
             Hairline()
             switch store.talk.phase {
             case .holding(let hold) where hold.state != .starting: HoldPanel(hold: hold, isRecording: hold.live)
@@ -127,9 +118,9 @@ struct FieldView: View {
                     showDestinations = true
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(store.updateMode ? "Document update" : "Notes go to").smallCaps()
+                        Text("Notes go to").smallCaps()
                         HStack(spacing: 8) {
-                            Text(store.destination?.name ?? "Choose project")
+                            Text(store.destination?.name ?? "Choose destination")
                                 .font(.title3.weight(.semibold))
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
@@ -193,7 +184,9 @@ struct FieldView: View {
                     .visualEffect { header, place in header.offset(y: max(0, -place.frame(in: .scrollView).minY)) }
                     .zIndex(1)
                 if captures.isEmpty {
-                    Text("Hold to talk to capture a note.")
+                    Text(store.destination == .onlyMe
+                         ? "Capture a note or ask Echo to update a document."
+                         : "Hold to talk to capture a note.")
                         .foregroundStyle(.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 14)
@@ -246,13 +239,14 @@ struct FieldView: View {
                          : "Delivery unconfirmed. Retry to check.")
                         .font(.footnote)
                         .accessibilityIdentifier("captureReason")
-                } else if case .confirmed = capture.delivery, case .onlyMe = capture.destination {
-                    Button(capture.requestsReview == true ? "Check document update" : "Update document") {
+                } else if capture.reviewReceipt != nil {
+                    Button("Update document") {
                         typing = false
                         store.reviewing = capture
                     }
                     .buttonStyle(.borderless)
                     .font(.subheadline.weight(.medium))
+                    .disabled(store.needsSignIn)
                     .accessibilityIdentifier("captureNextStep")
                 }
             }

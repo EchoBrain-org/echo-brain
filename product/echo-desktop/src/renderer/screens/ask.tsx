@@ -14,7 +14,7 @@ import { message } from '../messages.js';
 import { ownerAndStatus } from '../needs.js';
 import { announceAfter, announcement, duration, headline, lookedThrough, PROGRESS_AFTER_MS, type AskProgress } from '../progress.js';
 import {
-  startAskDocumentReview, takeFreshReview, askAgain, askAgainOffered, askBusy, askNewQuestion, askOnScreen, askThread, barSuggestions, cancelAsk, checkingAnswerSources, checksOf, chooseClarified, chooseSource,
+  startAskDocumentReview, takeFreshReview, askAgain, askAgainOffered, askBusy, askNewQuestion, askOnScreen, askThread, barPreviewsDelivery, barSuggestions, cancelAsk, checkingAnswerSources, checksOf, chooseClarified, chooseSource,
   chooseThread, clarifyThreads, closeDoor, closeSources, copyAnswer, doorRows, entriesInScope, fullTurns,
   fullPageOffered, litAtoms, meetingTitle, newQuestion, openCompose, openDoor, openFullPage, openExternalSource, openThread, pageCovered, paneTarget, pickSuggestion, projectPageName,
   retryAnswerSources, retryAsk, retryPending, retryEvidence, retryRecord, setBarText, sheetUp, showAsk, sourceName, submitBar, suggestionsShown, toggleSourceList, toggleSourceSection, sidebarShown,
@@ -47,6 +47,7 @@ const CLOSED = { open: false, active: -1 };
 
 export function Bar({ state }: { state: State }) {
   const page = projectPageName(state);
+  const preview = barPreviewsDelivery(state);
   const covered = pageCovered(state);
   const loading = state.timeline.loading;
   const text = covered || loading ? '' : state.barText;
@@ -90,7 +91,8 @@ export function Bar({ state }: { state: State }) {
           onBlur={() => setSuggesting(CLOSED)}
           onInput={event => { setSuggesting(CLOSED); setBarText((event.target as HTMLInputElement).value); }}
         />
-        <button type="submit" class="circle primary" aria-label="Ask" data-testid="ask-send"
+        {preview && <span class="bar-preview" role="status">Preview · Only me</span>}
+        <button type="submit" class="circle primary" aria-label={preview ? 'Preview private delivery' : 'Ask'} data-testid="ask-send"
           disabled={text.trim() === '' || askBusy(state)}><Up /></button>
       </form>
     </div>

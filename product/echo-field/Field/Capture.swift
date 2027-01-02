@@ -57,7 +57,7 @@ struct Capture: Codable, Identifiable {
     let destination: Destination
     let text: String
     let requestBody: Data
-    var requestsReview: Bool?
+    private(set) var requestsReview: Bool?
     private(set) var delivery: Delivery
 
     init(text: String, account: CaptureAccount, destination: Destination, capturedAt: Date = Date()) throws {
@@ -92,6 +92,7 @@ struct Capture: Codable, Identifiable {
         self.destination = destination
         self.text = text
         self.requestBody = body
+        self.requestsReview = destination == .onlyMe && wantsDocumentReview(text)
         self.delivery = .queued(reason: nil)
     }
 
@@ -117,15 +118,27 @@ struct Capture: Codable, Identifiable {
         return true
     }
 
+    private func matches(_ receipt: UploadReceipt) -> Bool {
+        receipt.schema_version == 3 && receipt.kind == "echo-person-update-receipt-v3" &&
+            receipt.state == "received" && receipt.request_id == id &&
+            receipt.association_project_ids == destination.projectIDs && receipt.audience == destination.audience &&
+            receipt.context_id.range(of: #"^ctx_[0-9a-f]{64}$"#, options: .regularExpression) != nil &&
+            Authority.timestamp(receipt.received_at) != nil
+    }
+
     mutating func confirm(_ receipt: UploadReceipt) throws {
-        guard isPending, receipt.schema_version == 3, receipt.kind == "echo-person-update-receipt-v3",
-              receipt.state == "received", receipt.request_id == id,
-              receipt.association_project_ids == destination.projectIDs, receipt.audience == destination.audience,
-              receipt.context_id.range(of: #"^ctx_[0-9a-f]{64}$"#, options: .regularExpression) != nil,
-              Authority.timestamp(receipt.received_at) != nil else {
-            throw FieldError.unconfirmed
-        }
+        guard isPending, matches(receipt) else { throw FieldError.unconfirmed }
         delivery = .confirmed(receipt)
+    }
+
+    var reviewReceipt: UploadReceipt? {
+        guard destination == .onlyMe, case .confirmed(let receipt) = delivery, matches(receipt) else { return nil }
+        return receipt
+    }
+
+    func shouldOpenDocumentReview(for account: CaptureAccount?, needsSignIn: Bool) -> Bool {
+        self.account == account && !needsSignIn && requestsReview == true &&
+            reviewReceipt != nil
     }
 }
 
@@ -197,8 +210,15 @@ struct Outbox: Codable {
         projectLists.first { $0.account == account }?.choices ?? []
     }
 
-    func destination(for account: CaptureAccount) -> Destination? {
-        projectLists.first { $0.account == account }?.lastDestination
+    func destination(for account: CaptureAccount, allowPrivateDefault: Bool = true) -> Destination? {
+        if let list = projectLists.first(where: { $0.account == account }) {
+            if case .project(let project) = list.lastDestination {
+                guard let current = list.choices.first(where: { $0.id == project.id }) else { return nil }
+                return .project(current)
+            }
+            return list.lastDestination
+        }
+        return allowPrivateDefault && captures(for: account).isEmpty ? .onlyMe : nil
     }
 
     mutating func remember(_ destination: Destination, for account: CaptureAccount) {
@@ -215,7 +235,7 @@ struct Outbox: Codable {
     }
 
     private mutating func updateList(for account: CaptureAccount, _ change: (inout ProjectList) -> Void) {
-        var list = projectLists.first { $0.account == account } ?? ProjectList(account: account)
+        var list = projectLists.first { $0.account == account } ?? ProjectList(account: account, lastDestination: destination(for: account))
         change(&list)
         projectLists.removeAll { $0.account == account }
         projectLists.append(list)

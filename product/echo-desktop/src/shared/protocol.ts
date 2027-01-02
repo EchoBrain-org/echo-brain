@@ -438,6 +438,8 @@ export interface ConnectedTools {
 }
 
 export interface WriteStatus {
+  readonly request_id?: string;
+  readonly context_id?: string;
   readonly received_at?: string;
   readonly state: 'saved' | 'not_saved' | 'unknown';
   readonly extraction?: Extraction;

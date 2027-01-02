@@ -7,6 +7,17 @@ final class CaptureTests: XCTestCase {
     private let other = CaptureAccount(authority: "https://echo.example", organizationID: "o",
                                        principalID: "q", membershipID: "n")
 
+    func testPrivateReviewUsesBundledRules() {
+        for text in ["Slip 701CP03R 210 listed for counted 30 damaged", "Please update the inventory tracker",
+                     "Record 92 rollers in Inventory.csv", "Edit manual.md to include setup"] {
+            XCTAssertTrue(wantsDocumentReview(text), text)
+        }
+        for text in ["Slip 701 listed, listed", "Update me on the inventory", "Please don’t edit inventory",
+                     "Slip 701 listed 10, counted 3?", "Remind me to update the tracker", "I counted 3 damaged boxes."] {
+            XCTAssertFalse(wantsDocumentReview(text), text)
+        }
+    }
+
     func testReviewRequiresEvidenceAndRejectsApprovalIDsOnReceipts() throws {
         let id = UUID().uuidString
         func validate(_ kind: DocumentPreview.Kind, _ revision: String?, _ lines: [String]) throws {
@@ -25,14 +36,40 @@ final class CaptureTests: XCTestCase {
     func testPrivateUpdateIntentSurvivesRelaunch() throws {
         let location = temporaryOutbox()
         defer { try? FileManager.default.removeItem(at: location.deletingLastPathComponent()) }
-        var capture = try Capture(text: "Delivery", account: owner, destination: .onlyMe)
-        capture.requestsReview = true
+        let capture = try Capture(text: "Slip B-02, CP01 R-210, listed 4, counted 3, 0 damaged",
+                                  account: owner, destination: .onlyMe)
         var outbox = Outbox()
         outbox.captures.append(capture)
         try outbox.write(to: location)
         let reopened = try Outbox.read(from: location)
-        XCTAssertEqual(reopened.captures(for: owner).first?.requestsReview, true)
+        var queued = try XCTUnwrap(reopened.captures(for: owner).first)
+        XCTAssertFalse(queued.shouldOpenDocumentReview(for: owner, needsSignIn: false))
+        XCTAssertTrue(queued.recordFailure(.unconfirmed))
+        XCTAssertThrowsError(try queued.confirm(receipt(for: queued, id: UUID().uuidString)))
+        XCTAssertFalse(queued.shouldOpenDocumentReview(for: owner, needsSignIn: false))
+        XCTAssertThrowsError(try queued.confirm(receipt(for: queued, audience: UploadAudience(kind: "project", project_id: "p"))))
+        XCTAssertFalse(queued.shouldOpenDocumentReview(for: owner, needsSignIn: false))
+        try queued.confirm(receipt(for: queued))
+        XCTAssertTrue(queued.shouldOpenDocumentReview(for: owner, needsSignIn: false))
+        XCTAssertFalse(queued.shouldOpenDocumentReview(for: owner, needsSignIn: true))
+        XCTAssertFalse(queued.shouldOpenDocumentReview(for: other, needsSignIn: false))
         XCTAssertTrue(reopened.captures(for: other).isEmpty)
+    }
+
+    func testReviewRoutingKeepsProjectNotesOrdinaryAndPrivateNotesRecoverable() throws {
+        let project = ProjectChoice(id: "prj_173204b6-3dc1-481d-b131-0026ef251242", name: "Survey")
+        let slip = "Slip B-02, CP01 R-210, listed 4, counted 3, 0 damaged"
+        var shared = try Capture(text: slip, account: owner, destination: .project(project))
+        try shared.confirm(receipt(for: shared))
+        XCTAssertNil(shared.reviewReceipt)
+        XCTAssertFalse(shared.shouldOpenDocumentReview(for: owner, needsSignIn: false))
+
+        for text in ["Draft a private revision.", "Can you update inventory?", "I counted 3 damaged boxes."] {
+            var note = try Capture(text: text, account: owner, destination: .onlyMe)
+            try note.confirm(receipt(for: note))
+            XCTAssertNotNil(note.reviewReceipt)
+            XCTAssertFalse(note.shouldOpenDocumentReview(for: owner, needsSignIn: false), text)
+        }
     }
 
     func testSaveReloadAndConfirmOnlyMatchingReceipt() throws {
@@ -81,7 +118,8 @@ final class CaptureTests: XCTestCase {
         var reopened = try Outbox.read(from: location)
         XCTAssertEqual(reopened.destination(for: owner), .project(survey))
         XCTAssertEqual(reopened.projects(for: owner), [survey])
-        XCTAssertNil(reopened.destination(for: other))
+        XCTAssertEqual(reopened.destination(for: other), .onlyMe)
+        XCTAssertNil(reopened.destination(for: other, allowPrivateDefault: false))
 
         let renamed = ProjectChoice(id: survey.id, name: "Site survey")
         reopened.replaceProjects([renamed], for: owner)
@@ -91,6 +129,25 @@ final class CaptureTests: XCTestCase {
         reopened.remember(.onlyMe, for: owner)
         reopened.replaceProjects([survey], for: owner)
         XCTAssertEqual(reopened.destination(for: owner), .onlyMe)
+    }
+
+    func testOnlyNewAccountDefaultsToPrivate() throws {
+        var outbox = Outbox()
+        XCTAssertEqual(outbox.destination(for: owner), .onlyMe)
+        XCTAssertNil(outbox.destination(for: owner, allowPrivateDefault: false))
+        outbox.replaceProjects([], for: owner)
+        XCTAssertEqual(outbox.destination(for: owner), .onlyMe)
+        XCTAssertEqual(outbox.destination(for: owner, allowPrivateDefault: false), .onlyMe)
+
+        let project = ProjectChoice(id: "prj_173204b6-3dc1-481d-b131-0026ef251242", name: "Survey")
+        outbox.captures.append(try Capture(text: "Old note", account: other, destination: .project(project)))
+        XCTAssertNil(outbox.destination(for: other))
+        outbox.replaceProjects([project], for: other)
+        XCTAssertNil(outbox.destination(for: other))
+        outbox.remember(.project(project), for: other)
+        XCTAssertEqual(outbox.destination(for: other), .project(project))
+        outbox.replaceProjects([], for: other)
+        XCTAssertNil(outbox.destination(for: other))
     }
 
     func testReadsAnOutboxWrittenBeforeDestinationsWereRemembered() throws {
