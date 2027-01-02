@@ -197,7 +197,7 @@ function App() {
       <Bar state={state} />
       {door && <Door state={state} />}
       {state.compose && !state.compose.hidden && <Compose state={state} />}
-      {state.captureReview && !state.concealed && <CaptureReview key={state.captureReview.contextId} target={state.captureReview} />}
+      {state.captureReview && <CaptureReview key={state.captureReview.contextId} target={state.captureReview} concealed={state.concealed} />}
       {!state.concealed && <ProjectSettings state={state} />}
       {sheet?.kind === 'tool-connect' ? !state.concealed && <ToolConnect sheet={sheet} />
         : sheet?.kind === 'tool-manage' ? !state.concealed && <ToolManage sheet={sheet} />

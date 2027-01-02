@@ -1,3 +1,4 @@
+import type { RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { NativeCommand, NativeView } from '@echo-brain/organization-api';
 import type { Expect } from '../../shared/protocol.js';
@@ -7,6 +8,7 @@ import { Page } from './icons.js';
 export interface ConnectedTarget { account: Expect; contextId: string }
 
 type Values = Record<string, string>;
+export interface ConnectedEdits { id: string; values: Values }
 type ReviewField = NonNullable<NativeView['fields']>[number];
 
 function fieldValues(view: NativeView, suggested = false): Values {
@@ -30,14 +32,21 @@ function FieldValue({ field, values, edit }: { field: ReviewField; values: Value
   </select>;
 }
 
-export function ConnectedReview({ target, close }: { target: ConnectedTarget; close(): void }) {
+export function ConnectedReview({ target, close, edits }: {
+  target: ConnectedTarget; close(): void; edits?: RefObject<ConnectedEdits>;
+}) {
   const [view, show] = useState<NativeView | null>(null);
-  const [values, edit] = useState<Values | null>(null);
+  const [values, setValues] = useState<Values | null>(null);
   const [busy, wait] = useState('');
   const [error, warn] = useState('');
   const panel = useRef<HTMLElement>(null);
   const active = useRef(false);
   const working = useRef(false);
+
+  function edit(next: Values) {
+    if (edits && view?.id) edits.current = { id: view.id, values: next };
+    setValues(next);
+  }
 
   async function run(command: NativeCommand) {
     if (working.current) return;
@@ -56,7 +65,13 @@ export function ConnectedReview({ target, close }: { target: ConnectedTarget; cl
     }
     show(next);
     requestAnimationFrame(() => panel.current?.scrollIntoView({ block: 'nearest' }));
-    edit(next.kind === 'form' && !suggests(next) ? fieldValues(next) : null);
+    const saved = edits?.current;
+    if (command.action === 'open' && saved && saved.id === next.id && (next.kind === 'form' || next.kind === 'draft')) {
+      setValues(saved.values);
+    } else {
+      if (edits) edits.current = null;
+      setValues(next.kind === 'form' && !suggests(next) ? fieldValues(next) : null);
+    }
   }
   useEffect(() => {
     active.current = true;

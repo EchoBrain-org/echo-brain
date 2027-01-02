@@ -7,6 +7,7 @@ test.afterEach(async () => { await run?.close(); });
 
 test('Capture previews a confirmed private delivery, and closing preserves its note', async () => {
   const actions: string[] = [];
+  let revision = '79fee546-e2de-4eca-9502-9b2968d76eb0';
   const server = createServer(async (request, response) => {
     if (request.method === 'GET') {
       response.writeHead(200, { 'ADMS-Native-Review': '1', 'ADMS-Review': '1' });
@@ -17,7 +18,7 @@ test('Capture previews a confirmed private delivery, and closing preserves its n
     for await (const chunk of request) body += String(chunk);
     actions.push(JSON.parse(body).action);
     response.end(JSON.stringify({ kind: 'draft', title: 'Inventory', detail: 'Record 92 rollers',
-      id: '79fee546-e2de-4eca-9502-9b2968d76eb0', lines: ['Count · 0 → 92'] }));
+      id: revision, fields: [{ key: 'counted', label: 'Counted', value: '92' }], lines: ['Count · 0 → 92'] }));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -41,10 +42,22 @@ test('Capture previews a confirmed private delivery, and closing preserves its n
     expect(posts()).toHaveLength(1);
     expect(posts()[0]!.body).toMatchObject({ text: note, audience: { kind: 'only_me' }, association_project_ids: [] });
     expect(actions).toEqual(['open']);
+    await review.getByRole('button', { name: 'Edit change' }).click();
+    const count = page.getByLabel('Counted', { exact: true });
+    await count.fill('91');
     await emit(app, 'echo-test:conceal');
     await expect(review).toHaveCount(0);
+    await expect(count).toHaveCount(0);
+    await emit(app, 'echo-test:resume');
+    await expect(count).toHaveValue('91', { timeout: 3000 });
+    await expect(review.getByRole('button', { name: 'Approve & save' })).toHaveCount(0);
+    await expect(modal).toBeFocused();
+    await emit(app, 'echo-test:conceal');
+    await expect(count).toHaveCount(0);
+    revision = '79fee546-e2de-4eca-9502-9b2968d76eb1';
     await emit(app, 'echo-test:resume');
     await expect(review).toContainText('Count · 0 → 92');
+    await expect(count).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(modal).toHaveCount(0);
     await expect(page.getByTestId('ask-field')).toBeFocused();

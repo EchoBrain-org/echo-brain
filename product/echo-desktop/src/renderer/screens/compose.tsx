@@ -7,7 +7,7 @@ import {
   projectNames, removeFile, sendCompose, setComposeText, tickProject, toggleOnlyMe, type ComposeState, type State,
 } from '../store.js';
 import { useDropTarget } from './drop.js';
-import { ConnectedReview } from './connected-review.js';
+import { ConnectedReview, type ConnectedEdits } from './connected-review.js';
 import { Caret, Check, Clip, Close, Lock } from './icons.js';
 import { ProjectPicker } from './project-picker.js';
 
@@ -241,13 +241,15 @@ export function Compose({ state }: { state: State }) {
   );
 }
 
-export function CaptureReview({ target }: { target: NonNullable<State['captureReview']> }) {
+export function CaptureReview({ target, concealed }: { target: NonNullable<State['captureReview']>; concealed: boolean }) {
   const sheet = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { sheet.current?.focus(); }, []);
+  const edits = useRef<ConnectedEdits>(null);
+  useLayoutEffect(() => { sheet.current?.focus(); }, [concealed]);
+  if (concealed) return null;
   return <div class="overlay">
     <div class="sheet capture-review" role="dialog" aria-modal="true" aria-label="Document review" tabIndex={-1}
       ref={sheet} onKeyDown={event => trapTab(event, sheet.current)}>
-      <ConnectedReview target={target} close={closeCaptureReview} />
+      <ConnectedReview target={target} close={closeCaptureReview} edits={edits} />
     </div>
   </div>;
 }
