@@ -234,7 +234,10 @@ describe('view models copy only what the renderer may see', () => {
   });
 
   it('reads a stored note or saved document as saved, anything else as unknown', () => {
-    expect(writeStatusView({ kind: 'echo-person-update-saved-v3', status: 'stored' }, 'note')).toEqual({ state: 'saved' });
+    const saved = { schema_version: 3, kind: 'echo-person-update-saved-v3', status: 'stored', request_id: REQUEST('1'), context_id: NOTE, received_at: AT };
+    expect(writeStatusView(saved, 'note', REQUEST('1'))).toEqual({ state: 'saved', request_id: REQUEST('1'), context_id: NOTE, received_at: AT });
+    expect(() => writeStatusView(saved, 'note', REQUEST('2'))).toThrow(ViewError);
+    expect(() => writeStatusView({ ...saved, context_id: 'other' }, 'note', REQUEST('1'))).toThrow(ViewError);
     expect(writeStatusView({ ok: true, result: { state: 'saved' } }, 'document')).toEqual({ state: 'saved' });
     for (const other of [{ kind: 'echo-person-update-saved-v3', status: 'pending' }, { kind: 'echo-person-update-receipt-v3', status: 'stored' }]) expect(writeStatusView(other, 'note')).toEqual({ state: 'unknown' });
   });

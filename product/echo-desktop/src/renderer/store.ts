@@ -8,7 +8,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type {
   AccountCommand, AnswerSource, AppStatus, ApprovedRecord, AskCheckResult, AskChoice, AskResearchSubject, AskProgressNotice, AskReceipt, AskScope, Audience, ConnectedTool,
   ContextContent, DocumentText, Employee, Expect, Extraction, Failure, FileHandle, HomeView, ItemRef, ListItem, ListScope, Member, OpenItemsView, OpenItemView,
-  ProjectChange, NoticeTarget, ProjectScope, ProjectSummary, ProjectToolMapping, ToolChoicesPage, Receipt, RecordRef, Result,
+  ProjectChange, NoticeTarget, ProjectScope, ProjectSummary, ProjectToolMapping, ToolChoicesPage, Receipt, RecordRef, Result, WriteStatus,
   RunsResults, SourceEvidence, PendingTurn, TimelineEntry, TimelineTurn, ToolAttempt, ExternalAnswerSource, UpdateState,
 } from '../shared/protocol.js';
 import { ACCOUNT_GONE, isWriteCall, MAX_COPY_CHARACTERS, MAX_REQUEST_BYTES, sameExpect, SESSION_ENDED, subjectCitation } from '../shared/protocol.js';
@@ -24,6 +24,7 @@ import {
 import { openerOf } from './openers.js';
 import { PROGRESS_AFTER_MS, startProgress, withStep, type AskProgress } from './progress.js';
 import { PROJECT_READS_AT_ONCE, unowned } from './altitude.js';
+import { isDelivery, wantsDocumentReview } from './document-intent.js';
 import { dropFile, rpc } from './api.js';
 import { reviewsForHome, watchReviewLinks } from './document-reviews.js';
 import { renamedProject, reread } from './feed.js';
@@ -197,6 +198,7 @@ export interface ComposeState {
   /** unknown: the save may or may not have arrived; the text is locked. */
   status: 'editing' | 'sending' | 'error' | 'unknown' | 'checking';
   requestId: string;
+  previewRequested?: boolean;
   /** A file whose outcome was unknown: the client keeps a private copy to resend it. */
   kept: boolean;
   failure?: Failure;
@@ -500,6 +502,7 @@ export interface State {
   timeline: TimelineState;
   sources: SourcesState | null;
   compose: ComposeState | null;
+  captureReview: { account: Expect; contextId: string } | null;
   /** Where the last confirmed save went, until the next capture or page. */
   toast: string | null;
   /** Counts each toast shown, so one that says the same again stays its own time. */
@@ -585,7 +588,7 @@ function rememberedSidebar(): boolean {
 let state: State = {
   status: null, booting: true, route: { page: 'home' }, projects: { items: [], loading: false },
   archivedProjects: { items: [], loading: false }, list: null, roster: null, reader: null, recordedMeetings: new Set(), change: null, projectSettings: null,
-  barScope: { kind: 'global' }, barText: '', ask: null, timeline: { loading: false, entries: [], turns: [], checks: {} }, sources: null, compose: null, toast: null, toastShown: 0,
+  barScope: { kind: 'global' }, barText: '', ask: null, timeline: { loading: false, entries: [], turns: [], checks: {} }, sources: null, compose: null, captureReview: null, toast: null, toastShown: 0,
   concealed: false, signin: { phase: 'idle', form: false }, sheet: null, startFailed: false, sidebarOpen: rememberedSidebar(), organization: null, tools: null,
   employeeWrite: null, home: null, decision: null, followUps: null, impactLine: null, projectLine: null, projectReads: null, news: new Set(), visit: null,
   update: { state: 'none' }, updateFailure: null, altitude: emptyAltitude(), askCards: { cards: {}, picker: null },
@@ -613,7 +616,7 @@ export function sheetShown(current: State = state): Sheet | null {
 
 /** Something is up over the page that owns the keyboard, its Escape and its focus: Capture, a sheet, a project settings dialog. */
 export function sheetUp(current: State = state): boolean {
-  return Boolean((current.compose && !current.compose.hidden) || sheetShown(current) || projectSettingsModal(current));
+  return Boolean((current.compose && !current.compose.hidden) || current.captureReview || sheetShown(current) || projectSettingsModal(current));
 }
 
 /** A toast that says something went well goes by itself; one that warns stays until the next page. */
@@ -743,11 +746,12 @@ function applyStatus(status: AppStatus): void {
   const same = sameExpect(lastAccount, next);
   const readTimeline = !!next && (!same || !wasSignedIn);
   const loading = !!next && (readTimeline || state.timeline.loading);
-  set({ status, booting: false, startFailed: false, ...(loading === state.timeline.loading ? {} : { timeline: { ...state.timeline, loading } }) });
+  const refreshed = status.document_reviews && sameExpect(before, next) && state.status?.adms ? { ...status, adms: true as const } : status;
+  set({ status: refreshed, booting: false, startFailed: false, ...(loading === state.timeline.loading ? {} : { timeline: { ...state.timeline, loading } }) });
   // Keep local status available offline. An older reply cannot turn on a different account's handoff.
   const account = expect();
   if (account && status.document_reviews) void admsEnabled(account).then(enabled => {
-    if (enabled && state.status === status) set({ status: { ...status, adms: true } });
+    if (state.status === refreshed) set({ status: enabled ? { ...status, adms: true } : status });
   });
   // Signed out: the sign-in page covers everything until someone signs in. Only me, and what was read in it, goes.
   if (!next) {
@@ -813,7 +817,7 @@ function forgetAccount(): void {
   projectsKnown = false;
   emptyBar();
   set({ route: { page: 'home' }, list: null, roster: null, reader: null, ask: null, sources: null, sheet: null, toast: null,
-    barScope: { kind: 'global' }, projects: { items: [], loading: false }, archivedProjects: { items: [], loading: false },
+    captureReview: null, barScope: { kind: 'global' }, projects: { items: [], loading: false }, archivedProjects: { items: [], loading: false },
     projectSettings: null, organization: null, tools: null, employeeWrite: null, home: null, decision: null, followUps: null, impactLine: null,
     projectLine: null, projectReads: null, news: new Set(), visit: null, altitude: emptyAltitude() });
   forgetSeen();
@@ -4078,7 +4082,7 @@ async function askAs(how: AskHow, scope: AskScope, pending?: PendingTurn): Promi
   // Only a fresh, explicit, single-purpose command can bypass excerpt selection.
   // Replaying a saved conversation never submits a note.
   if (authored && how.kind === 'typed' && kept.document_update && !kept.follow_ups?.length
-      && kept.document_update.text === typed.trim() && /^(?:please\s+)?(?:update|record|edit|log|change|revise)\s/i.test(typed.trim())) {
+      && kept.document_update.text === typed.trim() && wantsDocumentReview(typed, true)) {
     freshReview = { id: turn.id, seq: mine };
   }
   set({ ask: { ...state.ask, thread: { id: landed, entered: true }, asking: null, asked: [...state.ask.asked, turn.id], took: shown } });
@@ -4818,9 +4822,20 @@ function emptyBar(): void {
   if (state.barText !== '') set({ barText: '' });
 }
 
+export function barPreviewsDelivery(current: State): boolean {
+  return (current.route.page === 'home' || current.route.page === 'only-me') && current.barScope.kind === 'global'
+    && current.status?.adms === true && current.status.document_reviews === true && !current.concealed
+    && !current.ask && !current.reader && !current.compose && !sheetUp(current) && isDelivery(current.barText);
+}
+
 export function submitBar(): void {
   const text = state.barText;
   if (text.trim() === '' || askBusy()) return;
+  if (barPreviewsDelivery(state)) {
+    set({ barText: '', toast: null, compose: { ...fresh(null), text } });
+    void sendCompose();
+    return;
+  }
   emptyBar();
   void ask(text, state.barScope);
 }
@@ -4961,6 +4976,7 @@ function onScreen(): ProjectSummary | null {
  * read a capture).
  */
 export function openCompose(): void {
+  if (state.captureReview) return;
   const current = state.compose;
   set({ toast: null });
   setCompose(current ? { ...current, hidden: false } : fresh(onScreen()));
@@ -4971,6 +4987,7 @@ export function openCompose(): void {
  * in no project. Whatever page was left open never picks who can read it.
  */
 export function openCapture(): void {
+  if (state.captureReview) return;
   const current = state.compose;
   // New project stays in front, as Capture would open under it. Files dropped on it go into its project.
   if (sheetShown()?.kind === 'new-project' || projectSettingsModal()) return;
@@ -4995,7 +5012,7 @@ function editCompose(patch: Partial<ComposeState>): void {
   const changesContent = 'text' in patch || 'file' in patch || 'projects' in patch || 'place' in patch || 'onlyMe' in patch;
   if (changesContent) release(compose);
   setCompose({ ...compose, notice: undefined, ...patch,
-    ...(changesContent ? { requestId: crypto.randomUUID(), kept: false, status: 'editing' as const, failure: undefined } : {}) });
+    ...(changesContent ? { requestId: crypto.randomUUID(), kept: false, previewRequested: undefined, status: 'editing' as const, failure: undefined } : {}) });
 }
 
 export function setComposeText(text: string): void { editCompose({ text }); }
@@ -5105,6 +5122,15 @@ export const EXTRACTION: Record<Extraction, string> = {
 
 const SAVED_FOR_YOU = 'Saved for you';
 
+export function composeWantsDocumentReview(current: State, compose: ComposeState): boolean {
+  return current.status?.adms === true && current.status.document_reviews === true && !compose.file && compose.place === 'none'
+    && compose.projects.length === 0 && wantsDocumentReview(compose.text);
+}
+
+export function closeCaptureReview(): void {
+  if (state.captureReview) set({ captureReview: null, toast: SAVED_FOR_YOU });
+}
+
 function savedLabel(compose: ComposeState, extraction: Extraction | undefined): string {
   const where = compose.place === 'team' ? 'Shared with your organization'
     : compose.place === 'projects' && compose.projects.length > 0 ? `Saved to ${projectNames(compose.projects)}${compose.onlyMe ? ' · only you' : ''}` : SAVED_FOR_YOU;
@@ -5137,10 +5163,14 @@ function acknowledgeSavedNote(compose: ComposeState, receivedAt: string): void {
  * where it went. The list on screen that holds it is read again: Only me
  * holds every save only you can read, a project page what is filed in it.
  */
-function saved(compose: ComposeState, extraction: Extraction | undefined, receivedAt?: string): void {
-  if (!compose.file && receivedAt !== undefined) acknowledgeSavedNote(compose, receivedAt);
-  setCompose(null);
-  set({ toast: savedLabel(compose, extraction) });
+function saved(compose: ComposeState, account: Expect, receipt: Receipt | WriteStatus): void {
+  const { extraction, received_at, request_id, context_id } = receipt;
+  if (!compose.file && received_at !== undefined) acknowledgeSavedNote(compose, received_at);
+  const captureReview = compose.previewRequested && composeWantsDocumentReview(state, compose) && request_id === compose.requestId
+    && context_id && /^ctx_[0-9a-f]{64}$/.test(context_id) && (!('audience' in receipt) || receipt.audience.kind === 'only-me')
+    ? { account, contextId: context_id } : null;
+  set({ compose: null, captureReview, toast: captureReview ? null : savedLabel(compose, extraction) });
+  unresolvedChanged();
   const route = state.route;
   if (route.page === 'only-me' && audienceOf(compose).kind === 'only-me') refreshList({ kind: 'only-me' });
   if (route.page === 'project' && filedIn(compose).includes(route.project.project_id)) refreshList({ kind: 'project', project_id: route.project.project_id });
@@ -5166,14 +5196,19 @@ export async function sendCompose(): Promise<void> {
     return;
   }
   // ⌘↩ from the place list saves: the list closes with what is ticked.
-  setCompose({ ...compose, status: 'sending', picking: null, failure: undefined, confirmNew: false, notice: undefined });
+  setCompose({ ...compose, status: 'sending', picking: null, failure: undefined, confirmNew: false, notice: undefined,
+    previewRequested: retrying ? compose.previewRequested : composeWantsDocumentReview(state, compose) });
   const audience = audienceOf(compose);
   const project_ids = filedIn(compose);
   const result = compose.file
     ? await sendDocument(account, compose.requestId, audience, retrying ? null : { file: compose.file, title: compose.file.name, project_ids })
     : await rpc('notes.submit', { expect: account, request_id: compose.requestId, text: compose.text, audience, project_ids });
   const current = state.compose;
-  if (current?.seq !== compose.seq) return;
+  if (current?.seq !== compose.seq || current.requestId !== compose.requestId) return;
+  if (!sameAccount(account) || (result.ok && result.value.request_id !== undefined && result.value.request_id !== compose.requestId)) {
+    setCompose({ ...current, status: 'unknown' });
+    return;
+  }
   if (!result.ok) {
     const unknown = outcomeUnknown(result.failure, retrying);
     setCompose({ ...current, status: unknown ? 'unknown' : 'error', failure: result.failure, hidden: false,
@@ -5181,7 +5216,7 @@ export async function sendCompose(): Promise<void> {
     accountLost(result.failure);
     return;
   }
-  saved(current, result.value.extraction, result.value.received_at);
+  saved(current, account, result.value);
 }
 
 export async function checkCompose(): Promise<void> {
@@ -5191,8 +5226,12 @@ export async function checkCompose(): Promise<void> {
   setCompose({ ...compose, status: 'checking', confirmNew: false });
   const result = await rpc('writes.status', { expect: account, request_id: compose.requestId, kind: compose.file ? 'document' : 'note' });
   const current = state.compose;
-  if (current?.seq !== compose.seq) return;
-  if (result.ok && result.value.state === 'saved') { saved(current, result.value.extraction, result.value.received_at); return; }
+  if (current?.seq !== compose.seq || current.requestId !== compose.requestId) return;
+  if (!sameAccount(account)) return;
+  if (result.ok && result.value.state === 'saved' &&
+      (result.value.request_id === compose.requestId || (compose.file && result.value.request_id === undefined))) {
+    saved(current, account, result.value); return;
+  }
   if (result.ok && result.value.state === 'not_saved') {
     // It never arrived: sending the same request again is safe.
     setCompose({ ...current, status: 'error', failure: { code: 'not_saved', retryable: true } });
@@ -5222,7 +5261,7 @@ const NOT_ATTACHED = 'The file was not attached.';
 /** A drop can land: someone is signed in, no account sheet is up, and it is one file. */
 export function canDrop(event: DragEvent): boolean {
   const items = event.dataTransfer?.items;
-  return state.status?.signed_in === true && !sheetShown() && !projectSettingsModal() && items?.length === 1 && items[0]!.kind === 'file';
+  return state.status?.signed_in === true && !state.captureReview && !sheetShown() && !projectSettingsModal() && items?.length === 1 && items[0]!.kind === 'file';
 }
 
 /**
@@ -5233,11 +5272,11 @@ export function canDrop(event: DragEvent): boolean {
  * attached.
  */
 export async function acceptDrop(file: File, on: ProjectSummary | 'window' | 'sheet'): Promise<void> {
-  if (!expect() || sheetShown() || projectSettingsModal()) return;
+  if (!expect() || state.captureReview || sheetShown() || projectSettingsModal()) return;
   const target = on === 'sheet' ? null : on === 'window' ? (state.route.page === 'project' ? state.route.project : null) : on;
   if (target?.status === 'archived') { set({ toast: 'Restore this project to add files or notes.' }); return; }
   const result = await dropFile(file);
-  if (!expect() || sheetShown() || projectSettingsModal()) return;
+  if (!expect() || state.captureReview || sheetShown() || projectSettingsModal()) return;
   const current = state.compose;
   if (current && (locked(current) || current.text.trim() !== '')) {
     setCompose({ ...current, hidden: false, notice: locked(current) ? NOT_ATTACHED : `${NOT_ATTACHED} Save this note first.` });

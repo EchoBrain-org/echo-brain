@@ -131,7 +131,7 @@ struct CaptureBar: View {
     }
 
     private var typeCell: some View {
-        Button { opened = true } label: { cell(Face(title: "Type", icon: "keyboard")) }
+        Button { opened = true } label: { cell(Face(title: "Type a note", icon: "keyboard")) }
             .buttonStyle(CellButtonStyle())
             .overlay(alignment: .leading) { divider.opacity(face == nil ? 1 : 0) }
             .disabled(!store.canTalk || face != nil)
@@ -151,7 +151,7 @@ struct CaptureBar: View {
                 .padding(.horizontal, 12)
                 .accessibilityIdentifier("captureText")
             Button { send() } label: {
-                Text("Send")
+                Text(store.destination == .onlyMe && wantsDocumentReview(store.draft) ? "Preview" : "Send")
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 12)
                     .frame(minWidth: 88, maxHeight: .infinity)

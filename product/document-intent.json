@@ -1,0 +1,7 @@
+{
+  "exclude": "[?？]|\\b(?:if|whether|unless|maybe|remind|reminder|tomorrow|never|not|please ask|instead|example|don['’]?t|cannot|can['’]?t|shouldn['’]?t|without|no need to|just a note)\\b|\\b(?:and|then)\\s+(?:ask|send|tell|remind|email|message|create|notify|assign)\\b",
+  "command": "^(?:please\\s+)?(?:update|edit|revise|change|record|log|add|append|correct)\\s+(?!me\\b|us\\b|the team\\b|everyone\\b)",
+  "document": "\\b(?:documents?|docs?|files?|logs?|trackers?|spreadsheets?|workbooks?|inventory|readme|changelog|runbook|checklist|manual|ledger|register|receiving|deliveries|packing slip)\\b|\\.(?:md|csv|xlsx)\\b",
+  "delivery": "^(?:(?:please\\s+)?(?:record|log|add)\\s+(?:this\\s+)?(?:delivery[.,:]?\\s+)?)?(?:(?:packing|delivery|receiving)\\s+)?slip\\s+(?:(?:number|id)\\s+)?#?[a-z0-9][a-z0-9._/-]*",
+  "quantities": "\\b(?:listed|counted|damaged|received)\\b"
+}

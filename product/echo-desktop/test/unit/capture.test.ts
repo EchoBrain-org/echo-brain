@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { byTestId, cover, elements, fail, flush, Held, numbered, ok, plainHooks, project, render, rpcFor, startStore, storeLifecycle, text } from './harness.js';
+import { ACCOUNT, byTestId, cover, elements, fail, flush, Held, numbered, ok, plainHooks, project, render, rpcFor, startStore, storeLifecycle, text } from './harness.js';
 import { MAX_REQUEST_BYTES } from '../../src/shared/protocol.js';
 
 const { rpc, dropFile } = vi.hoisted(() => ({ rpc: vi.fn(), dropFile: vi.fn() }));
@@ -286,5 +286,97 @@ describe('files and unresolved captures', () => {
     store.openCompose(); store.setComposeText('Everyone'); store.choosePlace('team'); await store.sendCompose(); await flush();
     expect(store.getState().toast).toBe('Shared with your organization');
     expect(sent('list.page')).toHaveLength(before + 2);
+  });
+});
+
+
+describe('connected document capture', () => {
+  const note = 'Update inventory with 92 rollers\n';
+  const contextId = 'ctx_' + 'a'.repeat(64);
+  async function startConnected() {
+    held.hold('app.status')(ok({ signed_in: true, account: ACCOUNT, document_reviews: true }));
+    const store = await startStore();
+    expect(store.getState().status?.adms).toBe(true);
+    store.openCapture();
+    store.setComposeText(note);
+    return store;
+  }
+  it('offers preview and opens only the confirmed private note; closing retains its saved destination', async () => {
+    const store = await startConnected();
+    expect(text(byTestId(await sheet(store), 'compose-send'))).toContain('Preview changes');
+    const pending = held.hold('notes.submit');
+    const sending = store.sendCompose();
+    const { request_id } = sent('notes.submit')[0];
+    expect(store.getState()).toMatchObject({ captureReview: null });
+    expect(sent('notes.submit')[0]).toMatchObject({ text: note, audience: { kind: 'only-me' }, project_ids: [] });
+    pending(ok({ request_id, context_id: contextId, audience: { kind: 'only-me' } }));
+    await sending;
+    expect(store.getState()).toMatchObject({ compose: null, captureReview: { contextId, account: { authority: ACCOUNT.authority, membership_id: ACCOUNT.membership_id } } });
+    store.closeCaptureReview();
+    expect(store.getState()).toMatchObject({ captureReview: null, toast: 'Saved for you' });
+    expect(sent('notes.submit')).toHaveLength(1);
+  });
+  it.each(['team', 'project', 'locked-project', 'ordinary', 'bad-receipt', 'missing-context'] as const)('keeps %s out of connected review', async kind => {
+    const store = await startConnected();
+    if (kind === 'team') store.choosePlace('team');
+    if (kind === 'project' || kind === 'locked-project') {
+      store.openProjects(); store.tickProject(apollo); store.closeProjects();
+      if (kind === 'locked-project') store.toggleOnlyMe();
+    }
+    if (kind === 'ordinary') store.setComposeText('Tuesday meeting');
+    if (!kind.endsWith('receipt') && kind !== 'missing-context') expect(text(byTestId(await sheet(store), 'compose-send'))).not.toContain('Preview changes');
+    const pending = held.hold('notes.submit');
+    const sending = store.sendCompose();
+    const submitted = sent('notes.submit')[0];
+    pending(ok({ request_id: kind === 'bad-receipt' ? 'other' : submitted.request_id,
+      ...(kind === 'missing-context' ? {} : { context_id: contextId }), audience: submitted.audience }));
+    await sending;
+    expect(store.getState().captureReview).toBeNull();
+    if (kind === 'bad-receipt') expect(store.getState().compose?.status).toBe('unknown');
+    else expect(store.getState().compose).toBeNull();
+    expect(sent('notes.submit')).toHaveLength(1);
+  });
+  it('opens a review after matching write status without submitting again', async () => {
+    const store = await startConnected();
+    await unconfirmed(store);
+    expect(store.getState().captureReview).toBeNull();
+    held.hold('writes.status')(ok({ state: 'saved', request_id: sent('notes.submit')[0].request_id, context_id: contextId }));
+    await store.checkCompose();
+    expect(store.getState()).toMatchObject({ compose: null, captureReview: { contextId } });
+    expect(sent('notes.submit')).toHaveLength(1);
+  });
+  it('ignores a recovery for another request', async () => {
+    const store = await startConnected();
+    await unconfirmed(store);
+    held.hold('writes.status')(ok({ state: 'saved', request_id: 'other', context_id: contextId }));
+    await store.checkCompose();
+    expect(store.getState().captureReview).toBeNull();
+    expect(store.getState().compose?.status).toBe('unknown');
+  });
+  it('retains the same account integration during its refresh and removes it when disabled', async () => {
+    const store = await startConnected();
+    const integrations = held.hold('account.integrations');
+    held.hold('app.status')(ok({ signed_in: true, account: ACCOUNT, document_reviews: true }));
+    await store.refreshStatus();
+    expect(store.getState().status?.adms).toBe(true);
+    integrations(ok({ enabled: [] }));
+    await flush();
+    expect(store.getState().status?.adms).toBeUndefined();
+    expect(text(byTestId(await sheet(store), 'compose-send'))).not.toContain('Preview changes');
+  });
+  it('drops a pending receipt when the account changes', async () => {
+    const store = await startConnected();
+    const pending = held.hold('notes.submit');
+    const sending = store.sendCompose();
+    const { request_id } = sent('notes.submit')[0];
+    held.hold('app.status')(ok({ signed_in: true, account: { ...ACCOUNT, membership_id: 'other' }, document_reviews: true }));
+    const integrations = held.hold('account.integrations');
+    await store.refreshStatus();
+    expect(store.getState().status?.adms).toBeUndefined();
+    pending(ok({ request_id, context_id: contextId, audience: { kind: 'only-me' } }));
+    await sending;
+    expect(store.getState()).toMatchObject({ compose: null, captureReview: null });
+    integrations(ok({ enabled: [] }));
+    await flush();
   });
 });

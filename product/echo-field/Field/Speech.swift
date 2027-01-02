@@ -120,6 +120,7 @@ private actor Recording {
         (results, heard) = AsyncStream.makeStream()
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
+        request.contextualStrings = ["receiving slip", "listed", "counted", "damaged", "usable", "update inventory"]
     }
 
     func begin() throws {

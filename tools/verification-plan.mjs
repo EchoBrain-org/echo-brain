@@ -31,6 +31,7 @@ export const JOB_INPUTS = Object.freeze({
   desktop_app: Object.freeze([
     ...SHARED_CLIENT_BUILD_INPUTS,
     'product/echo-desktop/',
+    'product/document-intent.json',
     'deploy/release/release-artifact-validation.mjs',
     'tools/clean-v1-release.mjs',
     'tools/ci-runner-info.mjs',

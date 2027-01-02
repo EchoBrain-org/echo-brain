@@ -104,9 +104,17 @@ Desktop checks the signed-in organization's settings again before handing
 off a note. If the Authority cannot confirm ADMS availability, the handoff
 stays closed. Use matching Desktop, Person client and Authority builds.
 
-Start by opening a note in **Only me**, then choose **Update document**.
-The note's audience determines whether you can start a review. A project note stays shared with its
-members. A private note stays eligible even when you file it in a project.
+For a delivery, type “Slip B-02, CP01 R-210, listed 4, counted 3, 0 damaged”
+in the empty Home bar. **Preview · Only me** means Enter saves one private
+note and opens a connected review. In Capture, a clear private document
+instruction such as “Update inventory.csv with three rollers” also offers
+**Preview changes**. You can close the review and keep the note.
+
+Both apps use the [same local rules](../document-intent.json) to recognize
+instructions. A preview starts only after a matching private receipt.
+Questions, ordinary notes and shared captures keep their existing paths.
+To start manually, open an **Only me** note and choose **Update document**.
+A private note stays eligible even when you file it in a project.
 
 You can also start a connected folder review in **Ask**. For example, type
 “Record 92 rollers in Inventory.csv and ask Pat to order eight more.”
@@ -192,13 +200,16 @@ to the installed executable.
 Use an ADMS build advertising `native-review-v1` with
 `ADMS_ECHO_RECEIPTS=1`. A browser-only build cannot open a native review.
 
-1. Choose **Connected folder** from the note. A receiving request can go
-   directly to its tracker. For a mapped folder, check the destination and
+1. If starting from a saved note, choose **Connected folder**. A receiving
+   request can go directly to its tracker. For a mapped folder, check the destination and
    model before choosing it. The model receives the note and relevant file
    contents. The original stays on the Mac.
 2. Check the exact Markdown or CSV changes, or the delivery count, shortage,
-   damaged units and resulting balance. Edit and preview any corrections.
-   A changed preview invalidates the earlier approval control.
+   damaged units and resulting balance. Use **+** or **−** to recalculate, or
+   **Edit change** to adjust any field. A fresh preview replaces the old one.
+   If speech joined a part number and counts, ECHO may suggest a split
+   using a unique part from the tracker. **Yes, preview** sends the proposed
+   values for validation. **Edit details** lets you correct them first.
 3. **Approve & save** applies the displayed changes. ADMS checks the original
    again, saves and verifies the disk result. For a multi-file change each
    file saves separately. Check any partial result before continuing.

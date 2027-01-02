@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'product/echo-field/**'
+      - 'product/document-intent.json'
       - '.github/workflows/echo-field.yml'
 
 permissions:

@@ -13,7 +13,7 @@ export interface NativeView {
   id?: string;
   choices?: { id: string; label: string }[];
   lines?: string[];
-  fields?: { key: string; label: string; value: string; options?: { value: string; label: string }[] }[];
+  fields?: { key: string; label: string; value: string; suggestion?: string; options?: { value: string; label: string }[] }[];
 }
 export interface NativeJob { request_id: string; context_id: string; command: NativeCommand }
 export type NativeExchange = ({ op: 'submit' } & NativeJob) | { op: 'check'; request_id: string }
@@ -57,9 +57,13 @@ export function nativeCommand(value: unknown): NativeCommand {
   }
 }
 
-function reviewField(value: unknown) {
+function reviewField(value: unknown, form: boolean) {
   const field = asRecord(value, 'Field');
-  const entry = { key: fieldKey(field.key), label: text(field.label), value: text(field.value) };
+  const entry: NonNullable<NativeView['fields']>[number] = { key: fieldKey(field.key), label: text(field.label), value: text(field.value) };
+  if (field.suggestion !== undefined) {
+    if (!form || entry.value !== '' || !text(field.suggestion).trim()) fail('Unexpected suggestion');
+    entry.suggestion = text(field.suggestion);
+  }
   if (field.options === undefined) return entry;
   if (!Array.isArray(field.options)) fail('Invalid field options');
   const options = field.options.map((option: unknown) => {
@@ -92,7 +96,7 @@ export function nativeView(value: unknown): NativeView {
   } else if (r.choices !== undefined) fail('Unexpected destinations');
   if (r.fields !== undefined) {
     if (!Array.isArray(r.fields) || (kind !== 'draft' && kind !== 'form')) fail('Invalid fields');
-    view.fields = r.fields.map(reviewField);
+    view.fields = r.fields.map(field => reviewField(field, kind === 'form'));
     if (new Set(view.fields.map(f => f.key)).size !== view.fields.length) fail('Duplicate field');
   }
   if (kind === 'form' && !view.fields?.length) fail('Missing fields');

@@ -90,8 +90,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send(200, {
                 "schema_version": 2, "kind": "echo-project-list-v2", "next_cursor": None,
-                "items": [{"schema_version": 2, "kind": "echo-project-summary-v2", "project_id": PROJECT_ID,
-                           "name": "Site Survey", "created_at": expiry(), "role": "member", "status": "active"}],
+                "items": [] if mode == "withdrawn" else [
+                    {"schema_version": 2, "kind": "echo-project-summary-v2", "project_id": PROJECT_ID,
+                     "name": "Site Survey", "created_at": expiry(), "role": "member", "status": "active"}
+                ],
             })
         else:
             self.send(404)
@@ -142,7 +144,37 @@ class Handler(BaseHTTPRequestHandler):
                 mode = "already_saved"
                 self.drop_connection()
                 return
-            if action == "open" and mode == "already_saved":
+            note = json.loads(submissions[-1])["text"] if submissions else ""
+            corrected = "58f69a14-f66c-4c32-ae75-fc86d54a48cd"
+            if note.startswith("Slip B-03"):
+                view = {"title": "Receiving tracker"}
+                if action == "open":
+                    view.update(kind="draft", id=revision, detail="Record delivery", lines=["Usable · 0 → 3"],
+                                fields=[{"key": "damaged", "label": "Damaged", "value": "0"}])
+                elif data["command"] == {"action": "correct", "id": revision, "values": {"damaged": "1"}}:
+                    view.update(kind="draft", id=corrected, detail="Record delivery", lines=["Usable · 0 → 2"])
+                elif data["command"] == {"action": "approve", "id": corrected}:
+                    view.update(kind="saved", detail="Saved and verified on disk", lines=["Usable · 2", "Needed · 8"])
+                else:
+                    self.send(400)
+                    return
+            elif note.startswith("Slip 701CP03R"):
+                counts = {"listed": "4", "counted": "3", "damaged": "0"}
+                values = {"slip": "701", "key": "CP03 / R-210", **counts}
+                view = {"title": "Receiving tracker"}
+                if action == "open":
+                    view.update(kind="form", id=revision, detail="Did you mean these counts for “counted 30 damaged”?",
+                                fields=[{"key": k, "label": k, "value": "" if k in counts else v,
+                                         **({"suggestion": v} if k in counts else {})} for k, v in values.items()])
+                elif data["command"] == {"action": "correct", "id": revision, "values": values}:
+                    view.update(kind="draft", id=corrected, detail="Record delivery",
+                                lines=["Short · 1", "Usable · 0 → 3", "Needed · 8 → 5"])
+                elif data["command"] == {"action": "approve", "id": corrected}:
+                    view.update(kind="saved", detail="Saved and verified on disk", lines=["Usable · 3", "Needed · 5"])
+                else:
+                    self.send(400)
+                    return
+            elif action == "open" and mode == "already_saved":
                 view = {"kind": "saved", "title": "Already saved", "detail": "1 receiving line verified on disk.",
                         "lines": ["Receipt B-02"]}
             elif action == "open":

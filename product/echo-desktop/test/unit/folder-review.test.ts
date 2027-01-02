@@ -192,3 +192,43 @@ it('also checks the live host status after probing and rejects a malformed previ
   expect(await reviewFolder(params, options)).toMatchObject({ ok: false, failure: { code: 'unavailable' } });
   expect(options.openExternal).not.toHaveBeenCalled();
 });
+
+const voice = 'Slip 701CP03R 210 listed for counted 30 damaged';
+const part = 'CP03 / R-210';
+const revision = 'ae84ef42-1789-4547-9a0f-80508392ca7a';
+async function incompleteDelivery(text: string, keys: string[], command = { action: 'open' } as const) {
+  const options = fixture();
+  options.callHost.mockResolvedValueOnce(page(null, { text }));
+  const fields = Object.entries({ slip: '701CP03R', key: '', date: '2027-01-01', listed: '210', counted: '', damaged: '', location: '' })
+    .map(([key, value]) => ({ key, value, label: key, ...(key === 'key' ? { options: keys.map(value => ({ value, label: value })) } : {}) }));
+  respond = res => {
+    res.writeHead(200, { 'ADMS-Native-Review': '1', 'ADMS-Review': '1' });
+    res.end(JSON.stringify({ kind: 'form', id: revision, title: 'Receiving', detail: 'Please confirm', fields }));
+  };
+  const result = await reviewFolder({ ...params, command }, options);
+  if (!result.ok) throw new Error('Review refused');
+  return result.value;
+}
+
+it('offers a catalog-backed split and explicitly asks about merged speech without submitting a correction', async () => {
+  const view = await incompleteDelivery(voice, ['CP01 / R-210', part]);
+  expect(view.kind).toBe('form');
+  expect(view.fields?.map(f => f.value)).toEqual(['701', part, '2027-01-01', '', '', '', '']);
+  expect(view.fields?.filter(f => f.suggestion).map(f => f.suggestion)).toEqual(['4', '3', '0']);
+  expect(view.detail).toContain('“counted 30 damaged”');
+  expect(requests).toHaveLength(2);
+  expect(JSON.parse(posted).action).toBe('open');
+});
+
+it.each([[], [part, 'CP-03 / R210']].map(keys => ({ keys })))('does not choose a non-unique key or treat a part suffix as quantity ($keys)', async ({ keys }) => {
+  const view = await incompleteDelivery(voice, keys);
+  expect(view.fields?.map(f => f.value)).toEqual(['', '', '2027-01-01', '', '', '', '']);
+  expect(view.fields?.some(f => f.suggestion)).toBe(false);
+});
+
+it('never proposes quantities from a conflicting or extended utterance', async () => {
+  for (const words of [voice.replace('30', '60'), voice + ' plus another slip', voice.replace('for', 'seven')]) {
+    const view = await incompleteDelivery(words, [part]);
+    expect(view.fields?.some(f => f.suggestion)).toBe(false);
+  }
+});

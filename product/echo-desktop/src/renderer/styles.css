@@ -1156,3 +1156,13 @@ button.alt-group-head:hover, button.alt-group-head:focus-visible { color: var(--
 .native-review .summary dt { font-size: 12px; color: var(--muted); }
 .native-review .summary dd { font-variant-numeric: tabular-nums; }
 .native-review .review-line code { padding: 0; }
+.native-review .suggestion { color: var(--text); text-decoration: underline dotted; text-underline-offset: 4px; }
+.native-review summary { color: var(--muted); cursor: pointer; }
+.native-review .quantity-buttons { display: inline-flex; margin-left: 8px; gap: 4px; }
+.native-review .quantity-buttons button { color: inherit; background: var(--field); border: 1px solid var(--line-strong); border-radius: 6px; width: 26px; height: 26px; font-size: 16px; }
+.native-review .quantity-buttons button:hover { background: var(--line); }
+.native-review .quantity-buttons button:disabled { opacity: 0.38; }
+
+.sheet.capture-review { width: 620px; height: auto; max-height: calc(100vh - 32px); padding: 0; overflow-y: auto; }
+.sheet.capture-review .document-review { border: 0; }
+.bar-preview { font-size: 12px; font-weight: 600; color: var(--soft); white-space: nowrap; }

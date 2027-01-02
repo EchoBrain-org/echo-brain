@@ -10,9 +10,12 @@ final class CaptureUITests: XCTestCase {
         _ = try await fixture(mode: "drop_upload", person: "A", reset: true)
 
         let app = try launchSignedIn()
-        XCTAssertFalse(app.buttons["talk"].isEnabled)
-        XCTAssertFalse(app.buttons["type"].isEnabled)
-        attachScreenshot("No destination yet")
+        XCTAssertTrue(app.buttons["talk"].isEnabled)
+        XCTAssertTrue(app.buttons["type"].isEnabled)
+        XCTAssertTrue(app.buttons["destination"].label.contains("Only me"))
+        XCTAssertEqual(app.staticTexts["destinationVisibility"].label, "Only you can see these notes.")
+        XCTAssertFalse(app.segmentedControls["captureMode"].exists)
+        attachScreenshot("Private destination by default")
         chooseProject(app)
         XCTAssertEqual(app.staticTexts["destinationVisibility"].label, "Project members can see these notes.")
         attachScreenshot("Project selected")
@@ -43,7 +46,8 @@ final class CaptureUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["West access gate is open."].exists)
         XCTAssertFalse(app.staticTexts["captureReason"].exists)
         XCTAssertFalse(app.buttons["retryPending"].exists)
-        XCTAssertTrue(app.buttons["destination"].label.contains("Choose project"))
+        XCTAssertTrue(app.buttons["destination"].label.contains("Only me"))
+        XCTAssertEqual(app.staticTexts["destinationVisibility"].label, "Only you can see these notes.")
         let underOtherAccount = try await fixture(mode: "offline", person: "B")
         XCTAssertEqual(before, underOtherAccount)
         signOut(app)
@@ -98,11 +102,12 @@ final class CaptureUITests: XCTestCase {
         XCTAssertNotNil(payload["request_id"] as? String)
     }
 
-    func testUpdateModeReviewsAndApprovesOnPhone() async throws {
+    func testPrivateVoiceReviewsAndApprovesOnPhone() async throws {
         continueAfterFailure = false
         _ = try await fixture(mode: "deliver", person: "A", reset: true)
         let app = try launchSignedIn(spokenText: "Slip B-02, CP01 R-210, listed 4, counted 3, 0 damaged")
-        app.buttons["Update"].tap()
+        XCTAssertTrue(app.buttons["destination"].label.contains("Only me"))
+        XCTAssertFalse(app.segmentedControls["captureMode"].exists)
         app.buttons["talk"].press(forDuration: 2.5)
         let approve = app.buttons["approveDocument"]
         XCTAssertTrue(approve.waitForExistence(timeout: 20))
@@ -117,12 +122,59 @@ final class CaptureUITests: XCTestCase {
         attachScreenshot("Verified delivery")
     }
 
+    func testTypedCorrectionUpdatesThePreviewBeforeApproval() async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let app = try launchSignedIn()
+        send("Slip B-03, CP01 R-210, listed 4, counted 3, 0 damaged", in: app, button: "Preview")
+        XCTAssertTrue(app.staticTexts["Usable · 0 → 3"].waitForExistence(timeout: 20))
+        let increase = app.buttons["Increase Damaged"]
+        XCTAssertFalse(app.buttons["Decrease Damaged"].isEnabled)
+        XCTAssertTrue(increase.isHittable)
+        increase.tap()
+        XCTAssertTrue(app.staticTexts["Usable · 0 → 2"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["Usable · 0 → 3"].exists)
+        attachScreenshot("Adjusted quantity")
+        app.buttons["approveDocument"].tap()
+        XCTAssertTrue(app.staticTexts["Saved and verified on disk"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Usable · 2"].exists)
+        XCTAssertTrue(app.staticTexts["Needed · 8"].exists)
+        XCTAssertFalse(app.buttons["approveDocument"].exists)
+    }
+
+    func testMergedVoiceCountsNeedConfirmationThenSeparateApproval() async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let app = try launchSignedIn(spokenText: "Slip 701CP03R 210 listed for counted 30 damaged")
+        app.buttons["talk"].press(forDuration: 2.5)
+        let confirm = app.buttons["Yes, preview"]
+        let approve = app.buttons["approveDocument"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 25))
+        XCTAssertFalse(approve.exists)
+        XCTAssertTrue(app.buttons["Edit details"].exists)
+        XCTAssertTrue(app.staticTexts["Did you mean these counts for “counted 30 damaged”?"].exists)
+        attachScreenshot("Check uncertain speech")
+        confirm.tap()
+        XCTAssertTrue(approve.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Short · 1"].exists)
+        XCTAssertTrue(app.staticTexts["Usable · 0 → 3"].exists)
+        XCTAssertTrue(app.staticTexts["Needed · 8 → 5"].exists)
+        attachScreenshot("Corrected preview")
+        approve.tap()
+        XCTAssertTrue(app.staticTexts["Saved and verified on disk"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Usable · 3"].exists)
+        XCTAssertTrue(app.staticTexts["Needed · 5"].exists)
+        XCTAssertFalse(approve.exists)
+        attachScreenshot("Corrected receipt")
+    }
+
     func testUnconfirmedApprovalChecksTheReceiptInsteadOfSendingAgain() async throws {
         continueAfterFailure = false
         _ = try await fixture(mode: "deliver", person: "A", reset: true)
         let app = try launchSignedIn()
-        app.buttons["Update"].tap()
-        send("Slip B-02, CP01 R-210, listed 4, counted 3, 0 damaged", in: app)
+        XCTAssertTrue(app.buttons["destination"].label.contains("Only me"))
+        XCTAssertFalse(app.segmentedControls["captureMode"].exists)
+        send("Slip B-02, CP01 R-210, listed 4, counted 3, 0 damaged", in: app, button: "Preview")
         let approve = app.buttons["approveDocument"]
         XCTAssertTrue(approve.waitForExistence(timeout: 20))
         _ = try await fixture(mode: "lose_approval_response", person: "A")
@@ -140,10 +192,8 @@ final class CaptureUITests: XCTestCase {
         _ = try await fixture(mode: "drop_upload", person: "A", reset: true)
 
         let app = try launchSignedIn()
-        openDestinations(app)
-        app.buttons["destinationOnlyMe"].tap()
         XCTAssertEqual(app.staticTexts["destinationVisibility"].label, "Only you can see these notes.")
-        attachScreenshot("Only me selected")
+        attachScreenshot("Only me by default")
 
         send("Draft a private revision.", in: app)
         let status = app.staticTexts["captureStatus"]
@@ -176,6 +226,97 @@ final class CaptureUITests: XCTestCase {
         XCTAssertEqual(payload["text"] as? String, "Draft a private revision.")
         XCTAssertEqual(payload["association_project_ids"] as? [String], [])
         XCTAssertEqual(payload["audience"] as? [String: String], ["kind": "only_me"])
+    }
+
+    func testProjectSlipStaysAProjectNote() async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let slip = "Slip B-02, CP01 R-210, listed 4, counted 3, 0 damaged"
+        let app = try launchSignedIn()
+        chooseProject(app)
+        send(slip, in: app)
+        XCTAssertTrue(app.staticTexts["captureStatus"].wait(for: \.label, toEqual: "Sent", timeout: 10))
+        XCTAssertFalse(app.buttons["approveDocument"].exists)
+        XCTAssertFalse(app.buttons["captureNextStep"].exists)
+        let attempts = try await fixture(mode: "deliver", person: "A")
+        XCTAssertEqual(attempts.count, 1)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(attempts[0].utf8)) as? [String: Any])
+        XCTAssertEqual(payload["text"] as? String, slip)
+        XCTAssertEqual(payload["association_project_ids"] as? [String], [project])
+        XCTAssertEqual(payload["audience"] as? [String: String], ["kind": "project", "project_id": project])
+    }
+
+    func testPrivateSlipOpensReviewOnlyAfterMatchingReceiptOnRetry() async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "drop_upload", person: "A", reset: true)
+        let app = try launchSignedIn()
+        XCTAssertTrue(app.buttons["destination"].label.contains("Only me"))
+        send("Slip B-02, CP01 R-210, listed 4, counted 3, 0 damaged", in: app, button: "Preview")
+        let status = app.staticTexts["captureStatus"]
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Saved on this phone", timeout: 10))
+        XCTAssertFalse(app.buttons["approveDocument"].exists)
+        XCTAssertFalse(app.buttons["captureNextStep"].exists)
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Saved on this phone", timeout: 10))
+        _ = try await fixture(mode: "mismatch", person: "A")
+        let retry = app.buttons["retryPending"]
+        tapWhenEnabled(retry)
+        XCTAssertTrue(retry.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertTrue(status.wait(for: \.label, toEqual: "Saved on this phone", timeout: 10))
+        XCTAssertFalse(app.buttons["approveDocument"].exists)
+        XCTAssertFalse(app.buttons["captureNextStep"].exists)
+
+        _ = try await fixture(mode: "deliver", person: "A")
+        tapWhenEnabled(app.buttons["retryPending"])
+        XCTAssertTrue(app.buttons["approveDocument"].waitForExistence(timeout: 20))
+        let attempts = try await fixture(mode: "deliver", person: "A")
+        XCTAssertGreaterThanOrEqual(attempts.count, 3)
+        XCTAssertEqual(Set(attempts).count, 1)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(attempts[0].utf8)) as? [String: Any])
+        XCTAssertEqual(payload["audience"] as? [String: String], ["kind": "only_me"])
+        XCTAssertEqual(payload["association_project_ids"] as? [String], [])
+    }
+
+    func testWithdrawnProjectRequiresExplicitDestinationBeforeCapture() async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let app = try launchSignedIn()
+        chooseProject(app)
+        _ = try await fixture(mode: "withdrawn", person: "A")
+        openDestinations(app)
+        tapWhenEnabled(app.buttons["refreshProjects"])
+        XCTAssertTrue(app.staticTexts["No projects available."].waitForExistence(timeout: 10))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["destination"].label.contains("Choose destination"))
+        XCTAssertFalse(app.buttons["talk"].isEnabled)
+        XCTAssertFalse(app.buttons["type"].isEnabled)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["destination"].label.contains("Choose destination"))
+        XCTAssertFalse(app.buttons["talk"].isEnabled)
+        XCTAssertFalse(app.buttons["type"].isEnabled)
+        let attempts = try await fixture(mode: "deliver", person: "A")
+        XCTAssertTrue(attempts.isEmpty)
+        openDestinations(app)
+        app.buttons["destinationOnlyMe"].tap()
+        XCTAssertTrue(app.buttons["talk"].isEnabled)
+        XCTAssertTrue(app.buttons["type"].isEnabled)
+    }
+
+    func testQuestionStaysAPrivateNoteWithManualReview() async throws {
+        continueAfterFailure = false
+        _ = try await fixture(mode: "deliver", person: "A", reset: true)
+        let app = try launchSignedIn()
+        send("Can you update inventory?", in: app)
+        XCTAssertTrue(app.staticTexts["captureStatus"].wait(for: \.label, toEqual: "Sent", timeout: 10))
+        XCTAssertFalse(app.buttons["approveDocument"].exists)
+        let nextStep = app.buttons["captureNextStep"]
+        XCTAssertTrue(nextStep.waitForExistence(timeout: 10))
+        XCTAssertEqual(nextStep.label, "Update document")
+        nextStep.tap()
+        XCTAssertTrue(app.buttons["approveDocument"].waitForExistence(timeout: 20))
     }
 
     func testOneTapOnTheStripSendsEveryNoteSavedWithoutAConnection() async throws {
@@ -381,12 +522,13 @@ final class CaptureUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["destinationVisibility"].waitForExistence(timeout: 10))
     }
 
-    private func send(_ text: String, in app: XCUIApplication) {
+    private func send(_ text: String, in app: XCUIApplication, button: String = "Send") {
         tapWhenEnabled(app.buttons["type"])
         let editor = app.descendants(matching: .any)["captureText"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["saveCapture"].isEnabled)
         editor.typeText(text)
+        XCTAssertEqual(app.buttons["saveCapture"].label, button)
         attachScreenshot("Typing")
         app.buttons["saveCapture"].tap()
         XCTAssertTrue(app.buttons["type"].waitForExistence(timeout: 10))

@@ -2,13 +2,13 @@
 
 Echo Field is a SwiftUI iPhone app for capturing a note in Echo Brain staging in a few seconds. It requires iOS 17 or later and a Google account already enrolled in staging.
 
-Choose where your notes go once, either a project or **Only me**. The app remembers the choice for your account. Current members of a project can see its notes.
+A new account starts in **Only me**. To share with a project, tap the destination. The app remembers your choice for that account. If a project becomes unavailable, choose a destination before sending again. Current members of a project can see its notes.
 
 To capture a note, hold **Hold to talk**, speak, and let go. The app sends the note once you release the button and the iPhone returns a final transcript. You can slide up to cancel before you let go, even if recording has already stopped.
 
 If recognition fails or takes more than a second to finish after release, the words you have stay in the text field. Review or edit them and tap **Send**. This draft stays out of the delivery queue and is lost if you quit or sign out.
 
-The iPhone turns speech into text on the device, so audio never leaves the phone. iOS asks for microphone and speech recognition access when you first reach the home screen. To write a note instead, tap **Type**.
+The iPhone turns speech into text on the device, so audio never leaves the phone. iOS asks for microphone and speech recognition access when you first reach the home screen. To write a note instead, tap **Type a note**.
 
 The app saves each note on the iPhone first. **Saved on this phone** means delivery is still pending. The note stays with the account that saved it. When notes are waiting, a strip above **Hold to talk** shows how many. Tap **Retry** on the strip once to try every saved note again. If a destination is unavailable, check your project access. If prompted, sign in again with the same account.
 
@@ -16,14 +16,20 @@ A checkmark beside **Sent** means ECHO confirmed delivery to the selected destin
 
 ## Review a document or delivery
 
-Choose **Update** before typing or holding to talk. This mode sends the
-request to **Only me** and opens the review after delivery. Switch back to
-**Note** to resume your usual destination. A project capture stays a note.
+With **Only me** selected, hold to talk or type a document request and
+tap **Preview**. ECHO uses the [same local rules as Desktop](../document-intent.json)
+and opens a review after delivery. Ordinary notes and questions stay notes.
+Choose **Update document** on a sent private note to review it manually.
+A project capture stays with the project and never starts a review.
 
 For example, say “Slip B-02, CP01 R-210, listed four, counted three,
 zero damaged.” Check the proposed part, totals and discrepancy. Supply any
-missing values, then choose **Approve & save**. Folder edits show the model
-before drafting. Only approve after checking the actual changes.
+missing values. If ECHO asks about merged words like “counted 30 damaged,”
+choose **Yes, preview** only if the suggested breakdown is right, or use
+**Edit details**. You can adjust counted and damaged quantities directly
+on the preview. Check the new totals before tapping **Approve & save**.
+Folder edits show the model before drafting. Expand **Your request** to
+compare the original wording or discard a draft.
 
 A compatible [Mac running ECHO and ADMS](../echo-desktop/README.md#review-from-echo-field)
 must be connected to the same account. The signed-in Authority carries the
